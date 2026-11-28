@@ -12,6 +12,7 @@ import { useI18n } from "vue-i18n";
 import { useTheme } from "vuetify";
 import { applyLanguagePreference } from "../../i18n";
 import { getAppSnapshot } from "../../services/app";
+import { openChatWindow } from "../../services/chat";
 import { toUserMessage } from "../../services/errors";
 import { listenAppSnapshot, listenTrayPanelShown } from "../../services/events";
 import {
@@ -51,7 +52,7 @@ const STATE_LABEL_KEYS: Record<InstanceState, string> = {
   stopped: "common.instanceState.stopped",
 };
 
-type InstanceActionKind = "start" | "stop" | "restart";
+type InstanceActionKind = "start" | "stop" | "restart" | "chat";
 type TrayView = "instances" | "overview";
 
 interface TrayInstanceItem {
@@ -368,6 +369,15 @@ async function runInstanceAction(
 
 function handleStart(instanceId: string): void {
   void runInstanceAction(instanceId, "start", () => startInstance(instanceId));
+}
+
+function handleChat(instanceId: string): void {
+  void runInstanceAction(instanceId, "chat", async () => {
+    await openChatWindow(instanceId);
+    // The chat window takes focus, which would blur-hide the panel anyway;
+    // hiding explicitly keeps the behavior identical on every platform.
+    await hideTrayPanel().catch(() => undefined);
+  });
 }
 
 function handleRestart(instanceId: string): void {
@@ -729,6 +739,23 @@ onBeforeUnmount(() => {
           </button>
 
           <div class="tray-panel__actions">
+            <v-tooltip location="top">
+              <template #activator="{ props: tooltipProps }">
+                <v-btn
+                  v-bind="tooltipProps"
+                  class="tray-panel__action"
+                  icon="mdi-message-text-outline"
+                  variant="text"
+                  size="small"
+                  color="primary"
+                  :loading="pendingActions[item.id] === 'chat'"
+                  :disabled="isActionDisabled(item.id, 'chat')"
+                  :aria-label="t('trayPanel.actions.chat', { name: item.name })"
+                  @click="handleChat(item.id)"
+                />
+              </template>
+              {{ t("trayPanel.actions.chat", { name: item.name }) }}
+            </v-tooltip>
             <v-btn
               v-if="item.state === 'stopped'"
               class="tray-panel__action"

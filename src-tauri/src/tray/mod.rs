@@ -4,6 +4,8 @@ use std::time::Duration;
 
 pub(crate) mod tray_panel;
 
+mod tray_icon;
+
 use serde_json::json;
 use tauri::menu::{IsMenuItem, Menu, MenuItem, PredefinedMenuItem, Submenu};
 use tauri::tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent};
@@ -71,6 +73,11 @@ struct TrayStateInner {
     style: TrayStyle,
     legacy_menu: Option<TrayMenuItems>,
     data: TrayMenuData,
+    /// The pristine icon the running-state badge is composited on.
+    base_icon: Option<tauri::image::Image<'static>>,
+    /// The badge variant currently applied to the tray, so refreshes can skip
+    /// recompositing when the running count did not change.
+    icon_state: tray_icon::TrayIconState,
 }
 
 #[derive(Default)]
@@ -182,6 +189,55 @@ fn update_tooltip(app: &AppHandle, data: &TrayMenuData) {
     }
 }
 
+/// The icon the running-state badge is composited on. Windows loads the
+/// largest embedded resource so the shell downscales it crisply on high-DPI
+/// trays; the default window icon is only 32px (see
+/// `setup::apply_crisp_window_icon`).
+fn load_base_icon(app: &AppHandle) -> Option<tauri::image::Image<'static>> {
+    #[cfg(target_os = "windows")]
+    {
+        match tauri::image::Image::from_app_icon_resource(256) {
+            Ok(icon) => return Some(icon),
+            Err(error) => {
+                log::warn!("Failed to load the 256px tray icon resource: {}", error);
+            }
+        }
+    }
+    // `default_window_icon` borrows from the app handle, so copy the pixels
+    // out to own a 'static image for the tray state.
+    app.default_window_icon().map(|icon| {
+        tauri::image::Image::new_owned(icon.rgba().to_vec(), icon.width(), icon.height())
+    })
+}
+
+/// Swap the tray icon for the current running count. Skips both the
+/// compositing and the `set_icon` call when the variant did not change, so
+/// the frequent menu syncs stay cheap. Applies to both tray styles because it
+/// targets the tray icon itself, not the menu.
+fn update_icon(app: &AppHandle, running: usize) {
+    let next = tray_icon::icon_state(running);
+    let state = ensure_state(app);
+    let base = {
+        let inner = lock_state(&state);
+        if inner.icon_state == next {
+            return;
+        }
+        inner.base_icon.clone()
+    };
+    let Some(base) = base else {
+        return;
+    };
+    let Some(tray) = app.tray_by_id(TRAY_ID) else {
+        return;
+    };
+    let icon = tray_icon::compose(&base, next).unwrap_or(base);
+    if let Err(error) = tray.set_icon(Some(icon)) {
+        log::warn!("Failed to update the tray icon: {}", error);
+        return;
+    }
+    lock_state(&state).icon_state = next;
+}
+
 fn item_refs(items: &[Box<dyn IsMenuItem<tauri::Wry>>]) -> Vec<&dyn IsMenuItem<tauri::Wry>> {
     items.iter().map(|item| item.as_ref()).collect()
 }
@@ -213,6 +269,15 @@ fn build_instances_entry(
         Vec::with_capacity(data.instances.len());
     for entry in &data.instances {
         let mut actions: Vec<Box<dyn IsMenuItem<tauri::Wry>>> = Vec::new();
+        // Chat is offered in every state: the chat window reports the
+        // disconnected instance itself, and the entry point stays put.
+        actions.push(Box::new(MenuItem::with_id(
+            app,
+            format!("chat:{}", entry.id),
+            locale.tray_chat(),
+            true,
+            None::<&str>,
+        )?));
         match entry.state {
             InstanceState::Running => {
                 actions.push(Box::new(MenuItem::with_id(
@@ -263,12 +328,14 @@ fn build_full_menu(app: &AppHandle, data: &TrayMenuData) -> tauri::Result<Menu<t
     let locale = current_locale();
     let show = MenuItem::with_id(app, "show", locale.tray_show(), true, None::<&str>)?;
     let settings = MenuItem::with_id(app, "settings", locale.tray_settings(), true, None::<&str>)?;
+    let chat = MenuItem::with_id(app, "chat", locale.tray_chat(), true, None::<&str>)?;
     let instances = build_instances_entry(app, data, locale)?;
     let quit = MenuItem::with_id(app, "quit", locale.tray_quit(), true, None::<&str>)?;
 
     let items: Vec<Box<dyn IsMenuItem<tauri::Wry>>> = vec![
         Box::new(show),
         Box::new(settings),
+        Box::new(chat),
         Box::new(PredefinedMenuItem::separator(app)?),
         instances,
         Box::new(PredefinedMenuItem::separator(app)?),
@@ -345,6 +412,7 @@ fn refresh_menu_data(app: &AppHandle) {
         inner.data = data.clone();
     }
     update_tooltip(app, &data);
+    update_icon(app, data.running);
 }
 
 /// Refreshes the menu model after an instance snapshot so the tray reflects
@@ -357,6 +425,7 @@ pub fn sync_tray_menu(app: &AppHandle, instances: &[InstanceStatus]) {
         inner.data = data.clone();
     }
     update_tooltip(app, &data);
+    update_icon(app, data.running);
     if current_style(app) == TrayStyle::NativeMenu && supports_dynamic_menu() {
         schedule_menu_rebuild(app);
     }
@@ -378,6 +447,21 @@ fn spawn_instance_action(app: &AppHandle, instance_id: &str, restart: bool) {
     });
 }
 
+/// Opens the chat window, with or without a target instance. Window creation
+/// dispatches through the main event loop, so like the instance actions this
+/// must run off the main thread that the menu event handler runs on.
+fn spawn_chat_action(app: &AppHandle, instance_id: Option<String>) {
+    let app = app.clone();
+    tauri::async_runtime::spawn(async move {
+        let state = app.state::<crate::chat_window::ChatWindowState>();
+        if let Err(error) =
+            crate::chat_window::open_chat_window(app.clone(), state, instance_id).await
+        {
+            log::warn!("Tray chat action failed: {}", error);
+        }
+    });
+}
+
 fn handle_menu_event(app: &AppHandle, id: &str) {
     match id {
         "show" => crate::setup::request_show_main_window(app),
@@ -385,6 +469,7 @@ fn handle_menu_event(app: &AppHandle, id: &str) {
             crate::setup::request_show_main_window(app);
             let _ = app.emit_to("main", "tray-panel-action", json!({ "kind": "settings" }));
         }
+        "chat" => spawn_chat_action(app, None),
         "quit" => crate::exit_app(app),
         _ => {
             if let Some(instance_id) = id.strip_prefix("open:") {
@@ -394,6 +479,8 @@ fn handle_menu_event(app: &AppHandle, id: &str) {
                     "tray-panel-action",
                     json!({ "kind": "instance", "instanceId": instance_id }),
                 );
+            } else if let Some(instance_id) = id.strip_prefix("chat:") {
+                spawn_chat_action(app, Some(instance_id.to_string()));
             } else if let Some(instance_id) = id.strip_prefix("start:") {
                 spawn_instance_action(app, instance_id, false);
             } else if let Some(instance_id) = id.strip_prefix("restart:") {
@@ -407,8 +494,13 @@ fn handle_menu_event(app: &AppHandle, id: &str) {
 fn create_tray(app: &AppHandle, style: TrayStyle) -> tauri::Result<()> {
     let style = effective_style(style);
     let data = current_menu_data(app);
+    let base_icon = load_base_icon(app);
+    let initial_icon = base_icon
+        .clone()
+        .or_else(|| app.default_window_icon().cloned())
+        .expect("no default icon");
     let mut builder = TrayIconBuilder::with_id(TRAY_ID)
-        .icon(app.default_window_icon().expect("no default icon").clone())
+        .icon(initial_icon)
         .tooltip("AstrBot Go")
         .show_menu_on_left_click(false)
         .on_menu_event(|app, event| handle_menu_event(app, event.id.as_ref()))
@@ -448,10 +540,16 @@ fn create_tray(app: &AppHandle, style: TrayStyle) -> tauri::Result<()> {
     update_tooltip(app, &data);
 
     let state = ensure_state(app);
-    let mut inner = lock_state(&state);
-    inner.style = style;
-    inner.legacy_menu = legacy_menu;
-    drop(inner);
+    {
+        let mut inner = lock_state(&state);
+        inner.style = style;
+        inner.legacy_menu = legacy_menu;
+        inner.base_icon = base_icon;
+        // The recreated icon starts badgeless, so reset the cache and let the
+        // update below reapply the badge for the current running count.
+        inner.icon_state = tray_icon::TrayIconState::Idle;
+    }
+    update_icon(app, data.running);
     Ok(())
 }
 

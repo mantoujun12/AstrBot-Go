@@ -59,7 +59,8 @@ const zhCN = {
       "stop": "停止 {name}",
       "confirmStop": "再次点击确认停止 {name}",
       "confirmQuit": "再次点击确认退出",
-      "restart": "重启 {name}"
+      "restart": "重启 {name}",
+      "chat": "与 {name} 聊天"
     }
   },
   "settings": {
