@@ -200,7 +200,10 @@ pub(crate) fn parse_configured_proxy_settings(config: &AppConfig) -> Result<Opti
         config.proxy_url.clone(),
         config.proxy_port.clone(),
         config.proxy_username.clone(),
-        config.proxy_password.clone(),
+        crate::utils::secrets::resolve_secret(
+            crate::utils::secrets::PROXY_PASSWORD_KEY,
+            &config.proxy_password,
+        ),
     );
 
     build_single_url_proxy_settings(

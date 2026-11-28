@@ -297,7 +297,9 @@ struct InstanceEndpoint {
 }
 
 /// Host, dial port, and stored dashboard credentials. The live port is
-/// preferred when the instance is running, mirroring the WebUI view.
+/// preferred when the instance is running, mirroring the WebUI view. The
+/// password resolves from the OS keychain, with the manifest field as the
+/// legacy/plaintext-fallback carrier.
 fn instance_endpoint(state: &AppState, instance_id: &str) -> Result<InstanceEndpoint> {
     let manifest = load_manifest()?;
     let instance = manifest
@@ -313,7 +315,10 @@ fn instance_endpoint(state: &AppState, instance_id: &str) -> Result<InstanceEndp
         host,
         port,
         username: instance.dashboard_username.clone(),
-        password: instance.dashboard_password.clone(),
+        password: crate::utils::secrets::resolve_secret(
+            &crate::utils::secrets::instance_dashboard_password_key(instance_id),
+            &instance.dashboard_password,
+        ),
     })
 }
 
