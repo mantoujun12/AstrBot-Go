@@ -137,7 +137,9 @@ const zhCN = {
         "lockCheckExtensionWhitelist": "文件锁扩展名白名单",
         "lockCheckExtensionWhitelistHint": "检测文件占用时仅扫描代码、配置和数据库等关键文件，提升操作前检查速度（仅 Windows）",
         "useUvForDeps": "使用 uv 安装依赖",
-        "useUvForDepsHint": "部署和启动实例时使用 uv 代替 pip 同步 Python 依赖以加快安装速度（需先安装 uv 组件）"
+        "useUvForDepsHint": "部署和启动实例时使用 uv 代替 pip 同步 Python 依赖以加快安装速度（需先安装 uv 组件）",
+        "commandPalette": "命令面板",
+        "commandPaletteHint": "启用实验性命令面板（Ctrl+K），快速跳转页面、设置分区与实例操作"
       }
     },
     "tray": {
@@ -573,6 +575,22 @@ const zhCN = {
     "main": {
       "openMenu": "打开菜单",
       "home": "首页"
+    }
+  },
+  "commandPalette": {
+    "placeholder": "输入命令或搜索",
+    "empty": "没有匹配的命令",
+    "groups": {
+      "pages": "页面",
+      "settings": "设置",
+      "instances": "实例"
+    },
+    "instances": {
+      "open": "打开 {name}",
+      "start": "启动 {name}",
+      "stop": "停止 {name}",
+      "restart": "重启 {name}",
+      "backup": "备份 {name}"
     }
   },
   "overview": {

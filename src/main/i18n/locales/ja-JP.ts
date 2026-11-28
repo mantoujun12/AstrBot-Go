@@ -152,6 +152,9 @@ const jaJP = {
         useUvForDeps: "uv で依存関係をインストール",
         useUvForDepsHint:
           "デプロイや起動時に pip の代わりに uv を使用して Python 依存関係を高速に同期します（uv コンポーネントが必要）",
+        commandPalette: "コマンドパレット",
+        commandPaletteHint:
+          "実験的なコマンドパレット（Ctrl+K）を有効にし、ページや設定、インスタンス操作へ素早く移動します",
       },
     },
     tray: {
@@ -593,6 +596,22 @@ const jaJP = {
     main: {
       openMenu: "メニューを開く",
       home: "ホーム",
+    },
+  },
+  commandPalette: {
+    placeholder: "コマンドまたは検索を入力",
+    empty: "一致するコマンドがありません",
+    groups: {
+      pages: "ページ",
+      settings: "設定",
+      instances: "インスタンス",
+    },
+    instances: {
+      open: "{name} を開く",
+      start: "{name} を起動",
+      stop: "{name} を停止",
+      restart: "{name} を再起動",
+      backup: "{name} をバックアップ",
     },
   },
   overview: {

@@ -154,6 +154,9 @@ const ruRU = {
         useUvForDeps: "Устанавливать зависимости через uv",
         useUvForDepsHint:
           "Использовать uv вместо pip для быстрой синхронизации зависимостей Python при развёртывании и запуске (требуется компонент uv)",
+        commandPalette: "Палитра команд",
+        commandPaletteHint:
+          "Включить экспериментальную палитру команд (Ctrl+K) для быстрого перехода к страницам, настройкам и действиям с экземплярами",
       },
     },
     tray: {
@@ -610,6 +613,22 @@ const ruRU = {
     main: {
       openMenu: "Открыть меню",
       home: "Главная",
+    },
+  },
+  commandPalette: {
+    placeholder: "Введите команду или запрос",
+    empty: "Нет подходящих команд",
+    groups: {
+      pages: "Страницы",
+      settings: "Настройки",
+      instances: "Экземпляры",
+    },
+    instances: {
+      open: "Открыть {name}",
+      start: "Запустить {name}",
+      stop: "Остановить {name}",
+      restart: "Перезапустить {name}",
+      backup: "Создать резервную копию {name}",
     },
   },
   overview: {

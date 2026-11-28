@@ -327,6 +327,7 @@ pub fn run() {
             commands::save_ignore_external_path,
             commands::save_use_short_instance_id,
             commands::save_lock_check_extension_whitelist,
+            commands::save_command_palette_enabled,
             commands::save_ignored_launcher_version,
             commands::save_instance_source_enabled,
             commands::save_instance_scan_paths,

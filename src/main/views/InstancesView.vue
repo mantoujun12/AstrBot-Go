@@ -56,6 +56,7 @@ import {
 import { checkInstanceUpdates } from "../services/updates";
 import { installVersion } from "../services/versions";
 import { useLauncherStore } from "../stores/launcher";
+import { useInstanceActionsStore } from "../stores/instanceActions";
 import { useProgressStore } from "../stores/progress";
 import { useTabsStore } from "../stores/tabs";
 import { showErrorToast, showToast } from "../stores/toast";
@@ -74,6 +75,10 @@ import {
   BACKUP_NOTE_MAX_LENGTH,
   countBackupNoteChars,
 } from "../utils/backupNote";
+import {
+  instanceOperationKey,
+  instanceOperationKeys,
+} from "../utils/instanceOperations";
 
 const router = useRouter();
 const { snapshot, instances, versions, loading, error, refresh } =
@@ -397,7 +402,7 @@ const formInstance = ref<InstanceStatus | null>(null);
 const formBusy = computed(() => {
   const target = formInstance.value;
   return target
-    ? isBusy(`instance:${target.id}:edit`)
+    ? isBusy(instanceOperationKey(target.id, "edit"))
     : isBusy("instance:create");
 });
 
@@ -545,43 +550,43 @@ class HandledOperation extends Error {
 }
 
 function startKey(instanceId: string): string {
-  return `instance:${instanceId}:start`;
+  return instanceOperationKey(instanceId, "start");
 }
 
 function stopKey(instanceId: string): string {
-  return `instance:${instanceId}:stop`;
+  return instanceOperationKey(instanceId, "stop");
 }
 
 function restartKey(instanceId: string): string {
-  return `instance:${instanceId}:restart`;
+  return instanceOperationKey(instanceId, "restart");
 }
 
 function upgradeKey(instanceId: string): string {
-  return `instance:${instanceId}:upgrade`;
+  return instanceOperationKey(instanceId, "upgrade");
 }
 
 function backupKey(instanceId: string): string {
-  return `instance:${instanceId}:backup`;
+  return instanceOperationKey(instanceId, "backup");
 }
 
 function deleteKey(instanceId: string): string {
-  return `instance:${instanceId}:delete`;
+  return instanceOperationKey(instanceId, "delete");
 }
 
 function clearDataKey(instanceId: string): string {
-  return `instance:${instanceId}:clear-data`;
+  return instanceOperationKey(instanceId, "clear-data");
 }
 
 function clearVenvKey(instanceId: string): string {
-  return `instance:${instanceId}:clear-venv`;
+  return instanceOperationKey(instanceId, "clear-venv");
 }
 
 function clearPycacheKey(instanceId: string): string {
-  return `instance:${instanceId}:clear-pycache`;
+  return instanceOperationKey(instanceId, "clear-pycache");
 }
 
 function repairKey(instanceId: string): string {
-  return `instance:${instanceId}:repair`;
+  return instanceOperationKey(instanceId, "repair");
 }
 
 function isVersionInstalled(version: string): boolean {
@@ -589,19 +594,7 @@ function isVersionInstalled(version: string): boolean {
 }
 
 function isInstanceBusy(instanceId: string): boolean {
-  return [
-    startKey(instanceId),
-    stopKey(instanceId),
-    restartKey(instanceId),
-    upgradeKey(instanceId),
-    backupKey(instanceId),
-    deleteKey(instanceId),
-    clearDataKey(instanceId),
-    clearVenvKey(instanceId),
-    clearPycacheKey(instanceId),
-    repairKey(instanceId),
-    `instance:${instanceId}:edit`,
-  ].some((key) => isBusy(key));
+  return instanceOperationKeys(instanceId).some((key) => isBusy(key));
 }
 
 function isInstanceInteractionDisabled(instanceId: string): boolean {
@@ -900,7 +893,7 @@ async function handleUpdate(
   }
 
   const ok = await run(
-    `instance:${instanceId}:edit`,
+    instanceOperationKey(instanceId, "edit"),
     () => updateInstance(instanceId, request),
     { success: t("instances.toasts.updated") },
   );
@@ -973,6 +966,25 @@ function askBackup(instance: InstanceStatus): void {
   confirmNote.value = "";
   confirmState.value = { kind: "backup", instance };
 }
+
+// Backup requests from the command palette land here so they go through the
+// same confirmation dialog and lock preflight as the row action.
+const { pendingBackupInstanceId, consumeInstanceBackupRequest } =
+  useInstanceActionsStore();
+watch(
+  pendingBackupInstanceId,
+  (instanceId) => {
+    if (instanceId === null) {
+      return;
+    }
+    const instance = instances.value.find((entry) => entry.id === instanceId);
+    consumeInstanceBackupRequest();
+    if (instance) {
+      askBackup(instance);
+    }
+  },
+  { immediate: true },
+);
 
 function askClear(
   instance: InstanceStatus,

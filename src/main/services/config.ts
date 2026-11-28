@@ -121,6 +121,12 @@ export function saveLockCheckExtensionWhitelist(
   });
 }
 
+export function saveCommandPaletteEnabled(
+  commandPaletteEnabled: boolean,
+): Promise<void> {
+  return invoke("save_command_palette_enabled", { commandPaletteEnabled });
+}
+
 export function saveIgnoredLauncherVersion(
   ignoredLauncherVersion: string,
 ): Promise<void> {

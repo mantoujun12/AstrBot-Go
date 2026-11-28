@@ -157,6 +157,9 @@ pub struct AppConfig {
     pub use_short_instance_id: bool,
     #[serde(default)]
     pub lock_check_extension_whitelist: bool,
+    /// Opt-in experimental command palette (Ctrl+K) in the launcher window.
+    #[serde(default)]
+    pub command_palette_enabled: bool,
     /// Discovery toggles per registered instance source; a missing entry means
     /// the source is enabled. Only explicit opt-outs are stored.
     #[serde(default)]
@@ -205,6 +208,7 @@ impl Default for AppConfig {
             ignore_external_path: false,
             use_short_instance_id: false,
             lock_check_extension_whitelist: false,
+            command_palette_enabled: false,
             instance_source_enabled: HashMap::new(),
             instance_scan_paths: Vec::new(),
             theme_preference: ThemePreference::System,
