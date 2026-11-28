@@ -5,10 +5,24 @@ use reqwest::Client;
 use tauri::AppHandle;
 
 use crate::archive::{extract_tar_gz_flat, extract_zip_flat, ArchiveFormat};
-use crate::download::{download_file, emit_download_progress, DownloadMessage, DownloadOptions};
+use crate::download::{
+    download_file_with_fallbacks, emit_download_progress, resolve_expected_sha256, DownloadMessage,
+    DownloadOptions, ExpectedIntegrity,
+};
+use crate::download_control;
 use crate::error::{AppError, Result};
 use crate::utils::fs_ops::unique_sibling_path;
 use crate::utils::log_redact;
+
+/// Where a component archive comes from and how its integrity is checked.
+pub(super) struct ComponentArchive {
+    /// Download chain: mirror first, official source last.
+    pub urls: Vec<String>,
+    /// Upstream artifact name, used to find the entry in checksum files.
+    pub file_name: String,
+    /// Checksum file chain (sha256sum format); empty when none is published.
+    pub checksum_urls: Vec<String>,
+}
 
 /// Download and install a component archive into `target_dir`.
 ///
@@ -19,7 +33,7 @@ use crate::utils::log_redact;
 /// the staging directory and removed after extraction.
 pub(super) async fn install_from_archive_with_progress(
     client: &Client,
-    download_url: &str,
+    archive: &ComponentArchive,
     target_dir: &Path,
     archive_path: &Path,
     archive_format: ArchiveFormat,
@@ -56,14 +70,33 @@ pub(super) async fn install_from_archive_with_progress(
         clear_stale_stage_dirs(parent, target_dir)?;
     }
 
+    // Register a pause/cancel control so the download loop honors
+    // pause/resume/cancel commands for this component id. The task center
+    // does not surface component downloads yet, so nothing triggers these
+    // controls from the UI today.
+    let control_guard = download_control::acquire(progress_id)?;
+
+    // Published checksums are fetched best-effort: a mirror without the
+    // checksum file must not block the install.
+    let sha256 = resolve_expected_sha256(client, &archive.checksum_urls, &archive.file_name).await;
+    let integrity = ExpectedIntegrity { size: None, sha256 };
+
     let opts = app_handle.map(|ah| DownloadOptions {
         app_handle: ah,
         id: progress_id,
-        control: None,
+        control: Some(control_guard.control()),
         task_id: None,
     });
 
-    if let Err(e) = download_file(client, download_url, &staged_archive, opts.as_ref()).await {
+    if let Err(e) = download_file_with_fallbacks(
+        client,
+        &archive.urls,
+        &staged_archive,
+        Some(&integrity),
+        opts.as_ref(),
+    )
+    .await
+    {
         remove_stage_dir(&staging_dir);
         return Err(e);
     }
@@ -323,9 +356,14 @@ mod tests {
 
         // Port 1 on localhost refuses connections without real network use.
         let client = Client::builder().no_proxy().build()?;
+        let archive = ComponentArchive {
+            urls: vec!["http://127.0.0.1:1/python.tar.gz".to_string()],
+            file_name: "python.tar.gz".to_string(),
+            checksum_urls: Vec::new(),
+        };
         let result = install_from_archive_with_progress(
             &client,
-            "http://127.0.0.1:1/python.tar.gz",
+            &archive,
             &target,
             &target.join("python.tar.gz"),
             ArchiveFormat::TarGz,
