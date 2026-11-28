@@ -407,6 +407,7 @@ const ruRU = {
       webuiReplaced: "WebUI заменён",
       startingInstance: "Запуск экземпляра…",
       instanceStarted: "Экземпляр запущен",
+      stoppingInstance: "Остановка экземпляра…",
       backingUpData: "Резервное копирование данных…",
       dataBackupDone: "Резервная копия данных создана",
       restoringData: "Восстановление данных…",
@@ -450,6 +451,7 @@ const ruRU = {
         startInstance: "Запустить экземпляр",
         stopInstance: "Остановить экземпляр",
         backup: "Создать резервную копию",
+        hotBackup: "Создать копию и перезапустить",
         clearCache: "Очистить кэш Python",
       },
       modes: {
@@ -522,6 +524,7 @@ const ruRU = {
       downloadVersion: "Скачать версию",
       deployInstance: "Развернуть экземпляр",
       createBackup: "Создать резервную копию",
+      hotBackup: "Создать копию и перезапустить",
       restoreBackup: "Восстановить резервную копию",
       repairInstance: "Исправить экземпляр",
     },
@@ -957,7 +960,7 @@ const ruRU = {
       notePlaceholder: "Необязательно",
       noteTooLong: "Заметка не должна превышать {max} символов.",
       noInstances: "Экземпляров нет",
-      noStoppedInstances: "Нет остановленных экземпляров",
+      noAvailableInstances: "Нет экземпляров, доступных для резервного копирования",
     },
     instanceFilter: "Экземпляр",
     allInstances: "Все экземпляры",
@@ -974,6 +977,12 @@ const ruRU = {
       "Восстановление перезапишет текущие данные экземпляра «{name}».",
     restoreMessageGeneric:
       "Восстановление перезапишет текущие данные целевого экземпляра.",
+    hotBackup: {
+      title: "Резервное копирование работающего экземпляра",
+      message:
+        "Экземпляр «{name}» работает. Продолжение остановит его, создаст резервную копию и перезапустит.",
+      confirm: "Создать и перезапустить",
+    },
     deleteTitle: "Удаление резервной копии",
     deleteMessage:
       "Удалить резервную копию «{filename}»? Это действие необратимо.",

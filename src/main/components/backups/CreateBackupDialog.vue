@@ -30,14 +30,18 @@ const noteTooLong = computed(
   () => countBackupNoteChars(note.value) > BACKUP_NOTE_MAX_LENGTH,
 );
 
-const stoppedInstances = computed(() =>
-  props.instances.filter((instance) => instance.state === "stopped"),
+// Running instances are eligible too: submitting one asks for confirmation
+// and then stops, backs up, and restarts the instance.
+const eligibleInstances = computed(() =>
+  props.instances.filter(
+    (instance) => instance.state === "stopped" || instance.state === "running",
+  ),
 );
 
 const emptyReason = computed(() =>
   props.instances.length === 0
     ? t("backups.createDialog.noInstances")
-    : t("backups.createDialog.noStoppedInstances"),
+    : t("backups.createDialog.noAvailableInstances"),
 );
 
 watch(
@@ -50,10 +54,10 @@ watch(
   },
 );
 
-watch(stoppedInstances, (stopped) => {
+watch(eligibleInstances, (eligible) => {
   if (
     selectedId.value !== null &&
-    !stopped.some((instance) => instance.id === selectedId.value)
+    !eligible.some((instance) => instance.id === selectedId.value)
   ) {
     selectedId.value = null;
   }
@@ -74,7 +78,7 @@ function submit(): void {
   if (props.loading || noteTooLong.value) {
     return;
   }
-  const instance = stoppedInstances.value.find(
+  const instance = eligibleInstances.value.find(
     (candidate) => candidate.id === selectedId.value,
   );
   if (!instance) {
@@ -97,7 +101,7 @@ function submit(): void {
       </v-card-title>
       <v-card-text class="create-backup__body">
         <v-alert
-          v-if="stoppedInstances.length === 0"
+          v-if="eligibleInstances.length === 0"
           type="warning"
           variant="tonal"
           density="compact"
@@ -107,7 +111,7 @@ function submit(): void {
         <v-select
           v-else
           v-model="selectedId"
-          :items="stoppedInstances"
+          :items="eligibleInstances"
           item-title="name"
           item-value="id"
           :label="t('backups.createDialog.instanceLabel')"
@@ -117,7 +121,7 @@ function submit(): void {
           :disabled="loading"
         />
         <BackupNoteField
-          v-if="stoppedInstances.length > 0"
+          v-if="eligibleInstances.length > 0"
           v-model="note"
           :disabled="loading"
           class="create-backup__note"
@@ -133,7 +137,7 @@ function submit(): void {
           variant="flat"
           :loading="loading"
           :disabled="
-            stoppedInstances.length === 0 ||
+            eligibleInstances.length === 0 ||
             selectedId === null ||
             noteTooLong
           "

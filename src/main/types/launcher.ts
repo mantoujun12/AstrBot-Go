@@ -369,6 +369,7 @@ export type ScheduledAction =
   | "start_instance"
   | "stop_instance"
   | "backup"
+  | "hot_backup"
   | "clear_cache";
 
 export type ScheduleMode = "once" | "interval" | "daily" | "weekly";

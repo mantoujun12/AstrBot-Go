@@ -1081,6 +1081,47 @@ impl Locale {
         }
     }
 
+    /// Hot backup created the archive but failed to restart the instance.
+    pub(crate) fn hot_backup_restart_failed(self, error: &str) -> String {
+        match self {
+            Self::ZhCn => format!("备份已创建，但重启实例失败：{error}"),
+            Self::EnUs => {
+                format!("The backup was created, but restarting the instance failed: {error}")
+            }
+            Self::RuRu => {
+                format!("Резервная копия создана, но не удалось перезапустить экземпляр: {error}")
+            }
+            Self::JaJp => {
+                format!(
+                    "バックアップは作成されましたが、インスタンスの再起動に失敗しました：{error}"
+                )
+            }
+        }
+    }
+
+    /// Hot backup failed after stopping the instance, and the restart that
+    /// should have restored the original state failed as well.
+    pub(crate) fn hot_backup_failed_and_restart_failed(
+        self,
+        backup_error: &str,
+        restart_error: &str,
+    ) -> String {
+        match self {
+            Self::ZhCn => {
+                format!("备份失败：{backup_error}；随后重启实例也失败：{restart_error}")
+            }
+            Self::EnUs => format!(
+                "The backup failed: {backup_error}; restarting the instance afterwards also failed: {restart_error}"
+            ),
+            Self::RuRu => format!(
+                "Резервное копирование не удалось: {backup_error}; последующий перезапуск экземпляра также не удался: {restart_error}"
+            ),
+            Self::JaJp => format!(
+                "バックアップに失敗しました：{backup_error}。その後のインスタンス再起動にも失敗しました：{restart_error}"
+            ),
+        }
+    }
+
     /// Restoring the automatic backup after a version change failed.
     pub(crate) fn auto_backup_restore_failed(self, path: &str, detail: &str) -> String {
         match self {
@@ -2158,18 +2199,22 @@ impl Locale {
             (Self::ZhCn, ScheduledAction::StartInstance) => "启动实例",
             (Self::ZhCn, ScheduledAction::StopInstance) => "停止实例",
             (Self::ZhCn, ScheduledAction::Backup) => "备份",
+            (Self::ZhCn, ScheduledAction::HotBackup) => "备份并重启",
             (Self::ZhCn, ScheduledAction::ClearCache) => "清理缓存",
             (Self::EnUs, ScheduledAction::StartInstance) => "Start instance",
             (Self::EnUs, ScheduledAction::StopInstance) => "Stop instance",
             (Self::EnUs, ScheduledAction::Backup) => "Backup",
+            (Self::EnUs, ScheduledAction::HotBackup) => "Back up and restart",
             (Self::EnUs, ScheduledAction::ClearCache) => "Clear cache",
             (Self::RuRu, ScheduledAction::StartInstance) => "Запуск экземпляра",
             (Self::RuRu, ScheduledAction::StopInstance) => "Остановка экземпляра",
             (Self::RuRu, ScheduledAction::Backup) => "Резервное копирование",
+            (Self::RuRu, ScheduledAction::HotBackup) => "Резервное копирование с перезапуском",
             (Self::RuRu, ScheduledAction::ClearCache) => "Очистка кэша",
             (Self::JaJp, ScheduledAction::StartInstance) => "インスタンスを起動",
             (Self::JaJp, ScheduledAction::StopInstance) => "インスタンスを停止",
             (Self::JaJp, ScheduledAction::Backup) => "バックアップ",
+            (Self::JaJp, ScheduledAction::HotBackup) => "バックアップして再起動",
             (Self::JaJp, ScheduledAction::ClearCache) => "キャッシュをクリア",
         }
     }

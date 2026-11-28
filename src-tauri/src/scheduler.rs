@@ -29,6 +29,7 @@ pub enum ScheduledAction {
     StartInstance,
     StopInstance,
     Backup,
+    HotBackup,
     ClearCache,
 }
 
@@ -392,6 +393,14 @@ async fn execute(app_handle: &AppHandle, job: &ScheduledJob) -> Result<()> {
                 .await
                 .map(|_| ())
         }
+        ScheduledAction::HotBackup => crate::commands::hot_backup_instance(
+            app_handle,
+            &state.process_manager,
+            &job.instance_id,
+            None,
+        )
+        .await
+        .map(|_| ()),
         ScheduledAction::ClearCache => {
             crate::commands::clear_pycache(job.instance_id.clone(), state).await
         }
@@ -533,6 +542,41 @@ mod tests {
 
         let decoded: ScheduledJob = serde_json::from_value(value)?;
         assert_eq!(decoded.action, ScheduledAction::StartInstance);
+        Ok(())
+    }
+
+    #[test]
+    fn hot_backup_action_round_trips_and_older_files_still_load(
+    ) -> std::result::Result<(), serde_json::Error> {
+        let mut hot = job(ScheduleMode::Daily);
+        hot.action = ScheduledAction::HotBackup;
+        hot.time = Some("03:00".to_string());
+
+        let value = serde_json::to_value(&hot)?;
+        assert_eq!(value["action"], "hot_backup");
+        let decoded: ScheduledJob = serde_json::from_value(value)?;
+        assert_eq!(decoded.action, ScheduledAction::HotBackup);
+
+        // Files written before the variant existed carry only older actions
+        // and must keep loading unchanged.
+        let legacy = serde_json::json!({
+            "id": "job-1",
+            "name": "nightly",
+            "action": "backup",
+            "instance_id": "instance",
+            "mode": "daily",
+            "run_at": null,
+            "interval_minutes": null,
+            "time": "03:00",
+            "weekday": null,
+            "enabled": true,
+            "next_run_at": null,
+            "last_run_at": null,
+            "last_success": null,
+            "last_error": null
+        });
+        let decoded: ScheduledJob = serde_json::from_value(legacy)?;
+        assert_eq!(decoded.action, ScheduledAction::Backup);
         Ok(())
     }
 

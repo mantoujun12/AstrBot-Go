@@ -39,6 +39,7 @@ const actionOptions = computed(() => [
   { title: t("tasks.scheduled.jobActions.startInstance"), value: "start_instance" },
   { title: t("tasks.scheduled.jobActions.stopInstance"), value: "stop_instance" },
   { title: t("tasks.scheduled.jobActions.backup"), value: "backup" },
+  { title: t("tasks.scheduled.jobActions.hotBackup"), value: "hot_backup" },
   { title: t("tasks.scheduled.jobActions.clearCache"), value: "clear_cache" },
 ]);
 
