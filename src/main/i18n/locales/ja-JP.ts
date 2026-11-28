@@ -173,6 +173,10 @@ const jaJP = {
       npmRegistry: "npm レジストリ",
       pythonMirror: "Python ランタイムミラー",
       uvMirror: "uv ミラー",
+      acceleration: "ワンクリック加速",
+      accelerationHint:
+        "すべてのダウンロードソースに推奨ミラーを適用します。オフにするとデフォルトに戻ります",
+      accelerationFailed: "一部のソースを適用できませんでした：{sources}",
       allowLocalDnsProbe: "ローカル DNS リダイレクトのプローブを許可",
       allowLocalDnsProbeHint:
         "ネットワークソースの接続テストにのみ影響します。ローカルまたはプライベートアドレスに解決されるドメイン名を許可しますが、直接指定されたローカルアドレスと localhost は引き続き拒否されます。",

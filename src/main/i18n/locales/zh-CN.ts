@@ -159,6 +159,9 @@ const zhCN = {
       "npmRegistry": "npm 镜像源",
       "pythonMirror": "Python 运行时镜像",
       "uvMirror": "uv 镜像",
+      "acceleration": "一键加速",
+      "accelerationHint": "为所有下载源应用推荐镜像，关闭后恢复默认源",
+      "accelerationFailed": "部分源应用失败：{sources}",
       "allowLocalDnsProbe": "允许本地 DNS 重定向探测",
       "allowLocalDnsProbeHint": "仅影响网络源连通性测试，允许解析到本地或私有地址的域名；直连本地地址和 localhost 仍会被拒绝。",
       "sources": {

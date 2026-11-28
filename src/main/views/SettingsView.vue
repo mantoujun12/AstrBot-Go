@@ -15,6 +15,9 @@ import LauncherUpdateSection from "../components/settings/LauncherUpdateSection.
 import NetworkSourceList from "../components/settings/NetworkSourceList.vue";
 import {
   NETWORK_SOURCES,
+  defaultNetworkSourceValues,
+  isAccelerationApplied,
+  recommendedNetworkSourceValues,
   type NetworkSourceKey,
 } from "../constants/networkSources";
 import {
@@ -213,7 +216,7 @@ async function changeReduceMotion(value: unknown): Promise<void> {
 
 /* Language */
 
-const { t } = useI18n();
+const { t, locale } = useI18n();
 const { apply: applyLanguage } = useLanguage();
 const languagePreference = ref<LanguagePreference>(readCachedLanguage());
 const languageSaving = ref(false);
@@ -895,6 +898,65 @@ function syncNetworkForms(value: AppConfig | null): void {
   }
 }
 
+/* One-click acceleration */
+
+const accelerationSaving = ref(false);
+
+/** Switch state derived from the saved config: on only when every source
+ * uses its recommended mirror, off for all-default and mixed setups. */
+const accelerationEnabled = computed(() => {
+  const value = config.value;
+  if (!value) {
+    return false;
+  }
+  const values = {} as Record<NetworkSourceKey, string>;
+  for (const definition of NETWORK_SOURCES) {
+    values[definition.key] = value[definition.configField];
+  }
+  return isAccelerationApplied(values);
+});
+
+async function changeAcceleration(value: unknown): Promise<void> {
+  if (typeof value !== "boolean" || accelerationSaving.value) {
+    return;
+  }
+  if (value === accelerationEnabled.value) {
+    return;
+  }
+
+  const targets = value
+    ? recommendedNetworkSourceValues()
+    : defaultNetworkSourceValues();
+  accelerationSaving.value = true;
+  const failed: string[] = [];
+  try {
+    // Sequential saves keep each source's own validation; a failing source
+    // must not block the rest and is reported by name afterwards.
+    for (const definition of NETWORK_SOURCES) {
+      try {
+        await networkSaveHandlers[definition.key](targets[definition.key]);
+      } catch {
+        failed.push(t(definition.titleKey));
+      }
+    }
+    await refresh();
+    if (failed.length > 0) {
+      const separator =
+        locale.value === "zh-CN" || locale.value === "ja-JP" ? "、" : ", ";
+      showToast(
+        t("settings.network.accelerationFailed", {
+          sources: failed.join(separator),
+        }),
+        "error",
+      );
+    } else {
+      showToast(t("settings.saved"));
+    }
+  } finally {
+    accelerationSaving.value = false;
+  }
+}
+
 /* Data and maintenance */
 
 const pickingDirectory = ref(false);
@@ -1392,6 +1454,26 @@ onMounted(() => {
           <h2 id="settings-network-title" class="settings-section__title">
             {{ t("settings.nav.network") }}
           </h2>
+
+          <div class="settings-list-card">
+            <SettingsItem
+              :title="t('settings.network.acceleration')"
+              :subtitle="t('settings.network.accelerationHint')"
+              label-for="setting-acceleration"
+            >
+              <v-switch
+                id="setting-acceleration"
+                inset
+                :model-value="accelerationEnabled"
+                :loading="accelerationSaving"
+                :disabled="accelerationSaving"
+                color="primary"
+                density="compact"
+                hide-details
+                @update:model-value="changeAcceleration"
+              />
+            </SettingsItem>
+          </div>
 
           <div class="settings-list-card">
             <SettingsItem

@@ -174,6 +174,10 @@ const enUS = {
       npmRegistry: "npm registry",
       pythonMirror: "Python runtime mirror",
       uvMirror: "uv mirror",
+      acceleration: "One-click acceleration",
+      accelerationHint:
+        "Apply the recommended mirrors to all download sources; turn off to restore the defaults",
+      accelerationFailed: "Some sources could not be applied: {sources}",
       allowLocalDnsProbe: "Allow local DNS redirect probes",
       allowLocalDnsProbeHint:
         "Only affects network source connectivity tests. Allows hostnames that resolve to local or private addresses; literal local addresses and localhost remain blocked.",
