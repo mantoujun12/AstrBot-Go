@@ -971,7 +971,9 @@ const zhCN = {
     "copyFailed": "复制失败",
     "loadFailed": "日志订阅失败",
     "jumpToLatest": "回到最新",
-    "jumpToLatestAria": "回到最新日志"
+    "jumpToLatestAria": "回到最新日志",
+    "exportDiagnostics": "导出诊断包",
+    "diagnosticsExported": "诊断包已导出"
   },
   "instanceData": {
     "title": "数据管理",

@@ -3,9 +3,10 @@ import { computed, onBeforeUnmount, ref, watch } from "vue";
 import { useI18n } from "vue-i18n";
 import { useRoute } from "vue-router";
 import LogConsole from "../components/logs/LogConsole.vue";
+import { exportDiagnosticsBundle } from "../services/logs";
 import { useLauncherStore } from "../stores/launcher";
 import { useLogStore } from "../stores/logs";
-import { showToast } from "../stores/toast";
+import { showErrorToast, showToast } from "../stores/toast";
 import type { LogEntry, LogLevel } from "../types/launcher";
 import { formatLogTime, stripAnsi } from "../utils/format";
 
@@ -46,7 +47,13 @@ const LEVEL_TEXT: Record<LogLevel, string> = {
 };
 
 const route = useRoute();
-const { entries, error: logError, clearLogs, init: initLogs } = useLogStore();
+const {
+  entries,
+  error: logError,
+  clearLogs,
+  backfillLogs,
+  init: initLogs,
+} = useLogStore();
 const { instances } = useLauncherStore();
 
 const retrying = ref(false);
@@ -132,6 +139,24 @@ watch(
       selectedSource.value = SOURCE_ALL;
     }
   },
+);
+
+// Backfill persisted history for the selected source(s); the "all" view
+// covers the launcher log and every known instance. Each source is fetched
+// once per app run inside the store.
+const backfillSources = computed<string[]>(() => {
+  if (selectedSource.value === SOURCE_ALL) {
+    return [SOURCE_SYSTEM, ...instances.value.map((instance) => instance.id)];
+  }
+  return [selectedSource.value];
+});
+
+watch(
+  backfillSources,
+  (sources) => {
+    void backfillLogs(sources);
+  },
+  { immediate: true },
 );
 
 const selectedLevels = ref<LogLevel[]>(
@@ -276,6 +301,25 @@ async function copyLogs(): Promise<void> {
 function handleClear(): void {
   clearLogs();
 }
+
+const exporting = ref(false);
+
+async function handleExportDiagnostics(): Promise<void> {
+  if (exporting.value) {
+    return;
+  }
+  exporting.value = true;
+  try {
+    const exported = await exportDiagnosticsBundle();
+    if (exported) {
+      showToast(t("logs.diagnosticsExported"));
+    }
+  } catch (cause) {
+    showErrorToast(cause);
+  } finally {
+    exporting.value = false;
+  }
+}
 </script>
 
 <template>
@@ -395,6 +439,18 @@ function handleClear(): void {
           @click="handleClear"
         >
           {{ t("logs.clear") }}
+        </v-btn>
+
+        <v-btn
+          size="small"
+          variant="text"
+          prepend-icon="mdi-zip-box-outline"
+          :loading="exporting"
+          :disabled="exporting"
+          :aria-label="t('logs.exportDiagnostics')"
+          @click="handleExportDiagnostics"
+        >
+          {{ t("logs.exportDiagnostics") }}
         </v-btn>
       </div>
     </div>

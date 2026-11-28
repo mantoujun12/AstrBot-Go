@@ -215,6 +215,7 @@ pub fn on_setup(app: &tauri::App) -> std::result::Result<(), Box<dyn std::error:
     crate::notify::register_click_handler(app.handle());
     spawn_event_forwarder(app);
     spawn_log_forwarder(app);
+    spawn_log_persister();
     spawn_resource_alert_forwarder(app);
     crate::scheduler::start(app.handle().clone());
     tray::build_tray(app)?;
@@ -641,6 +642,11 @@ fn spawn_log_forwarder(app: &tauri::App) {
             }
         }
     });
+}
+
+fn spawn_log_persister() {
+    let rx = log_channel::get_log_sender().subscribe();
+    tauri::async_runtime::spawn(crate::utils::log_persist::run_persister(rx));
 }
 
 fn spawn_resource_alert_forwarder(app: &tauri::App) {

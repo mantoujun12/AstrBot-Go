@@ -4,6 +4,7 @@
 
 - Added a view switcher to the tray panel that toggles between the instance list and a miniature overview.
 - Added OS notifications for resource threshold alerts and unexpected instance exits/restarts, plus task, scheduled-job, and launcher-update completions while the main window is hidden or unfocused, with master and per-category toggles in Settings.
+- Instance and launcher logs now persist to disk with size-based rotation, the Logs page shows history after a restart, startup failures include a recent log tail, and a redacted diagnostics bundle can be exported from the Logs page.
 
 ## Fixed
 
@@ -20,6 +21,7 @@
 
 - 托盘面板新增视图切换，可在实例列表与精简概览之间切换。
 - 新增系统通知：资源超过阈值告警、实例意外退出与自动重启时立即通知，主窗口隐藏或未聚焦时通知任务、定时任务与启动器更新的完成结果，可在设置中按类别开关。
+- 实例与启动器日志现在会持久化到磁盘并按大小轮转，日志页在重启后仍可查看历史记录，启动失败时附带最近的日志尾部，并可在日志页导出已脱敏的诊断包。
 
 ## 修复
 

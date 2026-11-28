@@ -1020,6 +1020,8 @@ const ruRU = {
     loadFailed: "Не удалось подписаться на журнал",
     jumpToLatest: "К последним",
     jumpToLatestAria: "Перейти к последним записям журнала",
+    exportDiagnostics: "Экспорт диагностики",
+    diagnosticsExported: "Диагностический архив экспортирован",
   },
   instanceData: {
     title: "Управление данными",

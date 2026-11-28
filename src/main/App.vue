@@ -275,9 +275,12 @@ onMounted(() => {
         "info",
       );
     } else {
+      // The final failure carries the instance's recent output so the toast
+      // shows what happened last without opening the Logs page.
       showToast(
         t("instances.restart.exhausted", { name: payload.instance_name }),
         "error",
+        payload.recent_logs.length > 0 ? payload.recent_logs.join("\n") : null,
       );
     }
   })

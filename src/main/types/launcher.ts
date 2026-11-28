@@ -429,6 +429,14 @@ export interface InstanceRestartEvent {
   will_retry: boolean;
   delay_secs: number;
   reason: string;
+  /** Bounded, redacted tail of the instance's recent output, oldest first. */
+  recent_logs: string[];
+}
+
+export interface DiagnosticsSummary {
+  path: string;
+  file_count: number;
+  total_bytes: number;
 }
 
 export interface DataDirChangeResult {

@@ -25,6 +25,8 @@ use crate::process::{
     graceful_shutdown, is_expected_process_alive, resolve_process_executable_path,
 };
 use crate::utils::log_bus as log_channel;
+use crate::utils::log_level::classify_log_line;
+use crate::utils::log_persist::{self, DIAGNOSTIC_TAIL_LINES};
 use crate::utils::log_redact;
 use crate::utils::paths::{
     get_instance_core_dir, get_instance_venv_dir, get_uv_cache_dir, get_venv_python,
@@ -182,7 +184,8 @@ fn cancel_startup_due_to_timeout(
             pid
         );
     }
-    Err(AppError::startup_timeout())
+    Err(AppError::startup_timeout()
+        .with_log_tail(log_persist::recent_tail(instance_id, DIAGNOSTIC_TAIL_LINES)))
 }
 
 #[cfg(target_os = "windows")]
@@ -374,10 +377,13 @@ pub async fn launch_instance(
     let instance_id_stderr = instance_id.to_string();
     let mut stderr_reader = BufReader::new(stderr).lines();
 
-    // Log stderr in background
+    // Log stderr in background. The level is parsed from the line content:
+    // Python writes routine INFO logging to stderr, so the stream alone must
+    // not mark every line as an error.
     tokio::spawn(async move {
         while let Ok(Some(line)) = stderr_reader.next_line().await {
-            log_channel::emit_log(&instance_id_stderr, "error", &line);
+            let level = classify_log_line(&line, true);
+            log_channel::emit_log(&instance_id_stderr, level, &line);
         }
     });
 
@@ -413,7 +419,8 @@ pub async fn launch_instance(
         let mut startup_sent = false;
         let mut credentials_detector = DefaultCredentialsDetector::default();
         while let Ok(Some(line)) = stdout_reader.next_line().await {
-            log_channel::emit_log(&instance_id_stdout, "info", &line);
+            let level = classify_log_line(&line, false);
+            log_channel::emit_log(&instance_id_stdout, level, &line);
             if let Some(credentials) =
                 credentials_detector.push_line(&instance_id_stdout, &instance_name, &line)
             {
@@ -483,7 +490,10 @@ pub async fn launch_instance(
                 Err(_) => "Instance exited before startup completed".to_string(),
             };
             log::error!("Instance {} failed to start: {}", instance_id, detail);
-            Err(AppError::process(detail))
+            Err(AppError::process(detail).with_log_tail(log_persist::recent_tail(
+                instance_id,
+                DIAGNOSTIC_TAIL_LINES,
+            )))
         }
         _ = &mut timeout => {
             cancel_startup_due_to_timeout(instance_id, pid, &executable_path)

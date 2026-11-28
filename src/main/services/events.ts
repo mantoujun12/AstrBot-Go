@@ -59,7 +59,8 @@ function isAppSnapshot(value: unknown): value is AppSnapshot {
   );
 }
 
-function toLogEntry(value: unknown): LogEntry | null {
+/** Validate one log entry payload from an invoke result or event. */
+export function toLogEntry(value: unknown): LogEntry | null {
   if (!isRecord(value)) {
     return null;
   }
@@ -166,6 +167,11 @@ function toInstanceRestartEvent(value: unknown): InstanceRestartEvent | null {
   ) {
     return null;
   }
+  const recentLogs = Array.isArray(value.recent_logs)
+    ? value.recent_logs
+        .filter((line): line is string => typeof line === "string")
+        .slice(0, 50)
+    : [];
   return {
     instance_id: value.instance_id,
     instance_name: value.instance_name,
@@ -174,6 +180,7 @@ function toInstanceRestartEvent(value: unknown): InstanceRestartEvent | null {
     will_retry: value.will_retry === true,
     delay_secs: delaySecs,
     reason: typeof value.reason === "string" ? value.reason : "",
+    recent_logs: recentLogs,
   };
 }
 

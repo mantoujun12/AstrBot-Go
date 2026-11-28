@@ -220,6 +220,16 @@ impl AppError {
         Self::new(ErrorKind::StartupTimeout, HashMap::new())
     }
 
+    /// Attach a bounded, pre-redacted recent-log tail so the frontend can show
+    /// what the instance printed last. The tail travels under the `log_tail`
+    /// payload key, separate from the human-readable `detail`.
+    pub fn with_log_tail(mut self, tail: Vec<String>) -> Self {
+        if !tail.is_empty() {
+            self.payload.insert("log_tail".to_string(), tail.join("\n"));
+        }
+        self
+    }
+
     pub fn backup(message: impl Into<String>) -> Self {
         Self::with_detail(ErrorKind::Backup, message)
     }

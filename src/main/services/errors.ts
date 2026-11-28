@@ -19,6 +19,8 @@ export interface LockFailure {
 export interface ParsedBackendError {
   message: string;
   lock: LockFailure | null;
+  /** Bounded, redacted recent-output tail attached to startup failures. */
+  logTail: string | null;
 }
 
 function translate(key: string, params?: Record<string, string>): string {
@@ -164,24 +166,33 @@ function messageForCode(code: number, payload: Record<string, string>): string {
   }
 }
 
+function parseLogTail(payload: Record<string, string>): string | null {
+  const tail = payload.log_tail;
+  if (typeof tail !== "string" || tail.trim() === "") {
+    return null;
+  }
+  return tail;
+}
+
 export function parseBackendError(error: unknown): ParsedBackendError {
   const backend = toBackendError(error);
   if (backend) {
     return {
       message: messageForCode(backend.code, backend.payload),
       lock: backend.code === 3006 ? parseLockFailure(backend.payload) : null,
+      logTail: parseLogTail(backend.payload),
     };
   }
 
   if (error instanceof Error && error.message.trim() !== "") {
-    return { message: error.message, lock: null };
+    return { message: error.message, lock: null, logTail: null };
   }
 
   if (typeof error === "string" && error.trim() !== "") {
-    return { message: error, lock: null };
+    return { message: error, lock: null, logTail: null };
   }
 
-  return { message: translate("errors.operationFailed"), lock: null };
+  return { message: translate("errors.operationFailed"), lock: null, logTail: null };
 }
 
 export function toUserMessage(error: unknown): string {
@@ -228,6 +239,7 @@ if (import.meta.vitest) {
       expect(parseBackendError({ code: 1001, payload: {} })).toEqual({
         message: "实例不存在",
         lock: null,
+        logTail: null,
       });
       expect(parseBackendError({ code: 1006, payload: {} }).message).toBe(
         "下载已取消",
@@ -293,23 +305,35 @@ if (import.meta.vitest) {
       expect(parseBackendError(new Error("boom"))).toEqual({
         message: "boom",
         lock: null,
+        logTail: null,
       });
       expect(parseBackendError("direct text")).toEqual({
         message: "direct text",
         lock: null,
+        logTail: null,
       });
     });
 
     it("falls back to the generic message for unusable errors", () => {
-      expect(parseBackendError(null)).toEqual({ message: "操作失败", lock: null });
-      expect(parseBackendError(42)).toEqual({ message: "操作失败", lock: null });
+      expect(parseBackendError(null)).toEqual({
+        message: "操作失败",
+        lock: null,
+        logTail: null,
+      });
+      expect(parseBackendError(42)).toEqual({
+        message: "操作失败",
+        lock: null,
+        logTail: null,
+      });
       expect(parseBackendError("   ")).toEqual({
         message: "操作失败",
         lock: null,
+        logTail: null,
       });
       expect(parseBackendError({ code: "1001" })).toEqual({
         message: "操作失败",
         lock: null,
+        logTail: null,
       });
     });
 
@@ -321,6 +345,18 @@ if (import.meta.vitest) {
           extra: "ignored",
         }).message,
       ).toBe("实例不存在");
+    });
+
+    it("extracts the startup failure log tail", () => {
+      const parsed = parseBackendError({
+        code: 3005,
+        payload: { log_tail: "line-1\nline-2" },
+      });
+      expect(parsed.logTail).toBe("line-1\nline-2");
+      expect(
+        parseBackendError({ code: 3005, payload: { log_tail: "  " } }).logTail,
+      ).toBeNull();
+      expect(parseBackendError({ code: 3005, payload: {} }).logTail).toBeNull();
     });
   });
 

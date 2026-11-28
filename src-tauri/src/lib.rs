@@ -4,6 +4,7 @@ mod chat_window;
 mod commands;
 mod component;
 mod config;
+mod diagnostics;
 mod download;
 mod download_control;
 mod error;
@@ -159,12 +160,18 @@ pub fn run() {
     github::init_releases_cache();
     validate_window_state();
 
-    let dispatch_sender = utils::log_bus::init_log_channel();
+    utils::log_bus::init_log_channel();
     let dispatch = tauri_plugin_log::fern::Dispatch::new().chain(
         tauri_plugin_log::fern::Output::call(move |record| {
-            let _ = dispatch_sender.send(LogEntry {
+            // Persisted lines only accept the four UI levels; fold trace down.
+            let level = if record.level() == log::Level::Trace {
+                "debug".to_string()
+            } else {
+                record.level().to_string().to_lowercase()
+            };
+            utils::log_bus::dispatch_entry(LogEntry {
                 source: "system".to_string(),
-                level: record.level().to_string().to_lowercase(),
+                level,
                 message: record.args().to_string(),
                 timestamp: chrono::Local::now().to_rfc3339(),
             });
@@ -369,6 +376,9 @@ pub fn run() {
             commands::clear_uv_cache,
             commands::repair_instance,
             commands::rebuild_instance_manifest,
+            // Logs and diagnostics
+            commands::get_instance_logs,
+            commands::export_diagnostics_bundle,
             // Instance Management
             commands::open_instance_core_folder,
             commands::create_instance,
