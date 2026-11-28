@@ -204,6 +204,13 @@ fn theme_preference_value(preference: ThemePreference) -> &'static str {
 }
 
 pub fn on_setup(app: &tauri::App) -> std::result::Result<(), Box<dyn std::error::Error>> {
+    // The data directory is resolved before the log plugin is installed, so
+    // the mode chosen at boot is logged here where it is actually recorded.
+    log::info!(
+        "Data directory mode: {}",
+        crate::utils::paths::data_dir_mode().as_str()
+    );
+
     hide_window_for_autostart(app);
     spawn_window_show_fallback(app.handle().clone());
 
