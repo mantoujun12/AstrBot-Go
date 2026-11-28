@@ -10,11 +10,16 @@ use super::version;
 use crate::archive::ArchiveFormat;
 use crate::config::{load_config, AppConfig};
 use crate::error::{AppError, Result};
+use crate::github::GitHubRelease;
 use crate::i18n::current_locale;
 use crate::network_config;
 use crate::platform::get_uv_archive_name;
+use crate::utils::index_url::wrap_with_proxy;
 use crate::utils::log_redact;
+use crate::utils::net::fetch_json;
 use crate::utils::paths::{get_component_dir, get_uv_cache_dir, get_uv_exe_path, get_uvx_exe_path};
+
+const UV_LATEST_RELEASE_API: &str = "https://api.github.com/repos/astral-sh/uv/releases/latest";
 
 pub fn is_uv_installed() -> bool {
     let uv_dir = get_component_dir("uv");
@@ -28,6 +33,33 @@ pub fn detect_uv_version() -> Option<String> {
     let exe = get_uv_exe_path(&get_component_dir("uv"));
     let raw = version::probe_exe_version(&exe)?;
     version::parse_version_output(&raw, "uv ")
+}
+
+/// Parse a uv release tag (e.g. `0.9.5`, occasionally `v0.9.5`) into a clean
+/// version string. Returns `None` for tags that are not semantic versions.
+fn parse_uv_release_tag(tag: &str) -> Option<String> {
+    let trimmed = tag.trim();
+    let version = trimmed
+        .strip_prefix('v')
+        .or_else(|| trimmed.strip_prefix('V'))
+        .unwrap_or(trimmed);
+    semver::Version::parse(version).ok()?;
+    Some(version.to_string())
+}
+
+/// Resolve the latest uv version from the GitHub latest-release API, honoring
+/// the configured GitHub proxy. Mirrors only affect downloads, so the version
+/// always comes from the release metadata.
+pub(super) async fn fetch_latest_uv_version(client: &Client) -> Result<String> {
+    let config = load_config()?;
+    let url = wrap_with_proxy(&config.github_proxy, UV_LATEST_RELEASE_API);
+    let release: GitHubRelease = fetch_json(client, &url).await?;
+    parse_uv_release_tag(&release.tag_name).ok_or_else(|| {
+        AppError::network(format!(
+            "Unexpected uv release tag from GitHub: {}",
+            release.tag_name
+        ))
+    })
 }
 
 pub fn get_uv_executable() -> Result<PathBuf> {
@@ -271,4 +303,41 @@ async fn do_install_uv(client: &Client, app_handle: Option<&AppHandle>) -> Resul
     }
 
     Ok(detect_installed_uv_version(&uv_exe).await)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{parse_uv_release_tag, GitHubRelease};
+    use crate::error::Result;
+
+    #[test]
+    fn latest_release_payload_yields_a_clean_version() -> Result<()> {
+        // Mirrors the GitHub `releases/latest` payload shape (extra fields are
+        // ignored by serde).
+        let release: GitHubRelease = serde_json::from_str(
+            r#"{
+                "tag_name": "0.9.5",
+                "name": "0.9.5",
+                "published_at": "2026-11-20T00:00:00Z",
+                "prerelease": false,
+                "assets": [],
+                "html_url": "https://github.com/astral-sh/uv/releases/tag/0.9.5",
+                "body": null
+            }"#,
+        )?;
+
+        assert_eq!(
+            parse_uv_release_tag(&release.tag_name).as_deref(),
+            Some("0.9.5")
+        );
+        Ok(())
+    }
+
+    #[test]
+    fn release_tag_parsing_tolerates_a_v_prefix_and_rejects_garbage() {
+        assert_eq!(parse_uv_release_tag("v0.9.5").as_deref(), Some("0.9.5"));
+        assert_eq!(parse_uv_release_tag(" 0.9.5 ").as_deref(), Some("0.9.5"));
+        assert_eq!(parse_uv_release_tag("latest"), None);
+        assert_eq!(parse_uv_release_tag(""), None);
+    }
 }

@@ -65,6 +65,7 @@ export interface AppConfig {
   tray_style: TrayStyle;
   autostart_minimize_to_tray: boolean;
   check_instance_update: boolean;
+  check_component_update: boolean;
   auto_check_launcher_update: boolean;
   auto_update_launcher: boolean;
   persist_instance_state: boolean;
@@ -308,6 +309,28 @@ export interface InstanceUpdateCheckResult {
   update_check_enabled: boolean;
   latest_release: GitHubRelease | null;
   instances: InstanceUpdateInfo[];
+}
+
+export type ComponentUpdateState =
+  | "available"
+  | "up_to_date"
+  | "disabled"
+  | "unknown"
+  | "error";
+
+export interface ComponentUpdateInfo {
+  component_id: string;
+  /** Runtime the check targets inside the component (e.g. "py312"). */
+  runtime_id: string;
+  installed_version: string | null;
+  latest_version: string | null;
+  state: ComponentUpdateState;
+  error: string | null;
+}
+
+export interface ComponentUpdateCheckResult {
+  check_enabled: boolean;
+  components: ComponentUpdateInfo[];
 }
 export interface DownloadProgress {
   id: string;

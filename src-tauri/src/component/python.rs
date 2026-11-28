@@ -9,15 +9,15 @@ use super::types::{result_keys, ComponentActionResult};
 use crate::archive::ArchiveFormat;
 use crate::config::{load_config, AppConfig};
 use crate::error::{AppError, Result};
-use crate::github::fetch_python_releases;
+use crate::github::{fetch_python_releases, GitHubAsset, GitHubRelease};
 use crate::network_config;
-use crate::platform::{find_python_asset_for_version, get_python310_asset};
+use crate::platform::get_python310_asset;
 use crate::utils::log_redact;
 use crate::utils::net::{ensure_success_status, send_get};
 use crate::utils::paths::{get_python_exe_path, get_python_runtime_dir, get_venv_python};
 
 const RUNTIME_PY310: &str = "py310";
-const RUNTIME_PY312: &str = "py312";
+pub(super) const RUNTIME_PY312: &str = "py312";
 
 /// (runtime dir id, display label) for the managed runtimes, in install order.
 pub(super) const RUNTIME_VERSIONS: [(&str, &str); 2] = [
@@ -449,20 +449,81 @@ async fn find_github_python_asset(
     }
 
     let releases = fetch_python_releases(client).await?;
+    let arch_target = crate::platform::get_python_arch_target().map_err(AppError::python)?;
 
-    for release in &releases {
-        if let Ok((url, version)) = find_python_asset_for_version(&release.assets, major_version) {
-            return Ok((url, version));
+    select_python_asset_in_releases(&releases, major_version, arch_target)
+        .map(|(asset, version)| (asset.browser_download_url.clone(), version))
+        .ok_or_else(|| {
+            AppError::python(format!(
+                "No Python {} build found for current platform",
+                major_version
+            ))
+        })
+}
+
+/// Find the asset and clean version for a major Python line (e.g. "3.12")
+/// within a python-build-standalone release window. Releases arrive newest
+/// first, so the first release carrying a matching asset wins. Shared by the
+/// install flow and the update check so both resolve the same version.
+pub(super) fn select_python_asset_in_releases<'a>(
+    releases: &'a [GitHubRelease],
+    major_version: &str,
+    arch_target: &str,
+) -> Option<(&'a GitHubAsset, String)> {
+    releases.iter().find_map(|release| {
+        select_python_asset_in_names(
+            release.assets.iter().map(|asset| asset.name.as_str()),
+            major_version,
+            arch_target,
+        )
+        .and_then(|(name, version)| {
+            release
+                .assets
+                .iter()
+                .find(|asset| asset.name == name)
+                .map(|asset| (asset, version))
+        })
+    })
+}
+
+/// Find the asset name and clean version for a major Python line within a
+/// mirror's asset listing.
+pub(super) fn select_python_asset_in_mirror(
+    asset_names: &[String],
+    major_version: &str,
+    arch_target: &str,
+) -> Option<(String, String)> {
+    select_python_asset_in_names(
+        asset_names.iter().map(String::as_str),
+        major_version,
+        arch_target,
+    )
+}
+
+/// Match `cpython-<major>.<patch>+<tag>-<arch>-install_only_stripped.tar.gz`
+/// and extract the clean version (e.g. "3.12.8").
+fn select_python_asset_in_names<'a>(
+    names: impl Iterator<Item = &'a str>,
+    major_version: &str,
+    arch_target: &str,
+) -> Option<(String, String)> {
+    let pattern_prefix = format!("cpython-{}", major_version);
+    let pattern_suffix = format!("{}-install_only_stripped.tar.gz", arch_target);
+
+    for name in names {
+        if name.starts_with(&pattern_prefix) && name.ends_with(&pattern_suffix) {
+            let version = name
+                .strip_prefix("cpython-")
+                .and_then(|s| s.split('+').next())
+                .unwrap_or(major_version);
+            return Some((name.to_string(), version.to_string()));
         }
     }
 
-    Err(AppError::python(format!(
-        "No Python {} build found for current platform",
-        major_version
-    )))
+    None
 }
 
-async fn fetch_python_asset_names(client: &Client, base: &str) -> Result<Vec<String>> {
+pub(super) async fn fetch_python_asset_names(client: &Client, base: &str) -> Result<Vec<String>> {
     let resp = send_get(client, base, false)
         .await
         .map_err(|e| AppError::network(e.to_string()))?;
@@ -528,23 +589,13 @@ fn find_python_asset_in_mirror(
     major_version: &str,
 ) -> Result<(String, String)> {
     let arch_target = crate::platform::get_python_arch_target().map_err(AppError::python)?;
-    let pattern_prefix = format!("cpython-{}", major_version);
-    let pattern_suffix = format!("{}-install_only_stripped.tar.gz", arch_target);
 
-    for asset_name in asset_names {
-        if asset_name.starts_with(&pattern_prefix) && asset_name.ends_with(&pattern_suffix) {
-            let version = asset_name
-                .strip_prefix("cpython-")
-                .and_then(|s| s.split('+').next())
-                .unwrap_or(major_version);
-            return Ok((asset_name.clone(), version.to_string()));
-        }
-    }
-
-    Err(AppError::python(format!(
-        "No Python {} asset found in mirror for current platform",
-        major_version
-    )))
+    select_python_asset_in_mirror(asset_names, major_version, arch_target).ok_or_else(|| {
+        AppError::python(format!(
+            "No Python {} asset found in mirror for current platform",
+            major_version
+        ))
+    })
 }
 
 fn decode_url_path_segment(input: &str) -> String {
@@ -576,5 +627,80 @@ fn hex_value(byte: u8) -> Option<u8> {
         b'a'..=b'f' => Some(byte - b'a' + 10),
         b'A'..=b'F' => Some(byte - b'A' + 10),
         _ => None,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{select_python_asset_in_mirror, select_python_asset_in_releases};
+    use crate::github::{GitHubAsset, GitHubRelease};
+
+    const ARCH: &str = "x86_64-pc-windows-msvc";
+
+    fn asset(name: &str) -> GitHubAsset {
+        GitHubAsset {
+            name: name.to_string(),
+            browser_download_url: format!("https://example.com/{name}"),
+            size: 1,
+        }
+    }
+
+    fn release(tag: &str, names: &[&str]) -> GitHubRelease {
+        GitHubRelease {
+            tag_name: tag.to_string(),
+            name: tag.to_string(),
+            published_at: String::new(),
+            prerelease: false,
+            assets: names.iter().map(|name| asset(name)).collect(),
+            html_url: String::new(),
+            body: None,
+        }
+    }
+
+    #[test]
+    fn release_window_resolves_the_newest_matching_312_build() {
+        let releases = vec![
+            release(
+                "20261124",
+                &[
+                    "cpython-3.14.0+20261124-x86_64-pc-windows-msvc-install_only_stripped.tar.gz",
+                    "cpython-3.12.12+20261124-x86_64-pc-windows-msvc-install_only_stripped.tar.gz",
+                    "cpython-3.12.12+20261124-aarch64-apple-darwin-install_only_stripped.tar.gz",
+                ],
+            ),
+            release(
+                "20261009",
+                &["cpython-3.12.11+20261009-x86_64-pc-windows-msvc-install_only_stripped.tar.gz"],
+            ),
+        ];
+
+        let selected = select_python_asset_in_releases(&releases, "3.12", ARCH);
+        assert_eq!(
+            selected.map(|(_, version)| version).as_deref(),
+            Some("3.12.12")
+        );
+
+        // The pinned 3.10 line is absent from the moving release window, and a
+        // missing platform build resolves to nothing.
+        assert!(select_python_asset_in_releases(&releases, "3.10", ARCH).is_none());
+        assert!(select_python_asset_in_releases(&releases, "3.13", ARCH).is_none());
+    }
+
+    #[test]
+    fn mirror_listing_resolves_the_matching_312_build() {
+        let names = vec![
+            "SHA256SUMS".to_string(),
+            "cpython-3.13.1+20261124-x86_64-pc-windows-msvc-install_only_stripped.tar.gz"
+                .to_string(),
+            "cpython-3.12.12+20261124-x86_64-pc-windows-msvc-install_only_stripped.tar.gz"
+                .to_string(),
+        ];
+
+        let selected = select_python_asset_in_mirror(&names, "3.12", ARCH);
+        assert_eq!(
+            selected.map(|(_, version)| version).as_deref(),
+            Some("3.12.12")
+        );
+        assert!(select_python_asset_in_mirror(&names, "3.10", ARCH).is_none());
     }
 }

@@ -28,6 +28,7 @@ import {
   isLinux,
   saveAllowLocalDnsProbe,
   saveAutostartMinimizeToTray,
+  saveCheckComponentUpdate,
   saveCheckInstanceUpdate,
   saveCloseToTray,
   saveGithubProxy,
@@ -542,6 +543,7 @@ type ToggleKey =
   | "notification_alerts_enabled"
   | "notification_completions_enabled"
   | "check_instance_update"
+  | "check_component_update"
   | "persist_instance_state"
   | "ignore_external_path"
   | "use_short_instance_id"
@@ -597,6 +599,12 @@ const toggleDefinitions: ToggleDefinition[] = [
     save: saveCheckInstanceUpdate,
   },
   {
+    key: "check_component_update",
+    titleKey: "settings.general.toggles.checkComponentUpdate",
+    subtitleKey: "settings.general.toggles.checkComponentUpdateHint",
+    save: saveCheckComponentUpdate,
+  },
+  {
     key: "persist_instance_state",
     titleKey: "settings.general.toggles.persistInstanceState",
     subtitleKey: "settings.general.toggles.persistInstanceStateHint",
@@ -635,6 +643,7 @@ const toggleValues = reactive<Record<ToggleKey, boolean>>({
   notification_alerts_enabled: false,
   notification_completions_enabled: false,
   check_instance_update: false,
+  check_component_update: false,
   persist_instance_state: false,
   ignore_external_path: false,
   use_short_instance_id: false,
@@ -649,6 +658,7 @@ const toggleSaving = reactive<Record<ToggleKey, boolean>>({
   notification_alerts_enabled: false,
   notification_completions_enabled: false,
   check_instance_update: false,
+  check_component_update: false,
   persist_instance_state: false,
   ignore_external_path: false,
   use_short_instance_id: false,

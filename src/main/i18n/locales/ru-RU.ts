@@ -134,6 +134,9 @@ const ruRU = {
         checkInstanceUpdate: "Проверять обновления экземпляров",
         checkInstanceUpdateHint:
           "Автоматически проверять наличие новых версий AstrBot для экземпляров и предлагать обновление",
+        checkComponentUpdate: "Проверять обновления компонентов",
+        checkComponentUpdateHint:
+          "Автоматически проверять наличие новых версий компонентов и предлагать обновление на странице версий",
         persistInstanceState: "Запоминать состояние экземпляров",
         persistInstanceStateHint:
           "Сохранять список работающих экземпляров при выходе и автоматически запускать их при следующем старте",
@@ -323,6 +326,11 @@ const ruRU = {
       notInstalled: "Не установлено",
       versionUnknown: "Неизвестно",
       prerelease: "Предварительная версия",
+      updateAvailable: "Доступно обновление",
+      updateCheckFailed: "Ошибка проверки",
+    },
+    updates: {
+      checking: "Проверка обновлений…",
     },
     installed: {
       empty: "Нет установленных версий",
@@ -336,6 +344,8 @@ const ruRU = {
     actions: {
       download: "Скачать",
       reinstall: "Скачать заново",
+      update: "Обновить",
+      updateTo: "Обновить до {version}",
       clearUvCache: "Очистить кэш uv",
       openFolder: "Открыть папку",
       details: "Подробности",
@@ -345,11 +355,14 @@ const ruRU = {
     },
     confirm: {
       titles: {
+        updateComponent: "Обновление компонента",
         reinstallComponent: "Повторная загрузка компонента",
         uninstallComponent: "Удаление компонента",
         uninstallVersion: "Удаление версии",
       },
       messages: {
+        updateComponent:
+          "Компонент {name} будет обновлён до {version}. Текущая установка будет перезаписана.",
         reinstallComponent:
           "Компонент {name} будет загружен заново. Текущая установка будет перезаписана.",
         uninstallComponent: "Удалить компонент {name}?",

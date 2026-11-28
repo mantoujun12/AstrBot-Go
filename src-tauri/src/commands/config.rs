@@ -228,6 +228,11 @@ define_save_config_command!(
     check_instance_update
 );
 define_save_config_command!(
+    save_check_component_update,
+    check_component_update: bool,
+    check_component_update
+);
+define_save_config_command!(
     save_auto_check_launcher_update,
     auto_check_launcher_update: bool,
     auto_check_launcher_update

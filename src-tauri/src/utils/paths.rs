@@ -159,6 +159,11 @@ pub(crate) fn version_list_cache_path() -> PathBuf {
     get_data_dir().join("version_list.json")
 }
 
+/// Get the path to the component update check cache file.
+pub(crate) fn component_updates_cache_path() -> PathBuf {
+    get_data_dir().join("component_updates.json")
+}
+
 /// Ensure all required data directories exist.
 pub(crate) fn ensure_data_dirs() -> Result<()> {
     let base = get_data_dir();

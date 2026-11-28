@@ -20,8 +20,8 @@ use crate::utils::paths::{
 };
 
 #[derive(Deserialize)]
-struct NodeVersionEntry {
-    version: String,
+pub(super) struct NodeVersionEntry {
+    pub(super) version: String,
     lts: LtsField,
 }
 
@@ -36,6 +36,38 @@ impl LtsField {
     fn is_lts(&self) -> bool {
         matches!(self, Self::Name(_))
     }
+}
+
+/// Pick the latest LTS entry from a Node.js release index. The index is
+/// ordered newest first, so the first LTS entry wins. Shared by the install
+/// flow and the update check so both resolve the same version.
+pub(super) fn select_latest_lts(entries: &[NodeVersionEntry]) -> Option<String> {
+    entries
+        .iter()
+        .find(|entry| entry.lts.is_lts())
+        .map(|entry| entry.version.clone())
+}
+
+/// Resolve the latest Node.js LTS version from the first reachable download
+/// root, trying the configured mirror before the official fallback.
+pub(super) async fn fetch_latest_lts_version(client: &Client, roots: &[String]) -> Result<String> {
+    let mut last_error = None;
+    for root in roots {
+        let index_url = format!("{}/index.json", root.trim_end_matches('/'));
+        match fetch_json::<Vec<NodeVersionEntry>>(client, &index_url).await {
+            Ok(entries) => match select_latest_lts(&entries) {
+                Some(version) => return Ok(version),
+                None => {
+                    last_error = Some(AppError::network(format!(
+                        "No LTS version found in Node.js version index at {index_url}"
+                    )));
+                }
+            },
+            Err(error) => last_error = Some(error),
+        }
+    }
+
+    Err(last_error.unwrap_or_else(|| AppError::network("No Node.js download root configured")))
 }
 
 /// Check whether Node.js (LTS) is installed.
@@ -188,15 +220,7 @@ async fn do_install_nodejs(client: &Client, app_handle: Option<&AppHandle>) -> R
     };
 
     // Fetch version index and find latest LTS
-    let index_url = format!("{}/index.json", roots[0]);
-    let versions: Vec<NodeVersionEntry> = fetch_json(client, &index_url).await?;
-
-    let lts_entry = versions
-        .iter()
-        .find(|e| e.lts.is_lts())
-        .ok_or_else(|| AppError::io("No LTS version found in Node.js version index"))?;
-
-    let version = &lts_entry.version;
+    let version = fetch_latest_lts_version(client, &roots).await?;
 
     // Determine platform
     let (os, arch) =
@@ -267,5 +291,29 @@ async fn do_install_nodejs(client: &Client, app_handle: Option<&AppHandle>) -> R
         )));
     }
 
-    Ok(version.clone())
+    Ok(version)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{select_latest_lts, NodeVersionEntry};
+    use crate::error::Result;
+
+    #[test]
+    fn latest_lts_comes_from_the_first_lts_entry_of_the_index() -> Result<()> {
+        // Mirrors the Node.js dist index.json payload: newest first, `lts` is
+        // either false or the LTS line name.
+        let entries: Vec<NodeVersionEntry> = serde_json::from_str(
+            r#"[
+                {"version":"v24.5.0","lts":false},
+                {"version":"v22.20.0","lts":"Jod"},
+                {"version":"v22.19.0","lts":"Jod"},
+                {"version":"v20.19.5","lts":"Iron"}
+            ]"#,
+        )?;
+
+        assert_eq!(select_latest_lts(&entries).as_deref(), Some("v22.20.0"));
+        assert_eq!(select_latest_lts(&[]), None);
+        Ok(())
+    }
 }
