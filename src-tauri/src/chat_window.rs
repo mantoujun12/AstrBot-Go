@@ -2,7 +2,9 @@
 //!
 //! The chat commands themselves (`chat_send_message` and friends) live in the
 //! backend chat module; this file only owns the window and the instance the
-//! window is currently talking to.
+//! window is currently talking to. Window size and position are persisted by
+//! the window-state plugin (the window is deliberately not denylisted), so
+//! geometry is not handled here.
 
 use std::sync::{Mutex, MutexGuard, PoisonError};
 

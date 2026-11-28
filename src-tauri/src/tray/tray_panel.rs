@@ -89,8 +89,10 @@ pub fn ensure_panel(app: &AppHandle) -> tauri::Result<WebviewWindow> {
     .maximizable(false)
     .minimizable(false)
     .decorations(false)
-    // Transparent windows need macOSPrivateApi, so only Windows opts in.
-    .transparent(cfg!(target_os = "windows"))
+    // Transparent windows need macOSPrivateApi on macOS (enabled in
+    // tauri.conf.json); Linux stays opaque because transparency there depends
+    // on the compositor.
+    .transparent(cfg!(any(target_os = "windows", target_os = "macos")))
     // The native shadow follows the window rectangle rather than the
     // rounded card, which leaves a ghost outline around the transparent
     // padding. The card draws its own CSS shadow instead.
@@ -101,10 +103,10 @@ pub fn ensure_panel(app: &AppHandle) -> tauri::Result<WebviewWindow> {
     .visible(false)
     .build()?;
 
-    // Only the transparent Windows window needs an alpha-0 clear color. On the
-    // other platforms the window is opaque, so a fully transparent background
-    // would paint the 6px padding and the rounded corners as a solid block.
-    #[cfg(target_os = "windows")]
+    // Transparent windows need an alpha-0 clear color, otherwise the 6px
+    // padding and the rounded corners paint as a solid block. Linux keeps the
+    // default background because its window stays opaque.
+    #[cfg(any(target_os = "windows", target_os = "macos"))]
     if let Err(error) = window.set_background_color(Some(tauri::window::Color(0, 0, 0, 0))) {
         log::warn!("Failed to set the tray panel background: {}", error);
     }
