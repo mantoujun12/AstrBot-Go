@@ -232,6 +232,21 @@ define_save_config_command!(
     persist_instance_state
 );
 define_save_config_command!(
+    save_notifications_enabled,
+    notifications_enabled: bool,
+    notifications_enabled
+);
+define_save_config_command!(
+    save_notification_alerts_enabled,
+    notification_alerts_enabled: bool,
+    notification_alerts_enabled
+);
+define_save_config_command!(
+    save_notification_completions_enabled,
+    notification_completions_enabled: bool,
+    notification_completions_enabled
+);
+define_save_config_command!(
     save_use_short_instance_id,
     use_short_instance_id: bool,
     use_short_instance_id

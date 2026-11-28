@@ -426,9 +426,18 @@ fn record_outcome(app_handle: &AppHandle, id: &str, error: Option<&AppError>) {
         job.next_run_at = next;
     }
     guard.persist();
+    let finished = guard.jobs[index].clone();
     let jobs = guard.jobs.clone();
     drop(guard);
     emit_jobs(app_handle, &jobs);
+    // Backup and instance-start runs already surface their outcome through
+    // the task center; notifying here as well would report them twice.
+    if matches!(
+        finished.action,
+        ScheduledAction::StopInstance | ScheduledAction::ClearCache
+    ) {
+        crate::notify::notify_scheduled_job(app_handle, &finished, error.is_none());
+    }
 }
 
 pub async fn run_now(app_handle: &AppHandle, id: &str) -> Result<()> {

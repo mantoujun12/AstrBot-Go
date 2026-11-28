@@ -104,7 +104,11 @@ pub(crate) async fn check_launcher_update(app: AppHandle) -> Result<LauncherUpda
 
     let config = load_config()?;
     match check_for_update(&app, config.as_ref()).await? {
-        Some(update) => Ok(LauncherUpdateInfo::from_update(&update, true)),
+        Some(update) => {
+            let info = LauncherUpdateInfo::from_update(&update, true);
+            crate::notify::notify_update_available(&app, &info.latest_version);
+            Ok(info)
+        }
         None => Ok(LauncherUpdateInfo::not_available(
             current_app_version(&app),
             true,

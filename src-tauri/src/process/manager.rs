@@ -15,7 +15,7 @@ use super::monitor;
 use super::{
     auto_restart_delay_secs, InstanceProcess, InstanceRestartEvent, InstanceRuntimeInfo,
     InstanceState, ResourceAlertEvent, ResourceAlertThreshold, ResourceSample, RuntimeEvent,
-    AUTO_RESTART_STABLE_RUN_SECS,
+    AUTO_RESTART_STABLE_RUN_SECS, LAUNCH_FAILURE_REASON_PREFIX,
 };
 use tauri::Emitter as _;
 
@@ -459,6 +459,7 @@ impl ProcessManager {
             };
             if notify {
                 let _ = app.emit("instance-restart", &payload);
+                crate::notify::notify_instance_exit(app, &payload);
             }
         }
         drop(app_slot);
@@ -521,7 +522,10 @@ impl ProcessManager {
                         id_owned,
                         e
                     );
-                    pm.handle_unexpected_exit(&id_owned, format!("launch failed: {e}"));
+                    pm.handle_unexpected_exit(
+                        &id_owned,
+                        format!("{LAUNCH_FAILURE_REASON_PREFIX} {e}"),
+                    );
                 }
             }
         });

@@ -33,6 +33,7 @@ English | [简体中文](./README_zh.md)
 - Back up and restore instance data
 - Automatically configure Python / Node.js / uv runtime environments
 - Browse instance status from a tray panel, with an optional native tray menu
+- Get system notifications for resource alerts, unexpected instance exits, and background task completions
 - Chat with an instance in a standalone window (Beta)
 - Manage instance personas, scheduled jobs, MCP servers, config files and knowledge bases
 - Manage plugins and Skills from the Extensions page (Beta)

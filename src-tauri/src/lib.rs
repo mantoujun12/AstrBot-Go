@@ -10,6 +10,7 @@ mod error;
 mod i18n;
 mod instance;
 mod network;
+mod notify;
 mod platform;
 mod process;
 mod scheduler;
@@ -208,6 +209,7 @@ pub fn run() {
         )
         .plugin(tauri_plugin_opener::init())
         .plugin(tauri_plugin_dialog::init())
+        .plugin(tauri_plugin_notification::init())
         .plugin(overlay_titlebar_plugin())
         .plugin(webview_shortcuts::plugin())
         .manage(setup::StartupWindowState::new())
@@ -306,6 +308,9 @@ pub fn run() {
             commands::save_auto_check_launcher_update,
             commands::save_auto_update_launcher,
             commands::save_persist_instance_state,
+            commands::save_notifications_enabled,
+            commands::save_notification_alerts_enabled,
+            commands::save_notification_completions_enabled,
             commands::save_ignore_external_path,
             commands::save_use_short_instance_id,
             commands::save_lock_check_extension_whitelist,

@@ -35,6 +35,9 @@ import {
   saveLanguagePreference,
   saveLockCheckExtensionWhitelist,
   saveNodejsMirror,
+  saveNotificationAlertsEnabled,
+  saveNotificationCompletionsEnabled,
+  saveNotificationsEnabled,
   saveNpmRegistry,
   savePersistInstanceState,
   saveProxy,
@@ -535,6 +538,9 @@ async function changeAutostart(value: unknown): Promise<void> {
 type ToggleKey =
   | "close_to_tray"
   | "autostart_minimize_to_tray"
+  | "notifications_enabled"
+  | "notification_alerts_enabled"
+  | "notification_completions_enabled"
   | "check_instance_update"
   | "persist_instance_state"
   | "ignore_external_path"
@@ -547,6 +553,8 @@ interface ToggleDefinition {
   titleKey: string;
   subtitleKey?: string;
   save: (value: boolean) => Promise<void>;
+  /** Category toggles stay disabled while the notification master is off. */
+  requiresNotifications?: boolean;
 }
 
 const toggleDefinitions: ToggleDefinition[] = [
@@ -561,6 +569,26 @@ const toggleDefinitions: ToggleDefinition[] = [
     titleKey: "settings.general.toggles.autostartMinimizeToTray",
     subtitleKey: "settings.general.toggles.autostartMinimizeToTrayHint",
     save: saveAutostartMinimizeToTray,
+  },
+  {
+    key: "notifications_enabled",
+    titleKey: "settings.general.toggles.notificationsEnabled",
+    subtitleKey: "settings.general.toggles.notificationsEnabledHint",
+    save: saveNotificationsEnabled,
+  },
+  {
+    key: "notification_alerts_enabled",
+    titleKey: "settings.general.toggles.notificationAlerts",
+    subtitleKey: "settings.general.toggles.notificationAlertsHint",
+    save: saveNotificationAlertsEnabled,
+    requiresNotifications: true,
+  },
+  {
+    key: "notification_completions_enabled",
+    titleKey: "settings.general.toggles.notificationCompletions",
+    subtitleKey: "settings.general.toggles.notificationCompletionsHint",
+    save: saveNotificationCompletionsEnabled,
+    requiresNotifications: true,
   },
   {
     key: "check_instance_update",
@@ -603,6 +631,9 @@ const toggleDefinitions: ToggleDefinition[] = [
 const toggleValues = reactive<Record<ToggleKey, boolean>>({
   close_to_tray: false,
   autostart_minimize_to_tray: false,
+  notifications_enabled: false,
+  notification_alerts_enabled: false,
+  notification_completions_enabled: false,
   check_instance_update: false,
   persist_instance_state: false,
   ignore_external_path: false,
@@ -614,6 +645,9 @@ const toggleValues = reactive<Record<ToggleKey, boolean>>({
 const toggleSaving = reactive<Record<ToggleKey, boolean>>({
   close_to_tray: false,
   autostart_minimize_to_tray: false,
+  notifications_enabled: false,
+  notification_alerts_enabled: false,
+  notification_completions_enabled: false,
   check_instance_update: false,
   persist_instance_state: false,
   ignore_external_path: false,
@@ -621,6 +655,13 @@ const toggleSaving = reactive<Record<ToggleKey, boolean>>({
   lock_check_extension_whitelist: false,
   use_uv_for_deps: false,
 });
+
+function toggleDisabled(item: ToggleDefinition): boolean {
+  return (
+    toggleSaving[item.key] ||
+    (item.requiresNotifications === true && !toggleValues.notifications_enabled)
+  );
+}
 
 async function changeToggle(key: ToggleKey, value: unknown): Promise<void> {
   if (typeof value !== "boolean" || toggleSaving[key]) {
@@ -1089,7 +1130,7 @@ onMounted(() => {
                 inset
                 :model-value="toggleValues[item.key]"
                 :loading="toggleSaving[item.key]"
-                :disabled="toggleSaving[item.key]"
+                :disabled="toggleDisabled(item)"
                 color="primary"
                 density="compact"
                 hide-details

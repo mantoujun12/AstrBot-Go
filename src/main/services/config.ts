@@ -77,6 +77,28 @@ export function savePersistInstanceState(
   return invoke("save_persist_instance_state", { persistInstanceState });
 }
 
+export function saveNotificationsEnabled(
+  notificationsEnabled: boolean,
+): Promise<void> {
+  return invoke("save_notifications_enabled", { notificationsEnabled });
+}
+
+export function saveNotificationAlertsEnabled(
+  notificationAlertsEnabled: boolean,
+): Promise<void> {
+  return invoke("save_notification_alerts_enabled", {
+    notificationAlertsEnabled,
+  });
+}
+
+export function saveNotificationCompletionsEnabled(
+  notificationCompletionsEnabled: boolean,
+): Promise<void> {
+  return invoke("save_notification_completions_enabled", {
+    notificationCompletionsEnabled,
+  });
+}
+
 export function saveIgnoreExternalPath(ignoreExternalPath: boolean): Promise<void> {
   return invoke("save_ignore_external_path", { ignoreExternalPath });
 }

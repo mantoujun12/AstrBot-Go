@@ -134,6 +134,16 @@ pub struct AppConfig {
     pub auto_update_launcher: bool,
     #[serde(default)]
     pub persist_instance_state: bool,
+    /// Master switch for OS notifications.
+    #[serde(default = "default_true")]
+    pub notifications_enabled: bool,
+    /// OS notifications for resource alerts and unexpected instance exits.
+    #[serde(default = "default_true")]
+    pub notification_alerts_enabled: bool,
+    /// OS notifications for task, scheduled-job, and launcher-update
+    /// completions while the main window is hidden or unfocused.
+    #[serde(default = "default_true")]
+    pub notification_completions_enabled: bool,
     #[serde(default)]
     pub ignore_external_path: bool,
     #[serde(default)]
@@ -181,6 +191,9 @@ impl Default for AppConfig {
             auto_check_launcher_update: true,
             auto_update_launcher: false,
             persist_instance_state: false,
+            notifications_enabled: true,
+            notification_alerts_enabled: true,
+            notification_completions_enabled: true,
             ignore_external_path: false,
             use_short_instance_id: false,
             lock_check_extension_whitelist: false,
@@ -812,6 +825,25 @@ version = "v4.0.0"
     fn language_preference_defaults_to_system() -> Result<()> {
         let config: AppConfig = serde_json::from_str("{}")?;
         assert_eq!(config.language_preference, LanguagePreference::System);
+        Ok(())
+    }
+
+    #[test]
+    fn notification_switches_default_to_enabled_on_old_configs() -> Result<()> {
+        // Configs written before the notification switches existed must load
+        // with every switch on.
+        let config: AppConfig = serde_json::from_str("{}")?;
+        assert!(config.notifications_enabled);
+        assert!(config.notification_alerts_enabled);
+        assert!(config.notification_completions_enabled);
+        assert!(AppConfig::default().notifications_enabled);
+
+        let stored: AppConfig = serde_json::from_str(
+            r#"{"notifications_enabled":false,"notification_alerts_enabled":false,"notification_completions_enabled":false}"#,
+        )?;
+        assert!(!stored.notifications_enabled);
+        assert!(!stored.notification_alerts_enabled);
+        assert!(!stored.notification_completions_enabled);
         Ok(())
     }
 

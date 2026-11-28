@@ -1,5 +1,7 @@
 use crate::config::{load_config, LanguagePreference};
 use crate::process::InstanceState;
+use crate::scheduler::ScheduledAction;
+use crate::tasks::TaskKind;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub(crate) enum Locale {
@@ -1996,6 +1998,209 @@ impl Locale {
             Self::EnUs => format!("The source instance has no scheduled job: {id}"),
             Self::RuRu => format!("В исходном экземпляре нет запланированной задачи: {id}"),
             Self::JaJp => format!("ソースインスタンスにスケジュールタスク {id} が存在しません"),
+        }
+    }
+
+    // === OS notifications ====================================================
+
+    /// Title of the resource threshold alert notification.
+    pub(crate) fn notify_resource_alert_title(self) -> &'static str {
+        match self {
+            Self::ZhCn => "资源使用告警",
+            Self::EnUs => "Resource Alert",
+            Self::RuRu => "Предупреждение о ресурсах",
+            Self::JaJp => "リソース使用の警告",
+        }
+    }
+
+    /// Localized resource metric name used in alert notifications.
+    pub(crate) fn notify_resource_metric(self, metric: &str) -> &'static str {
+        match metric {
+            "cpu" => "CPU",
+            "memory" => match self {
+                Self::ZhCn => "内存",
+                Self::EnUs => "Memory",
+                Self::RuRu => "Память",
+                Self::JaJp => "メモリ",
+            },
+            "disk" => match self {
+                Self::ZhCn => "磁盘",
+                Self::EnUs => "Disk",
+                Self::RuRu => "Диск",
+                Self::JaJp => "ディスク",
+            },
+            _ => match self {
+                Self::ZhCn => "资源",
+                Self::EnUs => "Resource",
+                Self::RuRu => "Ресурс",
+                Self::JaJp => "リソース",
+            },
+        }
+    }
+
+    /// Body of the resource threshold alert notification; `value` and
+    /// `threshold` arrive pre-formatted (percent or byte size).
+    pub(crate) fn notify_resource_alert_body(
+        self,
+        instance: &str,
+        metric: &str,
+        value: &str,
+        threshold: &str,
+    ) -> String {
+        match self {
+            Self::ZhCn => format!("{instance}：{metric} 当前 {value}，阈值 {threshold}"),
+            Self::EnUs => format!("{instance}: {metric} at {value} (threshold {threshold})"),
+            Self::RuRu => format!("{instance}: {metric} — {value} (порог: {threshold})"),
+            Self::JaJp => format!("{instance}：{metric} が {value}（しきい値 {threshold}）"),
+        }
+    }
+
+    /// Title of the unexpected instance exit notification.
+    pub(crate) fn notify_instance_exit_title(self) -> &'static str {
+        match self {
+            Self::ZhCn => "实例已意外退出",
+            Self::EnUs => "Instance Exited Unexpectedly",
+            Self::RuRu => "Экземпляр неожиданно завершился",
+            Self::JaJp => "インスタンスが予期せず終了しました",
+        }
+    }
+
+    /// Body of the unexpected exit notification; `detail` combines the exit
+    /// reason (when safe to show) and the auto-restart status.
+    pub(crate) fn notify_instance_exit_body(self, instance: &str, detail: &str) -> String {
+        match self {
+            Self::ZhCn => format!("{instance}：{detail}"),
+            Self::EnUs => format!("{instance}: {detail}"),
+            Self::RuRu => format!("{instance}: {detail}"),
+            Self::JaJp => format!("{instance}：{detail}"),
+        }
+    }
+
+    /// Auto-restart status appended to the exit notification body.
+    pub(crate) fn notify_instance_exit_restarting(self, attempt: u32, max_retries: u32) -> String {
+        match self {
+            Self::ZhCn => format!("自动重启中（第 {attempt}/{max_retries} 次）"),
+            Self::EnUs => format!("auto-restarting (attempt {attempt} of {max_retries})"),
+            Self::RuRu => format!("автоматический перезапуск (попытка {attempt} из {max_retries})"),
+            Self::JaJp => format!("自動再起動中（{attempt}/{max_retries} 回目）"),
+        }
+    }
+
+    /// Auto-restart status when the retry budget is used up.
+    pub(crate) fn notify_instance_exit_retries_exhausted(self) -> &'static str {
+        match self {
+            Self::ZhCn => "自动重启次数已用完",
+            Self::EnUs => "auto-restart retries exhausted",
+            Self::RuRu => "попытки автоматического перезапуска исчерпаны",
+            Self::JaJp => "自動再起動の上限に達しました",
+        }
+    }
+
+    /// Title of a finished task notification.
+    pub(crate) fn notify_task_finished_title(
+        self,
+        kind: TaskKind,
+        succeeded: bool,
+    ) -> &'static str {
+        match (self, kind, succeeded) {
+            (Self::ZhCn, TaskKind::Download, true) => "下载完成",
+            (Self::ZhCn, TaskKind::Download, false) => "下载失败",
+            (Self::ZhCn, TaskKind::Deploy, true) => "部署完成",
+            (Self::ZhCn, TaskKind::Deploy, false) => "部署失败",
+            (Self::ZhCn, TaskKind::Backup, true) => "备份完成",
+            (Self::ZhCn, TaskKind::Backup, false) => "备份失败",
+            (Self::ZhCn, TaskKind::Repair, true) => "修复完成",
+            (Self::ZhCn, TaskKind::Repair, false) => "修复失败",
+            (Self::EnUs, TaskKind::Download, true) => "Download Completed",
+            (Self::EnUs, TaskKind::Download, false) => "Download Failed",
+            (Self::EnUs, TaskKind::Deploy, true) => "Deployment Completed",
+            (Self::EnUs, TaskKind::Deploy, false) => "Deployment Failed",
+            (Self::EnUs, TaskKind::Backup, true) => "Backup Completed",
+            (Self::EnUs, TaskKind::Backup, false) => "Backup Failed",
+            (Self::EnUs, TaskKind::Repair, true) => "Repair Completed",
+            (Self::EnUs, TaskKind::Repair, false) => "Repair Failed",
+            (Self::RuRu, TaskKind::Download, true) => "Загрузка завершена",
+            (Self::RuRu, TaskKind::Download, false) => "Ошибка загрузки",
+            (Self::RuRu, TaskKind::Deploy, true) => "Развёртывание завершено",
+            (Self::RuRu, TaskKind::Deploy, false) => "Ошибка развёртывания",
+            (Self::RuRu, TaskKind::Backup, true) => "Резервное копирование завершено",
+            (Self::RuRu, TaskKind::Backup, false) => "Ошибка резервного копирования",
+            (Self::RuRu, TaskKind::Repair, true) => "Восстановление завершено",
+            (Self::RuRu, TaskKind::Repair, false) => "Ошибка восстановления",
+            (Self::JaJp, TaskKind::Download, true) => "ダウンロード完了",
+            (Self::JaJp, TaskKind::Download, false) => "ダウンロード失敗",
+            (Self::JaJp, TaskKind::Deploy, true) => "デプロイ完了",
+            (Self::JaJp, TaskKind::Deploy, false) => "デプロイ失敗",
+            (Self::JaJp, TaskKind::Backup, true) => "バックアップ完了",
+            (Self::JaJp, TaskKind::Backup, false) => "バックアップ失敗",
+            (Self::JaJp, TaskKind::Repair, true) => "修復完了",
+            (Self::JaJp, TaskKind::Repair, false) => "修復失敗",
+        }
+    }
+
+    /// Title of a scheduled-job outcome notification.
+    pub(crate) fn notify_scheduled_job_title(self, succeeded: bool) -> &'static str {
+        match (self, succeeded) {
+            (Self::ZhCn, true) => "定时任务完成",
+            (Self::ZhCn, false) => "定时任务失败",
+            (Self::EnUs, true) => "Scheduled Task Completed",
+            (Self::EnUs, false) => "Scheduled Task Failed",
+            (Self::RuRu, true) => "Запланированная задача выполнена",
+            (Self::RuRu, false) => "Запланированная задача не выполнена",
+            (Self::JaJp, true) => "スケジュールタスク完了",
+            (Self::JaJp, false) => "スケジュールタスク失敗",
+        }
+    }
+
+    /// Localized scheduled-job action label used in outcome notifications.
+    pub(crate) fn notify_scheduled_action(self, action: ScheduledAction) -> &'static str {
+        match (self, action) {
+            (Self::ZhCn, ScheduledAction::StartInstance) => "启动实例",
+            (Self::ZhCn, ScheduledAction::StopInstance) => "停止实例",
+            (Self::ZhCn, ScheduledAction::Backup) => "备份",
+            (Self::ZhCn, ScheduledAction::ClearCache) => "清理缓存",
+            (Self::EnUs, ScheduledAction::StartInstance) => "Start instance",
+            (Self::EnUs, ScheduledAction::StopInstance) => "Stop instance",
+            (Self::EnUs, ScheduledAction::Backup) => "Backup",
+            (Self::EnUs, ScheduledAction::ClearCache) => "Clear cache",
+            (Self::RuRu, ScheduledAction::StartInstance) => "Запуск экземпляра",
+            (Self::RuRu, ScheduledAction::StopInstance) => "Остановка экземпляра",
+            (Self::RuRu, ScheduledAction::Backup) => "Резервное копирование",
+            (Self::RuRu, ScheduledAction::ClearCache) => "Очистка кэша",
+            (Self::JaJp, ScheduledAction::StartInstance) => "インスタンスを起動",
+            (Self::JaJp, ScheduledAction::StopInstance) => "インスタンスを停止",
+            (Self::JaJp, ScheduledAction::Backup) => "バックアップ",
+            (Self::JaJp, ScheduledAction::ClearCache) => "キャッシュをクリア",
+        }
+    }
+
+    /// Body of a scheduled-job outcome notification.
+    pub(crate) fn notify_scheduled_job_body(self, name: &str, action: &str) -> String {
+        match self {
+            Self::ZhCn => format!("{name}（{action}）"),
+            Self::EnUs => format!("{name} ({action})"),
+            Self::RuRu => format!("{name} ({action})"),
+            Self::JaJp => format!("{name}（{action}）"),
+        }
+    }
+
+    /// Title of the launcher update notification.
+    pub(crate) fn notify_update_available_title(self) -> &'static str {
+        match self {
+            Self::ZhCn => "发现新版本",
+            Self::EnUs => "Update Available",
+            Self::RuRu => "Доступно обновление",
+            Self::JaJp => "新しいバージョンが利用可能です",
+        }
+    }
+
+    /// Body of the launcher update notification.
+    pub(crate) fn notify_update_available_body(self, version: &str) -> String {
+        match self {
+            Self::ZhCn => format!("AstrBot Go {version} 已可用"),
+            Self::EnUs => format!("AstrBot Go {version} is available"),
+            Self::RuRu => format!("Доступна версия AstrBot Go {version}"),
+            Self::JaJp => format!("AstrBot Go {version} が利用可能です"),
         }
     }
 }
