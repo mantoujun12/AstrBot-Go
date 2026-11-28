@@ -347,7 +347,11 @@ mod tests {
             true,
             step(Arc::clone(&calls), "stop"),
             backup_step(Arc::clone(&calls), Err(AppError::backup("backup boom"))),
-            failing_step(Arc::clone(&calls), "start", AppError::process("restart boom")),
+            failing_step(
+                Arc::clone(&calls),
+                "start",
+                AppError::process("restart boom"),
+            ),
         )
         .await;
 
@@ -366,7 +370,11 @@ mod tests {
             true,
             step(Arc::clone(&calls), "stop"),
             backup_step(Arc::clone(&calls), Ok("/backups/a.zip")),
-            failing_step(Arc::clone(&calls), "start", AppError::process("restart boom")),
+            failing_step(
+                Arc::clone(&calls),
+                "start",
+                AppError::process("restart boom"),
+            ),
         )
         .await;
 
