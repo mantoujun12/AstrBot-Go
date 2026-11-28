@@ -22,6 +22,7 @@ use tauri::Emitter as _;
 use crate::backup::find_pending_auto_backup;
 use crate::config::load_manifest;
 use crate::error::{AppError, ErrorKind, Result};
+use crate::i18n::current_locale;
 use crate::instance::lifecycle;
 use crate::utils::sync::lock_mutex_recover;
 
@@ -552,10 +553,12 @@ impl ProcessManager {
         // Check for pending auto backup before attempting to start
         let pending_auto_backup = find_pending_auto_backup(id)?;
         if let Some(pending_auto_backup) = pending_auto_backup {
-            return Err(AppError::backup(format!(
-                "检测到未处理的自动备份 {}（{}）。这通常表示上次升降级的数据还原失败。请先在“备份管理”中手动恢复该备份并确认数据，再启动实例。",
-                pending_auto_backup.filename, pending_auto_backup.path
-            )));
+            return Err(AppError::backup(
+                current_locale().pending_auto_backup_start(
+                    &pending_auto_backup.filename,
+                    &pending_auto_backup.path,
+                ),
+            ));
         }
 
         // Phase 1: lock → check → set Starting → unlock
@@ -613,10 +616,12 @@ impl ProcessManager {
         // Check for pending auto backup before attempting to restart
         let pending_auto_backup = find_pending_auto_backup(id)?;
         if let Some(pending_auto_backup) = pending_auto_backup {
-            return Err(AppError::backup(format!(
-                "检测到未处理的自动备份 {}（{}）。这通常表示上次升降级的数据还原失败。请先在“备份管理”中手动恢复该备份并确认数据，再启动实例。",
-                pending_auto_backup.filename, pending_auto_backup.path
-            )));
+            return Err(AppError::backup(
+                current_locale().pending_auto_backup_start(
+                    &pending_auto_backup.filename,
+                    &pending_auto_backup.path,
+                ),
+            ));
         }
 
         // Phase 1: lock → check → prepare stop if running, or insert Starting directly

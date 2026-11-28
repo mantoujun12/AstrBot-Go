@@ -13,6 +13,7 @@ use crate::config::{with_manifest_mut, InstalledVersion};
 use crate::download_control::{self, ControlState, DownloadControl};
 use crate::error::{AppError, ErrorKind, Result};
 use crate::github::{get_source_archive_urls, GitHubRelease};
+use crate::i18n::current_locale;
 use crate::tasks;
 use crate::utils::fs_ops;
 use crate::utils::log_redact;
@@ -422,10 +423,12 @@ fn validate_downloaded_artifact(
     }
 
     match downloaded_format(dest) {
-        DownloadedFormat::Zip => validate_zip_archive(temp_path)
-            .map_err(|e| AppError::network(format!("下载的 Zip 压缩包无效或已损坏：{}", e)))?,
-        DownloadedFormat::TarGz => validate_tar_gz_archive(temp_path)
-            .map_err(|e| AppError::network(format!("下载的 Tar.gz 压缩包无效或已损坏：{}", e)))?,
+        DownloadedFormat::Zip => validate_zip_archive(temp_path).map_err(|e| {
+            AppError::network(current_locale().download_invalid_zip(&e.to_string()))
+        })?,
+        DownloadedFormat::TarGz => validate_tar_gz_archive(temp_path).map_err(|e| {
+            AppError::network(current_locale().download_invalid_tar_gz(&e.to_string()))
+        })?,
         DownloadedFormat::Other => {}
     }
 
@@ -480,10 +483,9 @@ async fn finalize_download_async(
         Ok(inner) => inner,
         Err(error) => {
             let _ = fs::remove_file(&cleanup_path);
-            Err(AppError::network(format!(
-                "下载文件校验任务失败：{}",
-                error
-            )))
+            Err(AppError::network(
+                current_locale().download_verify_task_failed(&error.to_string()),
+            ))
         }
     }
 }
@@ -584,7 +586,7 @@ pub(crate) async fn download_file_with_fallbacks(
         }
     }
 
-    Err(last_error.unwrap_or_else(|| AppError::network("没有可用的下载地址".to_string())))
+    Err(last_error.unwrap_or_else(|| AppError::network(current_locale().download_no_urls())))
 }
 
 async fn download_file_inner(

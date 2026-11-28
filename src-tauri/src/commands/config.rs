@@ -6,6 +6,7 @@ use crate::config::{
 };
 use crate::error::{AppError, Result};
 use crate::github;
+use crate::i18n::current_locale;
 use crate::network_config::{self, NetworkSourceKind};
 use crate::platform;
 use crate::utils::index_url::normalize_default_index;
@@ -68,9 +69,7 @@ pub async fn save_proxy(
             .is_err()
         && check_url(&test_client, "https://baidu.com").await.is_err()
     {
-        return Err(AppError::network(
-            "代理配置错误，无法连接 cloudflare.com 或 baidu.com",
-        ));
+        return Err(AppError::network(current_locale().proxy_test_failed()));
     }
 
     let ProxyFields {
@@ -203,7 +202,7 @@ pub async fn test_http_proxy(
 #[tauri::command]
 pub async fn save_use_uv_for_deps(use_uv_for_deps: bool) -> Result<()> {
     if use_uv_for_deps && !component::is_uv_installed() {
-        return Err(AppError::other("uv 组件未安装，无法启用 uv 安装依赖"));
+        return Err(AppError::other(current_locale().uv_required_for_deps()));
     }
 
     with_config_mut(move |config| {

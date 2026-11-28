@@ -19,6 +19,7 @@ use serde_json::{json, Value as JsonValue};
 
 use crate::archive::{extract_zip_mapped, resolve_within_dir, validate_zip_archive};
 use crate::error::{AppError, Result};
+use crate::i18n::current_locale;
 use crate::instance::plugins::validate_plugin_dir_name;
 use crate::utils::archive_path::parse_entry_rel_path;
 use crate::utils::fs_ops::replace_file_atomically;
@@ -83,9 +84,7 @@ fn validate_skill_name(name: &str) -> Result<()> {
     if skill_name_is_valid(name) {
         Ok(())
     } else {
-        Err(AppError::io(format!(
-            "技能名称不合法：{name:?}（仅允许字母、数字、下划线、点和中划线）"
-        )))
+        Err(AppError::io(current_locale().skill_name_invalid(name)))
     }
 }
 
@@ -132,11 +131,13 @@ fn save_skills_config(data_dir: &Path, config: &SkillsConfig) -> Result<()> {
         .iter()
         .map(|(name, active)| (name.as_str(), json!({ "active": active })))
         .collect();
-    let raw = serde_json::to_string_pretty(&json!({ "skills": skills }))
-        .map_err(|e| AppError::io(format!("序列化技能配置失败：{e}")))?;
+    let raw = serde_json::to_string_pretty(&json!({ "skills": skills })).map_err(|e| {
+        AppError::io(current_locale().skill_config_serialize_failed(&e.to_string()))
+    })?;
     let dest = skills_config_path(data_dir);
     let temp = dest.with_extension("json.tmp-skill");
-    fs::write(&temp, raw).map_err(|e| AppError::io(format!("写入技能配置失败：{e}")))?;
+    fs::write(&temp, raw)
+        .map_err(|e| AppError::io(current_locale().skill_config_write_failed(&e.to_string())))?;
     replace_file_atomically(&temp, &dest)
 }
 
@@ -202,7 +203,7 @@ fn find_skill_dir(data_dir: &Path, name: &str) -> Result<PathBuf> {
     validate_skill_name(name)?;
     let dir = skills_root(data_dir).join(name);
     if !dir.is_dir() {
-        return Err(AppError::io(format!("技能 {name} 不存在。")));
+        return Err(AppError::io(current_locale().skill_not_found(name)));
     }
     Ok(dir)
 }
@@ -248,7 +249,7 @@ fn skill_root_dir(
     let Some(plugin) = plugin_name else {
         let root = skills_root(data_dir).join(skill_name);
         if !root.is_dir() {
-            return Err(AppError::io(format!("技能 {skill_name} 不存在。")));
+            return Err(AppError::io(current_locale().skill_not_found(skill_name)));
         }
         return Ok(root);
     };
@@ -266,7 +267,7 @@ fn skill_root_dir(
         skills_dir.join(skill_name)
     };
     if !root.is_dir() {
-        return Err(AppError::io(format!("技能 {skill_name} 不存在。")));
+        return Err(AppError::io(current_locale().skill_not_found(skill_name)));
     }
     Ok(root)
 }
@@ -278,8 +279,8 @@ fn resolve_skill_target(root: &Path, raw: &str) -> Result<PathBuf> {
     if normalized.trim().is_empty() {
         return Ok(root.to_path_buf());
     }
-    let relative =
-        parse_entry_rel_path(&normalized).ok_or_else(|| AppError::io("文件路径不合法。"))?;
+    let relative = parse_entry_rel_path(&normalized)
+        .ok_or_else(|| AppError::io(current_locale().skill_path_invalid()))?;
     resolve_within_dir(root, &relative)
 }
 
@@ -298,7 +299,7 @@ pub fn list_skill_files(
     )?;
     let dir = resolve_skill_target(&root, &request.path)?;
     if !dir.is_dir() {
-        return Err(AppError::io("目录不存在。"));
+        return Err(AppError::io(current_locale().skill_dir_missing()));
     }
     let prefix = {
         let trimmed = request.path.trim();
@@ -306,13 +307,15 @@ pub fn list_skill_files(
     };
 
     let mut entries: Vec<SkillDirEntry> = Vec::new();
-    for entry in fs::read_dir(&dir).map_err(|e| AppError::io(format!("读取目录失败：{e}")))?
+    for entry in fs::read_dir(&dir)
+        .map_err(|e| AppError::io(current_locale().skill_dir_read_failed(&e.to_string())))?
     {
-        let entry = entry.map_err(|e| AppError::io(format!("读取目录失败：{e}")))?;
+        let entry = entry
+            .map_err(|e| AppError::io(current_locale().skill_dir_read_failed(&e.to_string())))?;
         let name = entry.file_name().to_string_lossy().into_owned();
         let file_type = entry
             .file_type()
-            .map_err(|e| AppError::io(format!("读取目录失败：{e}")))?;
+            .map_err(|e| AppError::io(current_locale().skill_dir_read_failed(&e.to_string())))?;
         let path = match prefix.as_deref() {
             Some(prefix) => format!("{prefix}/{name}"),
             None => name.clone(),
@@ -353,17 +356,18 @@ pub fn read_skill_file(
     )?;
     let file = resolve_skill_target(&root, &request.path)?;
     if !file.is_file() {
-        return Err(AppError::io("文件不存在。"));
+        return Err(AppError::io(current_locale().skill_file_missing()));
     }
     let size = file
         .metadata()
-        .map_err(|e| AppError::io(format!("读取文件失败：{e}")))?
+        .map_err(|e| AppError::io(current_locale().skill_file_read_failed(&e.to_string())))?
         .len();
     if size > SKILL_FILE_MAX_BYTES {
-        return Err(AppError::io("文件过大，无法预览。"));
+        return Err(AppError::io(current_locale().skill_file_too_large()));
     }
-    let bytes = fs::read(&file).map_err(|e| AppError::io(format!("读取文件失败：{e}")))?;
-    String::from_utf8(bytes).map_err(|_| AppError::io("该文件不是 UTF-8 文本，无法预览。"))
+    let bytes = fs::read(&file)
+        .map_err(|e| AppError::io(current_locale().skill_file_read_failed(&e.to_string())))?;
+    String::from_utf8(bytes).map_err(|_| AppError::io(current_locale().skill_file_not_utf8()))
 }
 
 /// Write one text file of a local skill; plugin and builtin skills are
@@ -375,15 +379,16 @@ pub fn write_skill_file(
     content: &str,
 ) -> Result<()> {
     if request.plugin_name.is_some() || request.builtin {
-        return Err(AppError::io("插件与内置技能为只读，不能修改。"));
+        return Err(AppError::io(current_locale().skill_readonly()));
     }
     let root = skill_root_dir(data_dir, builtin_root, None, false, &request.skill_name)?;
     let file = resolve_skill_target(&root, &request.path)?;
     if !file.is_file() {
-        return Err(AppError::io("文件不存在。"));
+        return Err(AppError::io(current_locale().skill_file_missing()));
     }
     let temp = file.with_extension("tmp-skill-edit");
-    fs::write(&temp, content).map_err(|e| AppError::io(format!("写入文件失败：{e}")))?;
+    fs::write(&temp, content)
+        .map_err(|e| AppError::io(current_locale().skill_file_write_failed(&e.to_string())))?;
     replace_file_atomically(&temp, &file)
 }
 
@@ -396,7 +401,8 @@ pub fn set_skill_active(data_dir: &Path, name: &str, active: bool) -> Result<()>
 
 pub fn delete_skill(data_dir: &Path, name: &str) -> Result<()> {
     let dir = find_skill_dir(data_dir, name)?;
-    fs::remove_dir_all(&dir).map_err(|e| AppError::io(format!("删除技能失败：{e}")))?;
+    fs::remove_dir_all(&dir)
+        .map_err(|e| AppError::io(current_locale().skill_delete_failed(&e.to_string())))?;
     let mut config = load_skills_config(data_dir);
     if config.skills.remove(name).is_some() {
         save_skills_config(data_dir, &config)?;
@@ -412,7 +418,8 @@ pub fn install_skill_zip(data_dir: &Path, request: &SkillZipInstall) -> Result<V
     validate_zip_archive(zip_path)?;
 
     let staging = skills_root(data_dir).join(format!("{STAGING_PREFIX}{}", uuid::Uuid::new_v4()));
-    fs::create_dir_all(&staging).map_err(|e| AppError::io(format!("创建暂存目录失败：{e}")))?;
+    fs::create_dir_all(&staging)
+        .map_err(|e| AppError::io(current_locale().staging_create_failed(&e.to_string())))?;
     let result = install_zip_staged(data_dir, zip_path, &staging, request.name_hint.as_deref());
     let _ = fs::remove_dir_all(&staging);
     result
@@ -446,8 +453,8 @@ fn install_zip_staged(
         install_skill_dir(data_dir, &extracted, &name)?;
         installed.push(name);
     } else {
-        let entries =
-            fs::read_dir(&extracted).map_err(|e| AppError::io(format!("读取解压结果失败：{e}")))?;
+        let entries = fs::read_dir(&extracted)
+            .map_err(|e| AppError::io(current_locale().archive_read_failed(&e.to_string())))?;
         for entry in entries.flatten() {
             let dir_name = entry.file_name().to_string_lossy().into_owned();
             let dir = entry.path();
@@ -464,9 +471,7 @@ fn install_zip_staged(
     }
 
     if installed.is_empty() {
-        return Err(AppError::io(
-            "压缩包内没有包含 SKILL.md 的技能目录，无法安装。",
-        ));
+        return Err(AppError::io(current_locale().skill_zip_no_skill()));
     }
 
     let mut config = load_skills_config(data_dir);
@@ -548,11 +553,10 @@ fn description_of(markdown: &Path) -> String {
 fn install_skill_dir(data_dir: &Path, source: &Path, name: &str) -> Result<()> {
     let dest = skills_root(data_dir).join(name);
     if dest.exists() {
-        return Err(AppError::io(format!(
-            "技能 {name} 已存在，上传不会覆盖现有技能。"
-        )));
+        return Err(AppError::io(current_locale().skill_exists(name)));
     }
-    fs::rename(source, &dest).map_err(|e| AppError::io(format!("安装技能失败：{e}")))
+    fs::rename(source, &dest)
+        .map_err(|e| AppError::io(current_locale().skill_install_failed(&e.to_string())))
 }
 
 #[cfg(test)]

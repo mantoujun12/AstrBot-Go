@@ -2,6 +2,7 @@ use super::instance_task_spec;
 use super::AppState;
 use crate::config::{load_config, load_manifest};
 use crate::error::{AppError, Result};
+use crate::i18n::current_locale;
 use crate::instance;
 use crate::process::InstanceRuntimeInfo;
 use crate::tasks::{self, TaskKind};
@@ -18,9 +19,7 @@ pub async fn open_instance_core_folder(instance_id: String) -> Result<()> {
     let core_dir = get_instance_core_dir(&instance_id);
 
     if !core_dir.is_dir() {
-        return Err(AppError::other(
-            "实例 core 文件夹不存在，可以尝试先运行一次实例后再打开。",
-        ));
+        return Err(AppError::other(current_locale().instance_core_missing()));
     }
 
     open_path(&core_dir, None::<&str>).map_err(|e| AppError::io(e.to_string()))

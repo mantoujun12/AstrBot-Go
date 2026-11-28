@@ -23,7 +23,7 @@ use tauri::State;
 use crate::commands::AppState;
 use crate::config::{load_config, load_manifest};
 use crate::error::{AppError, ErrorKind, Result};
-use crate::i18n::Locale;
+use crate::i18n::{current_locale, Locale};
 use crate::network::desktop_session::{self, DesktopSessionState};
 use crate::network_config;
 use crate::process::InstanceRuntimeInfo;
@@ -288,12 +288,6 @@ fn status_error_message(failure: StatusFailure, locale: Locale) -> String {
     }
 }
 
-fn current_locale() -> Locale {
-    load_config()
-        .map(|config| Locale::resolve(config.language_preference))
-        .unwrap_or_default()
-}
-
 /// Dashboard login endpoints and stored credentials for one instance.
 struct InstanceEndpoint {
     host: String,
@@ -358,9 +352,8 @@ fn build_instance_client(host: &str) -> Result<reqwest::Client> {
         .no_proxy()
         .build()
         .map_err(|error| {
-            AppError::network(format!(
-                "创建网络客户端失败：{}",
-                crate::utils::log_redact::redact_text(&error.to_string())
+            AppError::network(current_locale().http_client_build_failed(
+                &crate::utils::log_redact::redact_text(&error.to_string()),
             ))
         })
 }

@@ -6,6 +6,7 @@
 
 use super::AppState;
 use crate::error::{AppError, Result};
+use crate::i18n::current_locale;
 use crate::instance::data_manage;
 use crate::instance::plugins;
 use crate::instance::skills;
@@ -26,7 +27,7 @@ where
 {
     tokio::task::spawn_blocking(work)
         .await
-        .map_err(|error| AppError::process(format!("数据管理后台任务失败：{error}")))?
+        .map_err(|error| AppError::process(current_locale().data_task_failed(&error.to_string())))?
 }
 
 fn data_dir_of(instance_id: &str) -> Result<PathBuf> {

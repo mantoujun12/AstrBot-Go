@@ -13,6 +13,7 @@ use once_cell::sync::Lazy;
 use tokio::sync::Notify;
 
 use crate::error::{AppError, Result};
+use crate::i18n::current_locale;
 use crate::utils::sync::lock_mutex_recover;
 
 const STATE_RUNNING: u8 = 0;
@@ -121,7 +122,9 @@ impl Drop for DownloadGuard {
 pub fn acquire(id: &str) -> Result<DownloadGuard> {
     let mut map = controls();
     if map.contains_key(id) {
-        return Err(AppError::other("该下载已在进行中"));
+        return Err(AppError::other(
+            current_locale().download_already_in_progress(),
+        ));
     }
     let control = Arc::new(DownloadControl::new());
     map.insert(id.to_string(), Arc::clone(&control));
@@ -136,7 +139,7 @@ fn find(id: &str) -> Result<Arc<DownloadControl>> {
     controls()
         .get(id)
         .cloned()
-        .ok_or_else(|| AppError::other("没有正在进行的下载"))
+        .ok_or_else(|| AppError::other(current_locale().download_not_in_progress()))
 }
 
 pub fn pause(id: &str) -> Result<()> {

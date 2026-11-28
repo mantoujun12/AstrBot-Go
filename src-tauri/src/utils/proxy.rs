@@ -6,6 +6,7 @@ use tokio::process::Command;
 
 use crate::config::AppConfig;
 use crate::error::{AppError, Result};
+use crate::i18n::current_locale;
 use crate::utils::sys_proxy;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -120,16 +121,17 @@ pub(crate) fn build_proxy_url(
         return Ok(None);
     }
 
-    let mut parsed =
-        Url::parse(trimmed_url).map_err(|e| AppError::config(format!("代理地址无效：{}", e)))?;
+    let mut parsed = Url::parse(trimmed_url).map_err(|e| {
+        AppError::config(current_locale().proxy_address_invalid_with(&e.to_string()))
+    })?;
     let trimmed_port = port.trim();
     if !trimmed_port.is_empty() {
-        let parsed_port = trimmed_port
-            .parse::<u16>()
-            .map_err(|e| AppError::config(format!("代理地址无效：{}", e)))?;
+        let parsed_port = trimmed_port.parse::<u16>().map_err(|e| {
+            AppError::config(current_locale().proxy_address_invalid_with(&e.to_string()))
+        })?;
         parsed
             .set_port(Some(parsed_port))
-            .map_err(|_| AppError::config("代理地址无效"))?;
+            .map_err(|_| AppError::config(current_locale().proxy_address_invalid()))?;
     }
 
     let trimmed_username = username.trim();
@@ -137,10 +139,10 @@ pub(crate) fn build_proxy_url(
     if !trimmed_username.is_empty() || !trimmed_password.is_empty() {
         parsed
             .set_username(trimmed_username)
-            .map_err(|_| AppError::config("代理地址无效"))?;
+            .map_err(|_| AppError::config(current_locale().proxy_address_invalid()))?;
         parsed
             .set_password((!trimmed_password.is_empty()).then_some(trimmed_password))
-            .map_err(|_| AppError::config("代理地址无效"))?;
+            .map_err(|_| AppError::config(current_locale().proxy_address_invalid()))?;
     }
 
     Ok(Some(parsed.to_string()))
@@ -337,13 +339,15 @@ fn proxy_scheme_kind(url: &str) -> Option<ProxySchemeKind> {
 }
 
 fn ensure_supported_proxy_scheme(url: &str) -> Result<()> {
-    let parsed = Url::parse(url).map_err(|e| AppError::config(format!("代理地址无效：{}", e)))?;
+    let parsed = Url::parse(url).map_err(|e| {
+        AppError::config(current_locale().proxy_address_invalid_with(&e.to_string()))
+    })?;
     if proxy_scheme_kind(parsed.as_ref()).is_some() {
         return Ok(());
     }
 
     Err(AppError::config(
-        "代理地址仅支持 http/https/socks/socks4/socks4a/socks5/socks5h 协议".to_string(),
+        current_locale().proxy_scheme_unsupported(),
     ))
 }
 

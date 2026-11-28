@@ -18,6 +18,7 @@ use serde_json::{json, Value as JsonValue};
 
 use crate::archive::{extract_zip_flat, resolve_within_dir, validate_zip_archive};
 use crate::error::{AppError, Result};
+use crate::i18n::current_locale;
 use crate::instance::data_manage::{db_err, ensure_table, open_db};
 use crate::utils::log_redact;
 use crate::utils::net::{ensure_success_status, fetch_json, send_get_opt};
@@ -107,8 +108,9 @@ pub async fn fetch_market_page(
     let page = page.max(1);
     let page_size = page_size.clamp(1, MARKET_MAX_PAGE_SIZE);
 
-    let mut url = reqwest::Url::parse(MARKET_URL)
-        .map_err(|e| AppError::network(format!("插件市场地址无效：{e}")))?;
+    let mut url = reqwest::Url::parse(MARKET_URL).map_err(|e| {
+        AppError::network(current_locale().plugin_market_url_invalid(&e.to_string()))
+    })?;
     {
         let mut pairs = url.query_pairs_mut();
         pairs.append_pair("page", &page.to_string());
@@ -123,11 +125,9 @@ pub async fn fetch_market_page(
 
     let envelope: MarketEnvelope = fetch_json(client, url.as_str()).await?;
     if envelope.code != 200 {
-        return Err(AppError::network(format!(
-            "插件市场返回错误 {}：{}",
-            envelope.code,
-            envelope.msg.trim()
-        )));
+        return Err(AppError::network(
+            current_locale().plugin_market_error(envelope.code, envelope.msg.trim()),
+        ));
     }
     Ok(envelope.data)
 }
@@ -187,10 +187,11 @@ fn read_metadata(plugin_dir: &Path) -> Result<Option<PluginMetadata>> {
         if !path.is_file() {
             continue;
         }
-        let content = fs::read_to_string(&path)
-            .map_err(|e| AppError::io(format!("读取插件元数据失败：{e}")))?;
+        let content = fs::read_to_string(&path).map_err(|e| {
+            AppError::io(current_locale().plugin_metadata_read_failed(&e.to_string()))
+        })?;
         let metadata: PluginMetadata = serde_yaml_ng::from_str(&content)
-            .map_err(|e| AppError::io(format!("插件元数据格式错误：{e}")))?;
+            .map_err(|e| AppError::io(current_locale().plugin_metadata_invalid(&e.to_string())))?;
         let mut metadata = metadata;
         // Upstream accepts `description` as an alias for `desc`.
         if metadata.desc.is_none() {
@@ -204,11 +205,7 @@ fn read_metadata(plugin_dir: &Path) -> Result<Option<PluginMetadata>> {
 /// Plugin directory names must stay importable module names, matching
 /// upstream's `main.py`/`<dir>.py` discovery and `metadata.yaml.name` rules.
 pub(crate) fn validate_plugin_dir_name(name: &str) -> Result<()> {
-    let invalid = || {
-        AppError::io(format!(
-            "插件目录名不合法：{name:?}（应为字母或下划线开头的字母、数字、下划线组合）"
-        ))
-    };
+    let invalid = || AppError::io(current_locale().plugin_dir_name_invalid(name));
     if name.is_empty()
         || name.starts_with('.')
         || name.contains(['/', '\\', ':'])
@@ -248,10 +245,11 @@ pub fn list_plugins(data_dir: &Path) -> Result<Vec<InstancePlugin>> {
 
     let inactivated = read_inactivated(data_dir);
 
-    for entry in
-        fs::read_dir(&plugins_dir).map_err(|e| AppError::io(format!("读取插件目录失败：{e}")))?
+    for entry in fs::read_dir(&plugins_dir)
+        .map_err(|e| AppError::io(current_locale().plugin_dir_read_failed(&e.to_string())))?
     {
-        let entry = entry.map_err(|e| AppError::io(format!("读取插件目录失败：{e}")))?;
+        let entry = entry
+            .map_err(|e| AppError::io(current_locale().plugin_dir_read_failed(&e.to_string())))?;
         let dir_name = entry.file_name().to_string_lossy().into_owned();
         if dir_name.starts_with('.') {
             continue;
@@ -304,7 +302,7 @@ fn find_plugin_dir(data_dir: &Path, dir_name: &str) -> Result<PathBuf> {
     validate_plugin_dir_name(dir_name)?;
     let dir = data_dir.join("plugins").join(dir_name);
     if !dir.is_dir() {
-        return Err(AppError::io(format!("插件 {dir_name} 不存在。")));
+        return Err(AppError::io(current_locale().plugin_not_found(dir_name)));
     }
     Ok(dir)
 }
@@ -359,14 +357,17 @@ pub fn uninstall_plugin(
         .filter(|n| validate_plugin_dir_name(n).is_ok())
         .unwrap_or_else(|| dir_name.to_string());
 
-    fs::remove_dir_all(&dir).map_err(|e| AppError::io(format!("删除插件失败：{e}")))?;
+    fs::remove_dir_all(&dir)
+        .map_err(|e| AppError::io(current_locale().plugin_delete_failed(&e.to_string())))?;
 
     if delete_config {
         let config = data_dir
             .join("config")
             .join(format!("{dir_name}_config.json"));
         if config.is_file() {
-            fs::remove_file(&config).map_err(|e| AppError::io(format!("删除插件配置失败：{e}")))?;
+            fs::remove_file(&config).map_err(|e| {
+                AppError::io(current_locale().plugin_config_delete_failed(&e.to_string()))
+            })?;
         }
     }
     if delete_data {
@@ -374,8 +375,9 @@ pub fn uninstall_plugin(
         let plugin_data = plugin_data_root.join(&data_name);
         if plugin_data.is_dir() {
             let resolved = resolve_within_dir(&plugin_data_root, &plugin_data)?;
-            fs::remove_dir_all(&resolved)
-                .map_err(|e| AppError::io(format!("删除插件数据失败：{e}")))?;
+            fs::remove_dir_all(&resolved).map_err(|e| {
+                AppError::io(current_locale().plugin_data_delete_failed(&e.to_string()))
+            })?;
         }
     }
 
@@ -417,16 +419,19 @@ pub async fn install_plugin(
     request: &PluginInstallRequest,
 ) -> Result<InstancePlugin> {
     let download_url = request.download_url.trim();
-    let parsed =
-        reqwest::Url::parse(download_url).map_err(|_| AppError::network("插件下载地址无效。"))?;
+    let parsed = reqwest::Url::parse(download_url)
+        .map_err(|_| AppError::network(current_locale().plugin_download_url_invalid()))?;
     if parsed.scheme() != "https" {
-        return Err(AppError::network("插件下载地址必须为 HTTPS。"));
+        return Err(AppError::network(
+            current_locale().plugin_download_url_not_https(),
+        ));
     }
 
     let staging = data_dir
         .join("plugins")
         .join(format!("{STAGING_PREFIX}{}", uuid::Uuid::new_v4()));
-    fs::create_dir_all(&staging).map_err(|e| AppError::io(format!("创建暂存目录失败：{e}")))?;
+    fs::create_dir_all(&staging)
+        .map_err(|e| AppError::io(current_locale().staging_create_failed(&e.to_string())))?;
     let zip_path = staging.join("plugin.zip");
     download_archive(client, download_url, &zip_path).await?;
 
@@ -437,7 +442,7 @@ pub async fn install_plugin(
         finalize_install(&blocking_data_dir, &blocking_staging)
     })
     .await
-    .map_err(|e| AppError::process(format!("插件安装后台任务失败：{e}")));
+    .map_err(|e| AppError::process(current_locale().plugin_install_task_failed(&e.to_string())));
 
     let result = match join {
         Ok(inner) => inner,
@@ -463,9 +468,7 @@ fn ensure_replaceable(target: &Path, new_name: &str) -> Result<()> {
     if existing_name.as_deref() == Some(new_name) {
         return Ok(());
     }
-    Err(AppError::io(format!(
-        "安装失败：目录 {new_name} 已存在，且不是同一插件。"
-    )))
+    Err(AppError::io(current_locale().plugin_dir_conflict(new_name)))
 }
 
 fn finalize_install(data_dir: &Path, staging: &Path) -> Result<InstancePlugin> {
@@ -476,21 +479,22 @@ fn finalize_install(data_dir: &Path, staging: &Path) -> Result<InstancePlugin> {
     let plugin_root = locate_plugin_root(&extracted)?;
 
     let metadata = read_metadata(&plugin_root)?
-        .ok_or_else(|| AppError::io("压缩包内缺少 metadata.yaml，不是有效的 AstrBot 插件。"))?;
+        .ok_or_else(|| AppError::io(current_locale().plugin_metadata_missing()))?;
     let name = metadata
         .name
         .as_deref()
         .map(str::trim)
         .filter(|n| !n.is_empty())
-        .ok_or_else(|| AppError::io("插件 metadata.yaml 缺少 name 字段。"))?;
+        .ok_or_else(|| AppError::io(current_locale().plugin_metadata_no_name()))?;
     validate_plugin_dir_name(name)?;
 
     let target = data_dir.join("plugins").join(name);
     // `data/plugins/<name>` always has a parent, but stay defensive.
     let Some(parent) = target.parent() else {
-        return Err(AppError::io("插件目录路径无效。"));
+        return Err(AppError::io(current_locale().plugin_dir_path_invalid()));
     };
-    fs::create_dir_all(parent).map_err(|e| AppError::io(format!("创建插件目录失败：{e}")))?;
+    fs::create_dir_all(parent)
+        .map_err(|e| AppError::io(current_locale().plugin_dir_create_failed(&e.to_string())))?;
     ensure_replaceable(&target, name)?;
 
     // Replace an existing install behind a backup so a failure can roll back.
@@ -499,13 +503,16 @@ fn finalize_install(data_dir: &Path, staging: &Path) -> Result<InstancePlugin> {
         .join(format!("{BACKUP_PREFIX}{}", uuid::Uuid::new_v4()));
     let had_previous = target.exists();
     if had_previous {
-        fs::rename(&target, &backup).map_err(|e| AppError::io(format!("备份旧插件失败：{e}")))?;
+        fs::rename(&target, &backup)
+            .map_err(|e| AppError::io(current_locale().plugin_backup_failed(&e.to_string())))?;
     }
     if let Err(error) = fs::rename(plugin_root, &target) {
         if had_previous {
             let _ = fs::rename(&backup, &target);
         }
-        return Err(AppError::io(format!("移动插件目录失败：{error}")));
+        return Err(AppError::io(
+            current_locale().plugin_move_failed(&error.to_string()),
+        ));
     }
     if had_previous {
         let _ = fs::remove_dir_all(&backup);
@@ -538,29 +545,31 @@ async fn download_archive(client: &Client, url: &str, dest: &Path) -> Result<()>
     );
     let resp = send_get_opt(client, url, false, Some(DOWNLOAD_TIMEOUT))
         .await
-        .map_err(|e| AppError::network(format!("下载插件失败：{}", e)))?;
+        .map_err(|e| AppError::network(current_locale().plugin_download_failed(&e.to_string())))?;
     ensure_success_status(&resp, |detail| {
-        AppError::network(format!("下载插件失败：HTTP {detail}"))
+        AppError::network(current_locale().plugin_download_http(&detail))
     })?;
 
-    let mut file =
-        fs::File::create(dest).map_err(|e| AppError::io(format!("创建下载文件失败：{e}")))?;
+    let mut file = fs::File::create(dest).map_err(|e| {
+        AppError::io(current_locale().plugin_download_file_create_failed(&e.to_string()))
+    })?;
     let mut downloaded: u64 = 0;
     let mut resp = resp;
     while let Some(chunk) = resp
         .chunk()
         .await
-        .map_err(|e| AppError::network(format!("下载插件失败：{e}")))?
+        .map_err(|e| AppError::network(current_locale().plugin_download_failed(&e.to_string())))?
     {
         downloaded += chunk.len() as u64;
         if downloaded > DOWNLOAD_MAX_BYTES {
-            return Err(AppError::network("插件压缩包超出大小限制。"));
+            return Err(AppError::network(current_locale().plugin_zip_too_large()));
         }
-        file.write_all(&chunk)
-            .map_err(|e| AppError::io(format!("写入下载文件失败：{e}")))?;
+        file.write_all(&chunk).map_err(|e| {
+            AppError::io(current_locale().plugin_download_write_failed(&e.to_string()))
+        })?;
     }
     if downloaded == 0 {
-        return Err(AppError::network("插件压缩包为空。"));
+        return Err(AppError::network(current_locale().plugin_zip_empty()));
     }
     Ok(())
 }
@@ -572,7 +581,7 @@ fn locate_plugin_root(extracted: &Path) -> Result<PathBuf> {
         return Ok(extracted.to_path_buf());
     }
     let candidates: Vec<PathBuf> = fs::read_dir(extracted)
-        .map_err(|e| AppError::io(format!("读取解压结果失败：{e}")))?
+        .map_err(|e| AppError::io(current_locale().archive_read_failed(&e.to_string())))?
         .filter_map(|entry| entry.ok())
         .map(|entry| entry.path())
         .filter(|path| {
@@ -582,10 +591,8 @@ fn locate_plugin_root(extracted: &Path) -> Result<PathBuf> {
         .collect();
     match candidates.as_slice() {
         [only] => Ok(only.clone()),
-        [] => Err(AppError::io(
-            "压缩包内缺少 metadata.yaml，不是有效的 AstrBot 插件。",
-        )),
-        _ => Err(AppError::io("压缩包内包含多个插件目录，无法确定安装目标。")),
+        [] => Err(AppError::io(current_locale().plugin_metadata_missing())),
+        _ => Err(AppError::io(current_locale().plugin_zip_multiple_dirs())),
     }
 }
 

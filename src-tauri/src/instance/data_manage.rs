@@ -19,6 +19,7 @@ use serde_json::Value as JsonValue;
 
 use crate::error::ErrorKind as AppErrorKind;
 use crate::error::{AppError, Result};
+use crate::i18n::current_locale;
 use crate::utils::fs_ops::{create_unique_sibling_file, replace_file_atomically};
 use crate::utils::lock_check::ensure_target_not_locked;
 use crate::utils::paths::get_instance_core_dir;
@@ -156,22 +157,29 @@ pub(crate) fn get_instance_data_dir(instance_id: &str) -> Result<PathBuf> {
     validate_instance_id(instance_id)?;
     let dir = get_instance_core_dir(instance_id).join("data");
     if !dir.is_dir() {
-        return Err(AppError::io(
-            "实例数据目录不存在，可以尝试先运行一次实例再管理数据。",
-        ));
+        return Err(AppError::io(current_locale().instance_data_dir_missing()));
     }
     Ok(dir)
 }
 
 pub(crate) fn db_err(error: rusqlite::Error) -> AppError {
-    AppError::io(format!("数据库操作失败：{error}"))
+    AppError::io(current_locale().db_operation_failed(&error.to_string()))
 }
 
 pub(crate) fn open_db(data_dir: &Path) -> Result<Connection> {
     let path = data_dir.join(DB_FILE);
     if !path.is_file() {
-        return Err(AppError::config(
-            "未找到 data_v4.db，实例数据管理仅支持 AstrBot v4 及以上版本。",
+        // `reason` is a structured marker the frontend uses to show the
+        // v4-only hint without parsing the detail text.
+        return Err(AppError::new(
+            AppErrorKind::Config,
+            std::collections::HashMap::from([
+                (
+                    "detail".to_string(),
+                    current_locale().data_v4_missing().to_string(),
+                ),
+                ("reason".to_string(), "data_v4_missing".to_string()),
+            ]),
         ));
     }
     let conn = Connection::open(&path).map_err(db_err)?;
@@ -196,9 +204,7 @@ pub(crate) fn ensure_table(conn: &Connection, table: &str) -> Result<()> {
     if table_exists(conn, table)? {
         Ok(())
     } else {
-        Err(AppError::config(format!(
-            "数据库缺少 {table} 表，请确认实例为 AstrBot v4 及以上版本。"
-        )))
+        Err(AppError::config(current_locale().db_table_missing(table)))
     }
 }
 
@@ -296,7 +302,7 @@ pub(crate) fn save_personas(
     ensure_db_not_locked(data_dir)?;
     for persona in upserts {
         if persona.persona_id.trim().is_empty() {
-            return Err(AppError::config("persona_id 不能为空。"));
+            return Err(AppError::config(current_locale().persona_id_empty()));
         }
     }
     ensure_unique_ids(
@@ -405,19 +411,18 @@ pub(crate) fn save_cron_jobs(
 fn validate_cron_jobs(jobs: &[InstanceCronJob]) -> Result<()> {
     for job in jobs {
         if job.job_id.trim().is_empty() {
-            return Err(AppError::config("job_id 不能为空。"));
+            return Err(AppError::config(current_locale().job_id_empty()));
         }
         if job.name.trim().is_empty() {
-            return Err(AppError::config("任务名不能为空。"));
+            return Err(AppError::config(current_locale().job_name_empty()));
         }
         if !matches!(job.job_type.as_str(), "basic" | "active_agent") {
-            return Err(AppError::config(format!(
-                "未知的任务类型：{}",
-                job.job_type
-            )));
+            return Err(AppError::config(
+                current_locale().job_type_unknown(&job.job_type),
+            ));
         }
         if !matches!(job.payload, JsonValue::Object(_)) {
-            return Err(AppError::config("payload 必须是 JSON 对象。"));
+            return Err(AppError::config(current_locale().job_payload_not_object()));
         }
     }
     ensure_unique_ids(jobs.iter().map(|job| job.job_id.as_str()), "job_id")
@@ -471,9 +476,7 @@ fn available_columns<'a>(wanted: &[&'a str], table_columns: &[String]) -> Vec<&'
 fn ensure_required_columns(columns: &[&str], required: &[&str]) -> Result<()> {
     for name in required {
         if !columns.contains(name) {
-            return Err(AppError::config(format!(
-                "数据库表缺少列 {name}，实例数据结构与当前版本不兼容。"
-            )));
+            return Err(AppError::config(current_locale().db_column_missing(name)));
         }
     }
     Ok(())
@@ -499,7 +502,7 @@ fn upsert_sql(table: &str, columns: &[&str], conflict_key: &str) -> String {
 fn delete_rows(conn: &Connection, table: &str, key: &str, ids: &[String]) -> Result<()> {
     for id in ids {
         if id.trim().is_empty() {
-            return Err(AppError::config(format!("要删除的 {key} 不能为空。")));
+            return Err(AppError::config(current_locale().field_empty(key)));
         }
         conn.execute(
             &format!("DELETE FROM {table} WHERE {key} = ?1"),
@@ -514,7 +517,7 @@ fn ensure_unique_ids<'a>(ids: impl Iterator<Item = &'a str>, label: &str) -> Res
     let mut seen = std::collections::HashSet::new();
     for id in ids {
         if !seen.insert(id) {
-            return Err(AppError::config(format!("存在重复的 {label}：{id}")));
+            return Err(AppError::config(current_locale().duplicate_id(label, id)));
         }
     }
     Ok(())
@@ -523,7 +526,9 @@ fn ensure_unique_ids<'a>(ids: impl Iterator<Item = &'a str>, label: &str) -> Res
 fn json_cell<T: Serialize>(value: &T) -> Result<SqlValue> {
     serde_json::to_string(value)
         .map(SqlValue::Text)
-        .map_err(|error| AppError::config(format!("JSON 序列化失败：{error}")))
+        .map_err(|error| {
+            AppError::config(current_locale().json_serialize_failed(&error.to_string()))
+        })
 }
 
 fn json_opt_cell<T: Serialize>(value: &Option<T>) -> Result<SqlValue> {
@@ -634,7 +639,7 @@ pub(crate) fn delete_knowledge_base(data_dir: &Path, kb_id: &str) -> Result<()> 
         && kb_id != "."
         && kb_id != "..";
     if !valid_id {
-        return Err(AppError::config(format!("知识库 id 不合法：{kb_id}")));
+        return Err(AppError::config(current_locale().kb_id_invalid(kb_id)));
     }
     let kb_root = knowledge_base_root(data_dir);
     let db = kb_root.join("kb.db");
@@ -658,7 +663,7 @@ pub(crate) fn delete_knowledge_base(data_dir: &Path, kb_id: &str) -> Result<()> 
     let dir = kb_root.join(kb_id);
     if dir.is_dir() {
         fs::remove_dir_all(&dir)
-            .map_err(|error| AppError::io(format!("删除知识库目录失败：{error}")))?;
+            .map_err(|error| AppError::io(current_locale().kb_delete_failed(&error.to_string())))?;
     }
     Ok(())
 }
@@ -678,10 +683,16 @@ pub(crate) fn list_config_files(data_dir: &Path) -> Result<Vec<InstanceConfigFil
     let entries = match fs::read_dir(&config_dir) {
         Ok(entries) => entries,
         Err(error) if error.kind() == ErrorKind::NotFound => return Ok(files),
-        Err(error) => return Err(AppError::io(format!("读取配置目录失败：{error}"))),
+        Err(error) => {
+            return Err(AppError::io(
+                current_locale().config_dir_read_failed(&error.to_string()),
+            ))
+        }
     };
     for entry in entries {
-        let entry = entry.map_err(|error| AppError::io(format!("读取配置目录失败：{error}")))?;
+        let entry = entry.map_err(|error| {
+            AppError::io(current_locale().config_dir_read_failed(&error.to_string()))
+        })?;
         let file_name = entry.file_name().to_string_lossy().into_owned();
         if entry.path().is_file() && is_config_file_name(&file_name) {
             let name = format!("config/{file_name}");
@@ -722,12 +733,16 @@ pub(crate) fn read_config_file(data_dir: &Path, name: &str) -> Result<String> {
         return Err(AppError::new(
             AppErrorKind::Config,
             std::collections::HashMap::from([
-                ("detail".to_string(), format!("配置文件不存在：{name}")),
+                (
+                    "detail".to_string(),
+                    current_locale().config_file_missing(name),
+                ),
                 ("missing_file".to_string(), name.to_string()),
             ]),
         ));
     }
-    fs::read_to_string(&path).map_err(|error| AppError::io(format!("读取配置文件失败：{error}")))
+    fs::read_to_string(&path)
+        .map_err(|error| AppError::io(current_locale().config_file_read_failed(&error.to_string())))
 }
 
 pub(crate) fn write_config_file(data_dir: &Path, name: &str, content: &str) -> Result<()> {
@@ -738,8 +753,9 @@ pub(crate) fn write_config_file(data_dir: &Path, name: &str, content: &str) -> R
         ensure_target_not_locked(std::slice::from_ref(&dest))?;
     }
     if let Some(parent) = dest.parent() {
-        fs::create_dir_all(parent)
-            .map_err(|error| AppError::io(format!("创建配置目录失败：{error}")))?;
+        fs::create_dir_all(parent).map_err(|error| {
+            AppError::io(current_locale().config_dir_create_failed(&error.to_string()))
+        })?;
     }
 
     let (temp, file) = create_unique_sibling_file(&dest, "part")?;
@@ -752,7 +768,7 @@ pub(crate) fn write_config_file(data_dir: &Path, name: &str, content: &str) -> R
     drop(file);
     write_result.map_err(|error| {
         let _ = fs::remove_file(&temp);
-        AppError::io(format!("写入配置文件失败：{error}"))
+        AppError::io(current_locale().config_file_write_failed(&error.to_string()))
     })?;
     replace_file_atomically(&temp, &dest)
 }
@@ -770,7 +786,9 @@ fn validate_config_file_name(name: &str) -> Result<()> {
     if valid {
         Ok(())
     } else {
-        Err(AppError::config(format!("配置文件名不合法：{name}")))
+        Err(AppError::config(
+            current_locale().config_file_name_invalid(name),
+        ))
     }
 }
 
@@ -778,10 +796,14 @@ fn validate_config_content(name: &str, content: &str) -> Result<()> {
     let extension = name.rsplit_once('.').map(|(_, extension)| extension);
     match extension {
         Some("json") => serde_json::from_str::<JsonValue>(content)
-            .map_err(|error| AppError::config(format!("JSON 解析失败：{error}")))
+            .map_err(|error| {
+                AppError::config(current_locale().json_parse_failed(&error.to_string()))
+            })
             .map(|_| ()),
         Some("yaml" | "yml") => serde_yaml_ng::from_str::<serde_yaml_ng::Value>(content)
-            .map_err(|error| AppError::config(format!("YAML 解析失败：{error}")))
+            .map_err(|error| {
+                AppError::config(current_locale().yaml_parse_failed(&error.to_string()))
+            })
             .map(|_| ()),
         _ => Ok(()),
     }
@@ -795,7 +817,9 @@ pub(crate) fn copy_instance_data(request: &CopyInstanceDataRequest) -> Result<()
         .iter()
         .any(|target| target == &request.source_instance_id)
     {
-        return Err(AppError::config("目标实例不能包含源实例。"));
+        return Err(AppError::config(
+            current_locale().copy_target_contains_source(),
+        ));
     }
 
     let source_dir = get_instance_data_dir(&request.source_instance_id)?;
@@ -826,7 +850,7 @@ fn selected_personas(data_dir: &Path, persona_ids: &[String]) -> Result<Vec<Inst
         let persona = all
             .iter()
             .find(|persona| &persona.persona_id == persona_id)
-            .ok_or_else(|| AppError::config(format!("源实例不存在人格：{persona_id}")))?;
+            .ok_or_else(|| AppError::config(current_locale().persona_not_in_source(persona_id)))?;
         selected.push(persona.clone());
     }
     Ok(selected)
@@ -842,7 +866,7 @@ fn selected_cron_jobs(data_dir: &Path, job_ids: &[String]) -> Result<Vec<Instanc
         let job = all
             .iter()
             .find(|job| &job.job_id == job_id)
-            .ok_or_else(|| AppError::config(format!("源实例不存在定时任务：{job_id}")))?;
+            .ok_or_else(|| AppError::config(current_locale().job_not_in_source(job_id)))?;
         selected.push(job.clone());
     }
     Ok(selected)
@@ -991,6 +1015,21 @@ mod tests {
             folder_id: None,
             sort_order: 0,
         }
+    }
+
+    #[test]
+    fn missing_data_v4_db_reports_a_structured_reason() -> Result<()> {
+        let dir = TempDir::new("data-v4-missing")?;
+
+        let Err(error) = open_db(dir.path()) else {
+            return Err(AppError::config("data_v4.db must be missing"));
+        };
+
+        assert_eq!(error.kind(), AppErrorKind::Config);
+        let value = serde_json::to_value(&error).map_err(|e| AppError::config(e.to_string()))?;
+        assert_eq!(value["payload"]["reason"].as_str(), Some("data_v4_missing"));
+        assert!(!error.detail().is_empty());
+        Ok(())
     }
 
     fn cron_job(job_id: &str, name: &str) -> InstanceCronJob {
