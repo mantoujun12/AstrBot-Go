@@ -783,7 +783,7 @@ mod tests {
     }
 
     #[test]
-    fn dependency_check_fails_when_requirements_are_missing() {
+    fn dependency_check_fails_when_distributions_are_missing() {
         assert_eq!(
             missing_requirement_count(br#"["astrbot","aiohttp"]"#),
             Some(2)

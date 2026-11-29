@@ -711,21 +711,19 @@ mod tests {
     fn webui_session_bridge_script_trusts_dev_origin_only_in_debug_builds() {
         let script = webui_session_bridge_script();
 
-        assert!(!script.contains("__ALLOWED_ORIGINS__"));
-        for origin in [
-            "http://tauri.localhost",
-            "https://tauri.localhost",
-            "tauri://localhost",
-        ] {
-            assert!(
-                script.contains(&format!("\"{origin}\"")),
-                "missing trusted launcher origin: {origin}"
-            );
+        // The build-mode-specific array must replace the placeholder; a
+        // leftover token is a ReferenceError inside the WebUI frame.
+        let mut expected = LAUNCHER_ORIGINS.to_vec();
+        if !cfg!(debug_assertions) {
+            expected.retain(|origin| *origin != "http://localhost:1420");
         }
-        assert_eq!(
-            script.contains("http://localhost:1420"),
-            cfg!(debug_assertions),
-            "the Vite dev origin must only be trusted in debug builds"
+        let literals: Vec<String> = expected
+            .iter()
+            .map(|origin| format!("{origin:?}"))
+            .collect();
+        assert!(
+            script.contains(&format!("var ALLOWED_ORIGINS = [{}];", literals.join(", "))),
+            "unexpected trusted origins in bridge script: {script}"
         );
     }
 }
