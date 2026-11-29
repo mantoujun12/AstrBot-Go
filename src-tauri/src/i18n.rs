@@ -371,6 +371,16 @@ impl Locale {
         }
     }
 
+    /// A version archive cannot be removed while its download is in flight.
+    pub(crate) fn version_remove_download_active(self) -> &'static str {
+        match self {
+            Self::ZhCn => "该版本正在下载，无法移除。",
+            Self::EnUs => "The version cannot be removed while its download is in progress.",
+            Self::RuRu => "Версию нельзя удалить, пока идёт её загрузка.",
+            Self::JaJp => "ダウンロード中のバージョンは削除できません。",
+        }
+    }
+
     /// The downloaded Zip archive failed structural validation.
     pub(crate) fn download_invalid_zip(self, detail: &str) -> String {
         match self {
@@ -1431,6 +1441,16 @@ impl Locale {
             Self::JaJp => {
                 "アーカイブ内に SKILL.md を含むスキルディレクトリがないためインストールできません。"
             }
+        }
+    }
+
+    /// The imported skill archive path is not a readable local file.
+    pub(crate) fn skill_zip_path_invalid(self) -> &'static str {
+        match self {
+            Self::ZhCn => "技能压缩包路径无效。",
+            Self::EnUs => "The skill archive path is invalid.",
+            Self::RuRu => "Недопустимый путь к архиву навыка.",
+            Self::JaJp => "スキルアーカイブのパスが無効です。",
         }
     }
 

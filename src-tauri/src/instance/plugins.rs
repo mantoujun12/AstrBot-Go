@@ -357,7 +357,11 @@ pub fn uninstall_plugin(
         .filter(|n| validate_plugin_dir_name(n).is_ok())
         .unwrap_or_else(|| dir_name.to_string());
 
-    fs::remove_dir_all(&dir)
+    // Defense in depth: canonicalize before deleting so a validated name
+    // cannot point the removal outside the `plugins` root.
+    let resolved = resolve_within_dir(&data_dir.join("plugins"), &dir)
+        .map_err(|e| AppError::io(current_locale().plugin_delete_failed(&e.to_string())))?;
+    fs::remove_dir_all(&resolved)
         .map_err(|e| AppError::io(current_locale().plugin_delete_failed(&e.to_string())))?;
 
     if delete_config {
@@ -549,6 +553,14 @@ async fn download_archive(client: &Client, url: &str, dest: &Path) -> Result<()>
     ensure_success_status(&resp, |detail| {
         AppError::network(current_locale().plugin_download_http(&detail))
     })?;
+    // `send_get_opt` follows `Location` hops without re-checking the scheme,
+    // so a redirect could downgrade the transfer to plain HTTP. Only the
+    // final scheme is asserted; custom mirror hosts stay supported.
+    if resp.url().scheme() != "https" {
+        return Err(AppError::network(
+            current_locale().plugin_download_url_not_https(),
+        ));
+    }
 
     let mut file = fs::File::create(dest).map_err(|e| {
         AppError::io(current_locale().plugin_download_file_create_failed(&e.to_string()))

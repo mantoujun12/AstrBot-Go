@@ -255,29 +255,38 @@ pub(crate) fn run_capped(program: &str, args: &[&str]) -> Option<String> {
 }
 
 /// Forcefully terminate a spawned discovery child by PID. Resolves the
-/// platform termination tool through [`locate_program`] instead of letting
-/// the OS search order pick it, so a binary dropped next to the launcher or
-/// on a relative PATH entry cannot shadow it. If the tool cannot be resolved,
-/// the child is left running and a warning is logged rather than risking the
-/// wrong process.
+/// platform termination tool from a fixed system location instead of the
+/// OS search order or [`locate_program`], so a binary dropped next to the
+/// launcher cannot shadow it and the timeout path cannot recurse into
+/// another capped command (`kill_process` -> `locate_program` ->
+/// `run_capped` -> `kill_process`). If the tool is absent, the child is
+/// left running and a warning is logged rather than risking the wrong
+/// process.
 ///
 /// `status()` blocks until the helper exits, reaping it instead of leaking a
 /// zombie (a bare `spawn()` without `wait()` would leave one behind on every
 /// timeout).
 fn kill_process(pid: u32) {
+    // Fixed system path: resolving the terminator through `locate_program`
+    // would recurse when the discovery helper being capped is the locator
+    // (`where`/`which`) itself.
     #[cfg(windows)]
-    let name = "taskkill";
-    #[cfg(not(windows))]
-    let name = "kill";
-    let Some(tool) = locate_program(name) else {
-        log::warn!(
-            "Cannot terminate discovery helper process {}: {} not found",
-            pid,
-            name
-        );
+    let Some(tool) = std::env::var_os("SystemRoot")
+        .map(|root| PathBuf::from(root).join(r"System32\taskkill.exe"))
+    else {
+        log::warn!("Cannot terminate discovery helper process {pid}: SystemRoot is not set");
         return;
     };
-    let mut command = Command::new(tool);
+    #[cfg(not(windows))]
+    let tool = PathBuf::from("/bin/kill");
+    if !tool.is_file() {
+        log::warn!(
+            "Cannot terminate discovery helper process {pid}: {} not found",
+            tool.display()
+        );
+        return;
+    }
+    let mut command = Command::new(&tool);
     #[cfg(windows)]
     command.args(["/F", "/T", "/PID", &pid.to_string()]);
     #[cfg(not(windows))]
@@ -316,11 +325,31 @@ fn is_trusted_location(path: &std::path::Path) -> bool {
         return false;
     }
     if let Ok(cwd) = std::env::current_dir() {
-        if path.starts_with(&cwd) {
+        // Compare canonicalized forms so a differently-cased or
+        // `\\?\`-prefixed match cannot slip past the rejection.
+        let cwd = comparable_path(std::fs::canonicalize(&cwd).unwrap_or(cwd));
+        let candidate =
+            comparable_path(std::fs::canonicalize(path).unwrap_or_else(|_| path.to_path_buf()));
+        if candidate.starts_with(&cwd) {
             return false;
         }
     }
     true
+}
+
+/// Normalize a canonical path for the working-directory comparison:
+/// strip the Windows verbatim prefix, and lowercase on Windows, whose
+/// filesystem is case-insensitive.
+fn comparable_path(path: PathBuf) -> PathBuf {
+    let plain = super::discovery_dirscan::normalize_canonical(path);
+    #[cfg(windows)]
+    {
+        PathBuf::from(plain.to_string_lossy().to_lowercase())
+    }
+    #[cfg(not(windows))]
+    {
+        plain
+    }
 }
 
 /// Check whether an AstrBot WebUI is actually listening on `port`:

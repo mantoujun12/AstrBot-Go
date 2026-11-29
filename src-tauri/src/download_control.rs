@@ -163,6 +163,13 @@ pub fn cancel(id: &str) {
     }
 }
 
+/// Whether a download is currently registered under `id` (running or
+/// paused). Lets callers reject destructive operations on in-flight
+/// download targets.
+pub fn is_active(id: &str) -> bool {
+    controls().contains_key(id)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -197,5 +204,18 @@ mod tests {
         let second = acquire(id);
         assert!(second.is_ok());
         drop(second);
+    }
+
+    #[test]
+    fn is_active_tracks_the_registration_lifecycle() {
+        let id = "test:is-active";
+        assert!(!is_active(id));
+
+        let guard = acquire(id);
+        assert!(guard.is_ok());
+        assert!(is_active(id));
+
+        drop(guard);
+        assert!(!is_active(id));
     }
 }
