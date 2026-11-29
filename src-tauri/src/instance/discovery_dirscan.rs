@@ -9,6 +9,7 @@
 use std::collections::HashSet;
 use std::path::{Path, PathBuf};
 
+use super::discovery::DEFAULT_WEBUI_PORT;
 use super::discovery::{
     verify_webui, DiscoveredInstance, DiscoveryContext, InstanceCapabilities, InstanceDetail,
     InstanceSource,
@@ -23,9 +24,6 @@ const SOURCE_TITLE_KEY: &str = "settings.instances.sources.dir_scan";
 
 /// Maximum directory depth below each scan root.
 const MAX_SCAN_DEPTH: usize = 3;
-
-/// Default dashboard port of AstrBot.
-const DEFAULT_DASHBOARD_PORT: u16 = 6185;
 
 /// Directory names that never contain instances and make scans fast.
 const SKIP_DIRS: &[&str] = &[
@@ -275,7 +273,7 @@ pub(crate) fn read_dashboard_config(deployment: &Path) -> (u16, bool) {
     std::fs::read_to_string(deployment.join("data").join("cmd_config.json"))
         .ok()
         .and_then(|content| validate_cmd_config(&content))
-        .unwrap_or((DEFAULT_DASHBOARD_PORT, true))
+        .unwrap_or((DEFAULT_WEBUI_PORT, true))
 }
 
 /// Build the WebUI URL for a dashboard: `None` when the dashboard is
@@ -413,7 +411,7 @@ pub(crate) fn validate_cmd_config(content: &str) -> Option<(u16, bool)> {
     let port = parsed
         .dashboard
         .and_then(|dashboard| dashboard.port)
-        .unwrap_or(DEFAULT_DASHBOARD_PORT);
+        .unwrap_or(DEFAULT_WEBUI_PORT);
     Some((port, enable))
 }
 
@@ -505,7 +503,7 @@ mod tests {
         // Port falls back to the AstrBot default when absent.
         assert_eq!(
             validate_cmd_config(r#"{"dashboard":{"enable":true,"username":"x"}}"#),
-            Some((DEFAULT_DASHBOARD_PORT, true))
+            Some((DEFAULT_WEBUI_PORT, true))
         );
         // A disabled dashboard is still an AstrBot deployment, but without
         // a usable WebUI.
@@ -643,7 +641,7 @@ mod tests {
     fn dashboard_config_falls_back_to_defaults() {
         // Missing file → defaults.
         let (port, enabled) = read_dashboard_config(Path::new("definitely-missing-dir"));
-        assert_eq!(port, DEFAULT_DASHBOARD_PORT);
+        assert_eq!(port, DEFAULT_WEBUI_PORT);
         assert!(enabled);
     }
 

@@ -3,6 +3,7 @@ use std::fs;
 use std::path::Path;
 use std::sync::{Arc, LazyLock, Mutex};
 
+use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
 
 use crate::error::{AppError, Result};
@@ -268,6 +269,24 @@ fn read_json_text(path: &Path) -> Result<Option<String>> {
         .map_err(|e| AppError::config(format!("read {}: {}", log_redact::path_name(path), e)))
 }
 
+/// Read and parse a JSON record, falling back to its default value when the
+/// file is missing or corrupted. Returns the value and whether the on-disk
+/// copy was usable; corrupted files log a warning naming the record and the
+/// caller's fallback action.
+fn read_record_or_default<T>(path: &Path, label: &str, fallback: &str) -> Result<(T, bool)>
+where
+    T: DeserializeOwned + Default,
+{
+    match read_json_text(path)?.map(|text| serde_json::from_str::<T>(&text)) {
+        Some(Ok(value)) => Ok((value, true)),
+        Some(Err(error)) => {
+            log::warn!("{label} record is corrupted JSON, {fallback}: {error}");
+            Ok((T::default(), false))
+        }
+        None => Ok((T::default(), false)),
+    }
+}
+
 fn write_config_record(path: &Path, config: AppConfig) -> Result<AppConfig> {
     write_json_atomic(path, &config)?;
     Ok(config)
@@ -389,20 +408,13 @@ fn load_or_init_config_value() -> Result<AppConfig> {
         .unwrap_or_else(|poisoned| poisoned.into_inner());
 
     let path = config_json_path();
-    match read_json_text(&path)?.map(|text| serde_json::from_str::<AppConfig>(&text)) {
-        Some(Ok(mut config)) => {
-            migrate_config_secrets(&mut config, &path);
-            Ok(config)
-        }
-        Some(Err(error)) => {
-            log::warn!(
-                "Config record is corrupted JSON, resetting to default value: {}",
-                error
-            );
-            write_config_record(&path, AppConfig::default())
-        }
-        None => write_config_record(&path, AppConfig::default()),
+    let (mut config, loaded) =
+        read_record_or_default(&path, "Config", "resetting to default value")?;
+    if !loaded {
+        return write_config_record(&path, config);
     }
+    migrate_config_secrets(&mut config, &path);
+    Ok(config)
 }
 
 fn load_or_init_manifest_value() -> Result<AppManifest> {
@@ -411,23 +423,14 @@ fn load_or_init_manifest_value() -> Result<AppManifest> {
         .unwrap_or_else(|poisoned| poisoned.into_inner());
 
     let path = manifest_json_path();
-    let stored = read_json_text(&path)?.map(|text| serde_json::from_str::<AppManifest>(&text));
-
-    if let Some(Ok(mut manifest)) = stored {
-        migrate_manifest_secrets(&mut manifest, &path);
+    let (mut manifest, loaded) =
+        read_record_or_default(&path, "Manifest", "resetting to default value")?;
+    if !loaded {
+        write_json_atomic(&path, &manifest)?;
         return Ok(manifest);
     }
-
-    if let Some(Err(error)) = stored {
-        log::warn!(
-            "Manifest record is corrupted JSON, resetting to default value: {}",
-            error
-        );
-    }
-
-    let default = AppManifest::default();
-    write_json_atomic(&path, &default)?;
-    Ok(default)
+    migrate_manifest_secrets(&mut manifest, &path);
+    Ok(manifest)
 }
 
 fn with_config_value_mut<F, R>(f: F) -> Result<R>
@@ -439,18 +442,8 @@ where
         .unwrap_or_else(|poisoned| poisoned.into_inner());
 
     let path = config_json_path();
-    let mut config =
-        match read_json_text(&path)?.map(|text| serde_json::from_str::<AppConfig>(&text)) {
-            Some(Ok(config)) => config,
-            Some(Err(error)) => {
-                log::warn!(
-                    "Config record is corrupted JSON, replacing with default before update: {}",
-                    error
-                );
-                AppConfig::default()
-            }
-            None => AppConfig::default(),
-        };
+    let (mut config, _) =
+        read_record_or_default(&path, "Config", "replacing with default before update")?;
     migrate_config_secrets(&mut config, &path);
 
     let result = f(&mut config)?;
@@ -468,18 +461,8 @@ where
         .unwrap_or_else(|poisoned| poisoned.into_inner());
 
     let path = manifest_json_path();
-    let mut manifest =
-        match read_json_text(&path)?.map(|text| serde_json::from_str::<AppManifest>(&text)) {
-            Some(Ok(manifest)) => manifest,
-            Some(Err(error)) => {
-                log::warn!(
-                    "Manifest record is corrupted JSON, replacing with default before update: {}",
-                    error
-                );
-                AppManifest::default()
-            }
-            None => AppManifest::default(),
-        };
+    let (mut manifest, _) =
+        read_record_or_default(&path, "Manifest", "replacing with default before update")?;
     migrate_manifest_secrets(&mut manifest, &path);
 
     let result = f(&mut manifest)?;

@@ -272,6 +272,27 @@ async fn check_venv(instance_id: &str) -> InstanceHealthCheck {
     }
 }
 
+/// Run one dependency audit command, mapping a timeout to a warning and an
+/// unavailable command to a failure.
+async fn run_dependency_command(
+    executable: &Path,
+    args: &[&str],
+) -> std::result::Result<std::process::Output, InstanceHealthCheck> {
+    match run_command(executable, args).await {
+        Ok(output) => Ok(output),
+        Err(CommandFailure::TimedOut) => Err(InstanceHealthCheck::warning(
+            InstanceHealthCheckKey::Dependencies,
+            InstanceHealthDetailCode::DependenciesTimeout,
+            None,
+        )),
+        Err(CommandFailure::Unavailable) => Err(InstanceHealthCheck::fail(
+            InstanceHealthCheckKey::Dependencies,
+            InstanceHealthDetailCode::DependenciesCheckFailed,
+            None,
+        )),
+    }
+}
+
 async fn check_dependencies(instance_id: &str) -> InstanceHealthCheck {
     let core_dir = get_instance_core_dir(instance_id);
     let requirements_path = core_dir.join("requirements.txt");
@@ -292,22 +313,9 @@ async fn check_dependencies(instance_id: &str) -> InstanceHealthCheck {
         );
     }
 
-    let pip_check = match run_command(&executable, &["-m", "pip", "check"]).await {
+    let pip_check = match run_dependency_command(&executable, &["-m", "pip", "check"]).await {
         Ok(output) => output,
-        Err(CommandFailure::TimedOut) => {
-            return InstanceHealthCheck::warning(
-                InstanceHealthCheckKey::Dependencies,
-                InstanceHealthDetailCode::DependenciesTimeout,
-                None,
-            );
-        }
-        Err(CommandFailure::Unavailable) => {
-            return InstanceHealthCheck::fail(
-                InstanceHealthCheckKey::Dependencies,
-                InstanceHealthDetailCode::DependenciesCheckFailed,
-                None,
-            );
-        }
+        Err(check) => return check,
     };
 
     let pip_diagnostics = format!(
@@ -339,27 +347,14 @@ async fn check_dependencies(instance_id: &str) -> InstanceHealthCheck {
             None,
         );
     };
-    let audit = match run_command(
+    let audit = match run_dependency_command(
         &executable,
         &["-c", REQUIREMENTS_AUDIT_SCRIPT, requirements_path],
     )
     .await
     {
         Ok(output) => output,
-        Err(CommandFailure::TimedOut) => {
-            return InstanceHealthCheck::warning(
-                InstanceHealthCheckKey::Dependencies,
-                InstanceHealthDetailCode::DependenciesTimeout,
-                None,
-            );
-        }
-        Err(CommandFailure::Unavailable) => {
-            return InstanceHealthCheck::fail(
-                InstanceHealthCheckKey::Dependencies,
-                InstanceHealthDetailCode::DependenciesCheckFailed,
-                None,
-            );
-        }
+        Err(check) => return check,
     };
     if !audit.status.success() {
         return InstanceHealthCheck::fail(

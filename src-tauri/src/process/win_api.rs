@@ -290,66 +290,64 @@ fn fetch_tcp_table(af: u32) -> Option<Vec<u64>> {
     None
 }
 
-/// Search for a listening PID on `port` in the IPv4 TCP table.
-fn find_listener_v4(port: u16) -> Option<u32> {
-    let buffer = fetch_tcp_table(AF_INET.0 as u32)?;
-    let buf_bytes = buffer.len() * 8;
-
-    let table_offset = std::mem::offset_of!(MIB_TCPTABLE_OWNER_PID, table);
-    let row_size = std::mem::size_of::<MIB_TCPROW_OWNER_PID>();
-
-    let num_entries = unsafe { std::ptr::read_unaligned(buffer.as_ptr() as *const u32) } as usize;
-
-    for i in 0..num_entries {
-        let offset = table_offset.checked_add(i.checked_mul(row_size)?)?;
-        if offset.checked_add(row_size)? > buf_bytes {
-            break;
-        }
-
-        let row = unsafe {
-            std::ptr::read_unaligned(
-                (buffer.as_ptr() as *const u8).add(offset) as *const MIB_TCPROW_OWNER_PID
-            )
-        };
-
-        // dwLocalPort is network byte order; mask to lower 16 bits then convert.
-        let local_port = u16::from_be((row.dwLocalPort & 0xFFFF) as u16);
-
-        // PID 0 is System Idle Process; never treat it as a valid listener owner.
-        if local_port == port && row.dwOwningPid != 0 {
-            return Some(row.dwOwningPid);
-        }
-    }
-    None
+/// Row accessors shared by the IPv4 and IPv6 owner-PID TCP tables.
+trait OwnerPidRow {
+    /// Address family of the table this row type belongs to.
+    const AF: u32;
+    /// Byte offset of the row array inside its table layout.
+    const TABLE_OFFSET: usize;
+    /// `dwLocalPort` in network byte order, masked to the lower 16 bits.
+    fn local_port(&self) -> u16;
+    fn owning_pid(&self) -> u32;
 }
 
-/// Search for a listening PID on `port` in the IPv6 TCP table.
-fn find_listener_v6(port: u16) -> Option<u32> {
-    let buffer = fetch_tcp_table(AF_INET6.0 as u32)?;
-    let buf_bytes = buffer.len() * 8;
+impl OwnerPidRow for MIB_TCPROW_OWNER_PID {
+    const AF: u32 = AF_INET.0 as u32;
+    const TABLE_OFFSET: usize = std::mem::offset_of!(MIB_TCPTABLE_OWNER_PID, table);
 
-    let table_offset = std::mem::offset_of!(MIB_TCP6TABLE_OWNER_PID, table);
-    let row_size = std::mem::size_of::<MIB_TCP6ROW_OWNER_PID>();
+    fn local_port(&self) -> u16 {
+        u16::from_be((self.dwLocalPort & 0xFFFF) as u16)
+    }
+
+    fn owning_pid(&self) -> u32 {
+        self.dwOwningPid
+    }
+}
+
+impl OwnerPidRow for MIB_TCP6ROW_OWNER_PID {
+    const AF: u32 = AF_INET6.0 as u32;
+    const TABLE_OFFSET: usize = std::mem::offset_of!(MIB_TCP6TABLE_OWNER_PID, table);
+
+    fn local_port(&self) -> u16 {
+        u16::from_be((self.dwLocalPort & 0xFFFF) as u16)
+    }
+
+    fn owning_pid(&self) -> u32 {
+        self.dwOwningPid
+    }
+}
+
+/// Search for a listening PID on `port` in an owner-PID TCP table.
+fn find_listener<Row: OwnerPidRow>(port: u16) -> Option<u32> {
+    let buffer = fetch_tcp_table(Row::AF)?;
+    let buf_bytes = buffer.len() * 8;
+    let row_size = std::mem::size_of::<Row>();
 
     let num_entries = unsafe { std::ptr::read_unaligned(buffer.as_ptr() as *const u32) } as usize;
 
     for i in 0..num_entries {
-        let offset = table_offset.checked_add(i.checked_mul(row_size)?)?;
+        let offset = Row::TABLE_OFFSET.checked_add(i.checked_mul(row_size)?)?;
         if offset.checked_add(row_size)? > buf_bytes {
             break;
         }
 
         let row = unsafe {
-            std::ptr::read_unaligned(
-                (buffer.as_ptr() as *const u8).add(offset) as *const MIB_TCP6ROW_OWNER_PID
-            )
+            std::ptr::read_unaligned((buffer.as_ptr() as *const u8).add(offset) as *const Row)
         };
 
-        let local_port = u16::from_be((row.dwLocalPort & 0xFFFF) as u16);
-
         // PID 0 is System Idle Process; never treat it as a valid listener owner.
-        if local_port == port && row.dwOwningPid != 0 {
-            return Some(row.dwOwningPid);
+        if row.local_port() == port && row.owning_pid() != 0 {
+            return Some(row.owning_pid());
         }
     }
     None
@@ -357,7 +355,8 @@ fn find_listener_v6(port: u16) -> Option<u32> {
 
 /// Get PID listening on the given port via Windows API (checks both IPv4 and IPv6).
 pub fn get_pid_on_port(port: u16) -> Option<u32> {
-    find_listener_v4(port).or_else(|| find_listener_v6(port))
+    find_listener::<MIB_TCPROW_OWNER_PID>(port)
+        .or_else(|| find_listener::<MIB_TCP6ROW_OWNER_PID>(port))
 }
 
 /// Check if a process is alive via OpenProcess + GetExitCodeProcess.

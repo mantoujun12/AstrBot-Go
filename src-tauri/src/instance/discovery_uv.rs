@@ -14,15 +14,11 @@ use std::path::{Path, PathBuf};
 
 use super::discovery::{
     locate_program, run_capped, verify_webui, DiscoveredInstance, DiscoveryContext,
-    InstanceCapabilities, InstanceDetail, InstanceSource,
+    InstanceCapabilities, InstanceDetail, InstanceSource, DEFAULT_WEBUI_PORT,
 };
 use super::discovery_dirscan::{read_dashboard_config, resolve_dashboard_url};
 use crate::error::Result;
 use crate::process::InstanceState;
-
-/// Default WebUI port used by AstrBot when `cmd_config.json` does not
-/// override it.
-pub const DEFAULT_WEBUI_PORT: u16 = 6185;
 
 /// Discovery source reporting uv tool (`astrbot` CLI) deployments.
 pub struct UvToolSource;

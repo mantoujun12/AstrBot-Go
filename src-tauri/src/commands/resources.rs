@@ -91,19 +91,9 @@ pub async fn get_resource_alert_threshold(
             .get(&instance_id)
             .ok_or_else(|| AppError::instance_not_found(&instance_id))?;
 
-        let defaults = crate::process::ResourceAlertThreshold::default();
-        Ok(crate::process::ResourceAlertThreshold {
-            enabled: instance.resource_alert_enabled,
-            cpu_percent: instance
-                .resource_alert_cpu_percent
-                .unwrap_or(defaults.cpu_percent),
-            memory_bytes: instance
-                .resource_alert_memory_bytes
-                .unwrap_or(defaults.memory_bytes),
-            disk_bytes: instance
-                .resource_alert_disk_bytes
-                .unwrap_or(defaults.disk_bytes),
-        })
+        Ok(crate::process::ResourceAlertThreshold::from_instance(
+            instance,
+        ))
     })
     .await
     .map_err(|e| AppError::process(format!("Read resource threshold task panicked: {e}")))?

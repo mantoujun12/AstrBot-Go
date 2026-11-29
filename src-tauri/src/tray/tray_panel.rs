@@ -306,6 +306,22 @@ fn show_panel(app: &AppHandle, window: &WebviewWindow) {
     }
 }
 
+/// Clamp the requested panel height to the monitor work area (in CSS pixels),
+/// respecting the panel's configured bounds.
+fn clamp_panel_height(
+    requested_height: f64,
+    top: f64,
+    bottom: f64,
+    margin_px: f64,
+    scale: f64,
+) -> f64 {
+    let available_height = (bottom - top - margin_px * 2.0) / scale;
+    requested_height
+        .clamp(PANEL_MIN_HEIGHT, PANEL_MAX_HEIGHT)
+        .min(available_height)
+        .max(PANEL_MIN_HEIGHT)
+}
+
 fn compute_placement(app: &AppHandle, requested_height: f64) -> Option<Placement> {
     let tray = app.tray_by_id(crate::tray::TRAY_ID)?;
     let rect = tray.rect().ok().flatten()?;
@@ -321,11 +337,7 @@ fn compute_placement(app: &AppHandle, requested_height: f64) -> Option<Placement
     let width_px = PANEL_WIDTH * scale;
     let gap_px = PANEL_GAP * scale;
     let margin_px = PANEL_MARGIN * scale;
-    let available_height = (bottom - top - margin_px * 2.0) / scale;
-    let height = requested_height
-        .clamp(PANEL_MIN_HEIGHT, PANEL_MAX_HEIGHT)
-        .min(available_height)
-        .max(PANEL_MIN_HEIGHT);
+    let height = clamp_panel_height(requested_height, top, bottom, margin_px, scale);
     let height_px = height * scale;
 
     let tray_left = position.x;
@@ -386,11 +398,7 @@ fn fallback_placement(app: &AppHandle, requested_height: f64) -> Option<Placemen
 
     let width_px = PANEL_WIDTH * scale;
     let margin_px = PANEL_MARGIN * scale;
-    let available_height = (bottom - top - margin_px * 2.0) / scale;
-    let height = requested_height
-        .clamp(PANEL_MIN_HEIGHT, PANEL_MAX_HEIGHT)
-        .min(available_height)
-        .max(PANEL_MIN_HEIGHT);
+    let height = clamp_panel_height(requested_height, top, bottom, margin_px, scale);
     let height_px = height * scale;
 
     let x = (right - width_px - margin_px).max(left + margin_px);

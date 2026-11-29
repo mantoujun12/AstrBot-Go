@@ -15,7 +15,6 @@ use crate::utils::net::fetch_json;
 use crate::utils::paths::{ensure_data_dirs, version_list_cache_path};
 use crate::utils::sync::{read_lock_recover, write_lock_recover};
 
-const ASTRBOT_REPO: &str = "AstrBotDevs/AstrBot";
 const RELEASES_CACHE_TTL_MS: u64 = 8 * 60 * 60 * 1000;
 
 static RELEASES_CACHE: OnceLock<RwLock<Option<ReleasesCache>>> = OnceLock::new();
@@ -146,14 +145,18 @@ pub fn init_releases_cache() {
 pub fn build_api_url(proxy: &str) -> String {
     let raw = format!(
         "https://api.github.com/repos/{}/releases?per_page=30",
-        ASTRBOT_REPO
+        network_config::ASTRBOT_REPO
     );
     wrap_with_proxy(proxy, &raw)
 }
 
 /// Build the direct GitHub source archive download URL for `tag`.
 pub fn build_download_url(tag: &str) -> String {
-    format!("https://github.com/{}/archive/{}.zip", ASTRBOT_REPO, tag)
+    format!(
+        "https://github.com/{}/archive/{}.zip",
+        network_config::ASTRBOT_REPO,
+        tag
+    )
 }
 
 pub async fn fetch_releases(client: &Client, force_refresh: bool) -> Result<Vec<GitHubRelease>> {
@@ -196,10 +199,7 @@ pub async fn fetch_releases(client: &Client, force_refresh: bool) -> Result<Vec<
 /// Fetch python-build-standalone releases with full asset information.
 pub async fn fetch_python_releases(client: &Client) -> Result<Vec<GitHubRelease>> {
     let config = load_config()?;
-    let url = wrap_with_proxy(
-        &config.github_proxy,
-        "https://api.github.com/repos/astral-sh/python-build-standalone/releases?per_page=10",
-    );
+    let url = wrap_with_proxy(&config.github_proxy, network_config::PYTHON_RELEASES_API);
     fetch_json(client, &url).await
 }
 
@@ -216,7 +216,8 @@ pub fn get_source_archive_urls(tag: &str) -> Vec<String> {
             );
             vec![format!(
                 "https://github.com/{}/archive/{}.zip",
-                ASTRBOT_REPO, tag
+                network_config::ASTRBOT_REPO,
+                tag
             )]
         }
     }
