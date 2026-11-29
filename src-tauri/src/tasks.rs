@@ -464,6 +464,10 @@ fn write_persisted_records(data_dir: &Path, records: &[TaskRecord]) -> bool {
             let _ = std::fs::remove_file(&temp_path);
             false
         }
+
+        // Unreachable in practice: task records never restrict permissions.
+        #[cfg(unix)]
+        Err(JsonWriteError::RestrictPermissions(_)) => false,
     }
 }
 

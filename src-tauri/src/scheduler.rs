@@ -136,6 +136,10 @@ fn write_jobs(data_dir: &Path, jobs: &[ScheduledJob]) -> bool {
             let _ = std::fs::remove_file(&temp_path);
             false
         }
+
+        // Unreachable in practice: scheduled jobs never restrict permissions.
+        #[cfg(unix)]
+        Err(JsonWriteError::RestrictPermissions(_)) => false,
     }
 }
 

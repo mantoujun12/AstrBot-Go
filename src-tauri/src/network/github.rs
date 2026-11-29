@@ -122,6 +122,10 @@ fn save_releases_cache_to_disk(cache: &ReleasesCache) {
                 e
             );
         }
+
+        // Unreachable in practice: the cache never restricts permissions.
+        #[cfg(unix)]
+        Err(JsonWriteError::RestrictPermissions(_)) => {}
     }
 }
 

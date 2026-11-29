@@ -150,6 +150,10 @@ fn save_cache_to_disk(entries: &HashMap<String, CachedLatest>) {
                 e
             );
         }
+
+        // Unreachable in practice: the cache never restricts permissions.
+        #[cfg(unix)]
+        Err(JsonWriteError::RestrictPermissions(_)) => {}
     }
 }
 
