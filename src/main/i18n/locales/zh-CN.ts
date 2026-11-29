@@ -374,6 +374,7 @@ const zhCN = {
       "webuiReplaced": "WebUI 替换完成",
       "startingInstance": "正在启动实例…",
       "instanceStarted": "实例已启动",
+      "stoppingInstance": "正在停止实例…",
       "backingUpData": "正在备份数据…",
       "dataBackupDone": "数据备份完成",
       "restoringData": "正在还原数据…",
@@ -416,6 +417,7 @@ const zhCN = {
         "startInstance": "启动实例",
         "stopInstance": "停止实例",
         "backup": "创建备份",
+        "hotBackup": "备份并重启",
         "clearCache": "清除 Python 缓存"
       },
       "modes": {
@@ -488,6 +490,7 @@ const zhCN = {
       "downloadVersion": "下载版本",
       "deployInstance": "部署实例",
       "createBackup": "创建备份",
+      "hotBackup": "备份并重启",
       "restoreBackup": "还原备份",
       "repairInstance": "修复实例"
     },
@@ -912,7 +915,7 @@ const zhCN = {
       "notePlaceholder": "可选",
       "noteTooLong": "备注不能超过 {max} 个字符。",
       "noInstances": "暂无实例",
-      "noStoppedInstances": "没有已停止的实例"
+      "noAvailableInstances": "没有可备份的实例"
     },
     "instanceFilter": "实例",
     "allInstances": "全部实例",
@@ -927,6 +930,11 @@ const zhCN = {
     "restoreTitle": "恢复备份",
     "restoreMessage": "恢复将覆盖实例“{name}”的当前数据。",
     "restoreMessageGeneric": "恢复将覆盖目标实例的当前数据。",
+    "hotBackup": {
+      "title": "备份运行中的实例",
+      "message": "实例“{name}”正在运行。继续将停止该实例，完成备份后重新启动。",
+      "confirm": "备份并重启"
+    },
     "deleteTitle": "删除备份",
     "deleteMessage": "确定删除备份“{filename}”吗？删除后无法恢复。",
     "created": "备份已创建",

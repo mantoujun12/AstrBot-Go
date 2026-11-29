@@ -14,6 +14,7 @@ const ACTION_KEYS: Record<ScheduledAction, string> = {
   start_instance: "startInstance",
   stop_instance: "stopInstance",
   backup: "backup",
+  hot_backup: "hotBackup",
   clear_cache: "clearCache",
 };
 
@@ -69,6 +70,7 @@ function actionIcon(action: ScheduledAction): string {
       start_instance: "mdi-play-circle-outline",
       stop_instance: "mdi-stop-circle-outline",
       backup: "mdi-archive-outline",
+      hot_backup: "mdi-archive-sync-outline",
       clear_cache: "mdi-broom",
     }[action] ?? "mdi-calendar-clock"
   );

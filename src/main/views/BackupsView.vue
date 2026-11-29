@@ -10,7 +10,12 @@ import LockCheckDialog from "../components/common/LockCheckDialog.vue";
 import PageHeader from "../components/common/PageHeader.vue";
 import { useOperation } from "../composables/useOperation";
 import { openFolder } from "../services/app";
-import { createBackup, deleteBackup, restoreBackup } from "../services/backups";
+import {
+  createBackup,
+  createHotBackup,
+  deleteBackup,
+  restoreBackup,
+} from "../services/backups";
 import { parseBackendError, type LockFailure } from "../services/errors";
 import { checkLock } from "../services/instances";
 import { useLauncherStore } from "../stores/launcher";
@@ -140,12 +145,42 @@ const createBusy = computed(() =>
     : isBusy(`backup:create:${creatingInstanceId.value}`),
 );
 
+const hotBackupTarget = ref<{ instanceId: string; note: string } | null>(null);
+const hotBackupConfirmOpen = ref(false);
+
+const hotBackupBusy = computed(() =>
+  hotBackupTarget.value === null
+    ? false
+    : isBusy(`backup:create:${hotBackupTarget.value.instanceId}`),
+);
+
+const hotBackupMessage = computed(() => {
+  const target = hotBackupTarget.value;
+  if (!target) {
+    return "";
+  }
+  const instance = instances.value.find(
+    (candidate) => candidate.id === target.instanceId,
+  );
+  return t("backups.hotBackup.message", {
+    name: (instance?.name ?? target.instanceId).trim(),
+  });
+});
+
 function openCreateDialog(): void {
   createOpen.value = true;
 }
 
 async function handleCreate(instanceId: string, note: string): Promise<void> {
   if (createBusy.value) {
+    return;
+  }
+  const instance = instances.value.find(
+    (candidate) => candidate.id === instanceId,
+  );
+  if (instance?.state === "running") {
+    hotBackupTarget.value = { instanceId, note };
+    hotBackupConfirmOpen.value = true;
     return;
   }
   creatingInstanceId.value = instanceId;
@@ -156,6 +191,28 @@ async function handleCreate(instanceId: string, note: string): Promise<void> {
       { success: t("backups.created") },
     );
     if (created) {
+      createOpen.value = false;
+    }
+  } finally {
+    creatingInstanceId.value = null;
+  }
+}
+
+async function handleHotBackupConfirmed(): Promise<void> {
+  const target = hotBackupTarget.value;
+  if (!target) {
+    return;
+  }
+  creatingInstanceId.value = target.instanceId;
+  try {
+    const created = await run(
+      `backup:create:${target.instanceId}`,
+      () => createHotBackup(target.instanceId, target.note),
+      { success: t("backups.created") },
+    );
+    if (created) {
+      hotBackupConfirmOpen.value = false;
+      hotBackupTarget.value = null;
       createOpen.value = false;
     }
   } finally {
@@ -513,6 +570,16 @@ async function handleOpenFolder(path: string): Promise<void> {
       color="warning"
       :loading="restoreBusy"
       @confirm="handleRestoreConfirmed"
+    />
+
+    <ConfirmDialog
+      v-model="hotBackupConfirmOpen"
+      :title="t('backups.hotBackup.title')"
+      :message="hotBackupMessage"
+      :confirm-label="t('backups.hotBackup.confirm')"
+      color="warning"
+      :loading="hotBackupBusy"
+      @confirm="handleHotBackupConfirmed"
     />
 
     <ConfirmDialog

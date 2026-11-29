@@ -14,6 +14,7 @@ function isScheduledAction(value: unknown): value is ScheduledAction {
     value === "start_instance" ||
     value === "stop_instance" ||
     value === "backup" ||
+    value === "hot_backup" ||
     value === "clear_cache"
   );
 }

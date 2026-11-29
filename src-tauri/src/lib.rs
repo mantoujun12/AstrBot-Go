@@ -422,6 +422,7 @@ pub fn run() {
             commands::get_resource_alert_threshold,
             // Backup
             commands::create_backup,
+            commands::create_hot_backup,
             commands::restore_backup,
             commands::delete_backup,
         ])
