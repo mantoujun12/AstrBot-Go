@@ -40,8 +40,7 @@ pub(crate) enum ProxySchemeKind {
 pub(crate) enum ProxySource {
     AppConfig,
     Environment,
-    // reserved for system proxy detection
-    #[allow(dead_code)]
+    #[cfg_attr(not(target_os = "windows"), allow(dead_code))]
     System,
 }
 
@@ -148,8 +147,7 @@ pub(crate) fn build_proxy_url(
     Ok(Some(parsed.to_string()))
 }
 
-// Reserved for system proxy normalization.
-#[allow(dead_code)]
+#[cfg_attr(not(target_os = "windows"), allow(dead_code))]
 pub(crate) fn normalize_proxy_url_with_scheme(
     raw: &str,
     default_scheme: &str,

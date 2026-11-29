@@ -553,7 +553,6 @@ fn create_tray(app: &AppHandle, style: TrayStyle) -> tauri::Result<()> {
     Ok(())
 }
 
-#[allow(clippy::expect_used)]
 pub fn build_tray(app: &tauri::App) -> std::result::Result<(), Box<dyn std::error::Error>> {
     refresh_menu_data(app.handle());
     let style = load_config()
