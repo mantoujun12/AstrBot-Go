@@ -571,16 +571,6 @@ fn safety_backup_note(locale: Locale, path: Option<&str>) -> String {
     }
 }
 
-fn remove_dir_if_exists(path: &Path, label: &str) {
-    match fs::remove_dir_all(path) {
-        Ok(()) => {}
-        Err(error) if error.kind() == io::ErrorKind::NotFound => {}
-        Err(error) => {
-            log::warn!("Failed to remove {}: {}", label, error);
-        }
-    }
-}
-
 /// Extracts a backup's `data/` entries into a staging directory.
 fn extract_backup_data_to(backup_path: &Path, staging_root: &Path) -> Result<()> {
     let routing = |raw_path: &str| -> Option<PathBuf> {
@@ -676,16 +666,16 @@ impl DataSwap {
 
     fn commit(&mut self) {
         if self.had_previous_data {
-            remove_dir_if_exists(&self.rollback_dir, "previous instance data");
+            fs_ops::remove_dir_logged(&self.rollback_dir, "previous instance data");
             self.had_previous_data = false;
         }
-        remove_dir_if_exists(&self.staging_root, "restore staging directory");
+        fs_ops::remove_dir_logged(&self.staging_root, "restore staging directory");
         self.installed = false;
     }
 
     fn rollback(&mut self) -> Result<()> {
         if !self.installed {
-            remove_dir_if_exists(&self.staging_root, "restore staging directory");
+            fs_ops::remove_dir_logged(&self.staging_root, "restore staging directory");
             return Ok(());
         }
 
@@ -702,7 +692,7 @@ impl DataSwap {
                 Ok(()) => {
                     self.had_previous_data = false;
                     self.installed = false;
-                    remove_dir_if_exists(&self.staging_root, "restore staging directory");
+                    fs_ops::remove_dir_logged(&self.staging_root, "restore staging directory");
                     Ok(())
                 }
                 Err(rollback_error) => {
@@ -728,7 +718,7 @@ impl DataSwap {
                 ))
             })?;
             self.installed = false;
-            remove_dir_if_exists(&self.staging_root, "restore staging directory");
+            fs_ops::remove_dir_logged(&self.staging_root, "restore staging directory");
             Ok(())
         }
     }
@@ -753,9 +743,9 @@ fn remove_stale_restore_temp_dirs(instance_dir: &Path) {
             continue;
         };
         if name.starts_with(RESTORE_STAGING_PREFIX) {
-            remove_dir_if_exists(&entry.path(), "stale restore staging directory");
+            fs_ops::remove_dir_logged(&entry.path(), "stale restore staging directory");
         } else if name.starts_with(RESTORE_ROLLBACK_PREFIX) {
-            remove_dir_if_exists(&entry.path(), "stale restore rollback directory");
+            fs_ops::remove_dir_logged(&entry.path(), "stale restore rollback directory");
         }
     }
 }

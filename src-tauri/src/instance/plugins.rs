@@ -20,6 +20,7 @@ use crate::archive::{extract_zip_flat, resolve_within_dir, validate_zip_archive}
 use crate::error::{AppError, Result};
 use crate::i18n::current_locale;
 use crate::instance::data_manage::{db_err, ensure_table, open_db};
+use crate::utils::fs_ops::{replace_dir_with_backup, DirReplaceError, DirRollback};
 use crate::utils::log_redact;
 use crate::utils::net::{ensure_success_status, fetch_json, send_get_opt};
 
@@ -501,21 +502,22 @@ fn finalize_install(data_dir: &Path, staging: &Path) -> Result<InstancePlugin> {
     let backup = data_dir
         .join("plugins")
         .join(format!("{BACKUP_PREFIX}{}", uuid::Uuid::new_v4()));
-    let had_previous = target.exists();
-    if had_previous {
-        fs::rename(&target, &backup)
-            .map_err(|e| AppError::io(current_locale().plugin_backup_failed(&e.to_string())))?;
-    }
-    if let Err(error) = fs::rename(plugin_root, &target) {
-        if had_previous {
-            let _ = fs::rename(&backup, &target);
+    match replace_dir_with_backup(&plugin_root, &target, &backup, DirRollback::Plain) {
+        Ok(had_previous) => {
+            if had_previous {
+                let _ = fs::remove_dir_all(&backup);
+            }
         }
-        return Err(AppError::io(
-            current_locale().plugin_move_failed(&error.to_string()),
-        ));
-    }
-    if had_previous {
-        let _ = fs::remove_dir_all(&backup);
+        Err(DirReplaceError::BackupMove(error)) => {
+            return Err(AppError::io(
+                current_locale().plugin_backup_failed(&error.to_string()),
+            ));
+        }
+        Err(DirReplaceError::Replace { error, .. }) => {
+            return Err(AppError::io(
+                current_locale().plugin_move_failed(&error.to_string()),
+            ));
+        }
     }
 
     let inactivated = read_inactivated(data_dir);

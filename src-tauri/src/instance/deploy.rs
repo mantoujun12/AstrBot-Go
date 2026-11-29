@@ -13,6 +13,9 @@ use crate::download::download_file_verified;
 use crate::error::{AppError, Result};
 use crate::network_config;
 use crate::tasks;
+use crate::utils::fs_ops::{
+    remove_dir_if_exists, remove_dir_logged, replace_dir_with_backup, DirReplaceError, DirRollback,
+};
 use crate::utils::log_redact;
 use crate::utils::paths::{get_instance_core_dir, get_instance_venv_dir, get_venv_python};
 use crate::utils::validation::validate_instance_id;
@@ -502,13 +505,13 @@ fn restore_preserved_data(core_dir: &Path, preserved: &PreservedData) -> Result<
 }
 
 fn remove_preserve_dir(temp_dir: &Path) {
-    if let Err(e) = fs::remove_dir_all(temp_dir) {
-        log::warn!(
-            "Failed to remove repair preserve directory {}: {}",
-            log_redact::path_name(temp_dir),
-            e
-        );
-    }
+    remove_dir_logged(
+        temp_dir,
+        &format!(
+            "repair preserve directory {}",
+            log_redact::path_name(temp_dir)
+        ),
+    );
 }
 
 fn clear_stale_preserve_dirs(instance_id: &str) {
@@ -544,15 +547,13 @@ fn clear_stale_preserve_dirs(instance_id: &str) {
 }
 
 fn remove_dashboard_temp_dir(temp_dir: &Path) {
-    if let Err(e) = fs::remove_dir_all(temp_dir) {
-        if e.kind() != std::io::ErrorKind::NotFound {
-            log::warn!(
-                "Failed to remove stale dashboard temporary directory {}: {}",
-                log_redact::path_name(temp_dir),
-                e
-            );
-        }
-    }
+    remove_dir_logged(
+        temp_dir,
+        &format!(
+            "stale dashboard temporary directory {}",
+            log_redact::path_name(temp_dir)
+        ),
+    );
 }
 
 fn clear_stale_dashboard_temp_dirs(data_dir: &Path) {
@@ -844,64 +845,55 @@ fn replace_webui_dist(dist_dir: &Path, temp_dist_dir: &Path) -> Result<()> {
     })?;
     let backup_dist_dir = parent.join(format!(".dashboard-dist-backup-{}", uuid::Uuid::new_v4()));
 
-    let backup_created = if dist_dir.exists() {
-        fs::rename(dist_dir, &backup_dist_dir).map_err(|e| {
-            AppError::io(format!(
-                "Failed to move existing WebUI directory {} to backup {}: {}",
-                log_redact::path_name(dist_dir),
-                log_redact::path_name(&backup_dist_dir),
-                e
-            ))
-        })?;
-        true
-    } else {
-        false
-    };
-
-    match fs::rename(temp_dist_dir, dist_dir) {
-        Ok(()) => {
+    match replace_dir_with_backup(
+        temp_dist_dir,
+        dist_dir,
+        &backup_dist_dir,
+        DirRollback::ClearDestination,
+    ) {
+        Ok(backup_created) => {
             if backup_created {
                 clear_dir_if_exists(&backup_dist_dir)?;
             }
             Ok(())
         }
-        Err(replace_error) => {
-            if backup_created {
-                if dist_dir.exists() {
-                    let _ = clear_dir_if_exists(dist_dir);
-                }
-                if let Err(rollback_error) = fs::rename(&backup_dist_dir, dist_dir) {
-                    return Err(AppError::io(format!(
-                        "Failed to replace WebUI {} with {}: {}. Rollback from {} also failed: {}",
-                        log_redact::path_name(dist_dir),
-                        log_redact::path_name(temp_dist_dir),
-                        replace_error,
-                        log_redact::path_name(&backup_dist_dir),
-                        rollback_error
-                    )));
-                }
-            }
-
-            Err(AppError::io(format!(
-                "Failed to replace WebUI directory {} with {}: {}",
-                log_redact::path_name(dist_dir),
-                log_redact::path_name(temp_dist_dir),
-                replace_error
-            )))
-        }
+        Err(DirReplaceError::BackupMove(error)) => Err(AppError::io(format!(
+            "Failed to move existing WebUI directory {} to backup {}: {}",
+            log_redact::path_name(dist_dir),
+            log_redact::path_name(&backup_dist_dir),
+            error
+        ))),
+        Err(DirReplaceError::Replace {
+            error,
+            rollback: Some(rollback_error),
+        }) => Err(AppError::io(format!(
+            "Failed to replace WebUI {} with {}: {}. Rollback from {} also failed: {}",
+            log_redact::path_name(dist_dir),
+            log_redact::path_name(temp_dist_dir),
+            error,
+            log_redact::path_name(&backup_dist_dir),
+            rollback_error
+        ))),
+        Err(DirReplaceError::Replace {
+            error,
+            rollback: None,
+        }) => Err(AppError::io(format!(
+            "Failed to replace WebUI directory {} with {}: {}",
+            log_redact::path_name(dist_dir),
+            log_redact::path_name(temp_dist_dir),
+            error
+        ))),
     }
 }
 
 fn clear_dir_if_exists(path: &Path) -> Result<()> {
-    match fs::remove_dir_all(path) {
-        Ok(()) => Ok(()),
-        Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(()),
-        Err(e) => Err(AppError::io(format!(
+    remove_dir_if_exists(path).map_err(|e| {
+        AppError::io(format!(
             "Failed to remove directory {}: {}",
             log_redact::path_name(path),
             e
-        ))),
-    }
+        ))
+    })
 }
 
 fn webui_version_file(dist_dir: &Path) -> PathBuf {
