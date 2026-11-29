@@ -138,6 +138,7 @@
     "displayNameUpdated": "Имя чата обновлено",
     "displayNameUpdateFailed": "Не удалось обновить имя чата",
     "confirmDelete": "Вы уверены, что хотите удалить «{name}»? Это действие необратимо.",
+    "deleteFailed": "Не удалось удалить беседу",
     "updatedAt": "Обновлено {time}",
     "createdAt": "Создано {time}"
   },

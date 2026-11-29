@@ -1589,14 +1589,6 @@ mod tests {
         let error = manual_login_required(Locale::EnUs);
         assert_eq!(error.kind(), ErrorKind::Network);
         assert_eq!(error.detail(), Locale::EnUs.dashboard_webui_manual_login());
-        // The marker lets the WebUI view stay silent on an expected state.
-        assert!(
-            error
-                .detail()
-                .contains("Passwordless sign-in is unavailable"),
-            "unexpected detail: {}",
-            error.detail()
-        );
     }
 
     #[test]

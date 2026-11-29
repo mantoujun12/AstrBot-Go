@@ -15,8 +15,6 @@ const zhCN = {
       "install": "安装",
       "reinstall": "重新安装",
       "uninstall": "卸载",
-      "enable": "启用",
-      "disable": "禁用"
     },
     "operationComplete": "操作完成",
     "processing": "处理中…",
@@ -179,7 +177,6 @@ const zhCN = {
         "httpTestHint": "使用当前表单内容测试 HTTP 代理的延迟和下载速度",
         "latency": "延迟",
         "speed": "速度",
-        "unavailable": "不可用",
         "failed": "失败",
         "invalidUrl": "请输入有效的 http(s) 地址",
         "tuna": "清华大学 TUNA",

@@ -95,7 +95,7 @@ mod tests {
         assert_eq!(secret.len(), 64);
         assert!(secret
             .bytes()
-            .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit()));
+            .all(|b| matches!(b, b'0'..=b'9' | b'a'..=b'f')));
     }
 
     #[test]
