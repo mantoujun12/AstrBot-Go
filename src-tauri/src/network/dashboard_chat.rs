@@ -27,6 +27,7 @@ use crate::i18n::{current_locale, Locale};
 use crate::network::desktop_session::{self, DesktopSessionState};
 use crate::network_config;
 use crate::process::InstanceRuntimeInfo;
+use crate::utils::log_redact;
 use crate::utils::net::USER_AGENT;
 use crate::utils::sync::lock_mutex_recover;
 use crate::utils::validation::validate_instance_id;
@@ -122,8 +123,8 @@ struct RawSession {
 }
 
 /// Session payload of the desktop-session response; unknown fields are
-/// ignored.
-#[derive(Debug, Deserialize)]
+/// ignored. No `Debug`: the struct carries the desktop-session JWT.
+#[derive(Deserialize)]
 struct RawDesktopSession {
     #[serde(default)]
     token: String,
@@ -616,8 +617,9 @@ async fn desktop_session_exchange(
 }
 
 /// A dashboard session issued for the embedded WebUI tab, so the user never
-/// types panel credentials into the iframe.
-#[derive(Debug, Serialize)]
+/// types panel credentials into the iframe. No `Debug`: the struct carries
+/// the session JWT, which must never reach logs.
+#[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct WebuiSession {
     pub token: String,
@@ -1195,7 +1197,16 @@ pub async fn chat_send_message(
         .unwrap_or("")
         .to_ascii_lowercase();
     if content_type.contains("json") {
-        let text = resp.text().await.unwrap_or_default();
+        let text = match resp.text().await {
+            Ok(text) => text,
+            Err(error) => {
+                log::warn!(
+                    "Failed to read chat error envelope body: {}",
+                    log_redact::redact_text(&error.to_string())
+                );
+                String::new()
+            }
+        };
         let _ = on_event.send(ChatStreamEvent::Error {
             message: error_envelope_message(&text, locale),
         });
