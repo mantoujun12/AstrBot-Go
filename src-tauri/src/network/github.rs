@@ -158,10 +158,9 @@ pub fn build_api_url(proxy: &str) -> String {
     wrap_with_proxy(proxy, &raw)
 }
 
-/// Build a raw download URL, optionally using a GitHub proxy.
-pub fn build_download_url(proxy: &str, tag: &str) -> String {
-    let raw = format!("https://github.com/{}/archive/{}.zip", ASTRBOT_REPO, tag);
-    wrap_with_proxy(proxy, &raw)
+/// Build the direct GitHub source archive download URL for `tag`.
+pub fn build_download_url(tag: &str) -> String {
+    format!("https://github.com/{}/archive/{}.zip", ASTRBOT_REPO, tag)
 }
 
 pub async fn fetch_releases(client: &Client, force_refresh: bool) -> Result<Vec<GitHubRelease>> {

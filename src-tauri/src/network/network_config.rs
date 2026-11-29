@@ -112,7 +112,7 @@ pub(crate) fn github_download_urls(config: &AppConfig, raw_url: &str) -> Vec<Str
 }
 
 pub(crate) fn astrbot_source_archive_urls(config: &AppConfig, tag: &str) -> Vec<String> {
-    github_download_urls(config, &build_download_url("", tag))
+    github_download_urls(config, &build_download_url(tag))
 }
 
 pub(crate) fn astrbot_dashboard_archive_urls(config: &AppConfig, tag: &str) -> Vec<String> {
