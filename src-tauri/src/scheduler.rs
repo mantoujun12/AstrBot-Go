@@ -13,6 +13,7 @@ use crate::commands::AppState;
 use crate::error::{AppError, Result};
 use crate::i18n::current_locale;
 use crate::utils::fs_ops::replace_file_atomically;
+use crate::utils::log_redact;
 use crate::utils::paths::get_data_dir;
 use crate::utils::sync::lock_mutex_recover;
 
@@ -417,14 +418,18 @@ fn record_outcome(app_handle: &AppHandle, id: &str, error: Option<&AppError>) {
     job.last_run_at = Some(now.to_rfc3339());
     job.last_success = Some(error.is_none());
     // Persist the user-facing detail (already localized at the error's
-    // creation site) instead of the debug-style Display wrapper.
+    // creation site) instead of the debug-style Display wrapper. Redact so a
+    // credential URL echoed by a failure never lands in scheduled_jobs.json.
     job.last_error = error.map(|cause| {
         let text = if cause.detail().is_empty() {
             cause.to_string()
         } else {
             cause.detail().to_string()
         };
-        text.chars().take(MAX_ERROR_CHARS).collect::<String>()
+        log_redact::redact_text(&text)
+            .chars()
+            .take(MAX_ERROR_CHARS)
+            .collect::<String>()
     });
     if job.mode == ScheduleMode::Once {
         // A one-time job never fires again, even when the run failed.
