@@ -282,9 +282,14 @@ pub(crate) fn read() -> Option<ProxySettings> {
 
 #[cfg(target_os = "macos")]
 pub(crate) fn read() -> Option<ProxySettings> {
-    log::warn!(
-        "macOS system proxy detection is unsupported because the primary maintainer does not have a Mac to validate it"
-    );
+    // Emitted once: `read()` runs on every client build and a per-build
+    // warn would flood the log.
+    static WARNED: std::sync::OnceLock<()> = std::sync::OnceLock::new();
+    if WARNED.set(()).is_ok() {
+        log::warn!(
+            "macOS system proxy detection is unsupported because the primary maintainer does not have a Mac to validate it"
+        );
+    }
     None
 }
 

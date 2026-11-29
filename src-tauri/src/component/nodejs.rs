@@ -98,9 +98,22 @@ pub fn build_nodejs_env_vars() -> Vec<(OsString, OsString)> {
     let npm_prefix = get_nodejs_npm_prefix();
     let npm_cache = get_nodejs_npm_cache();
 
-    // Ensure directories exist
-    std::fs::create_dir_all(&npm_prefix).ok();
-    std::fs::create_dir_all(&npm_cache).ok();
+    // Ensure the directories exist; a broken npm env must be visible in the
+    // logs instead of failing silently deep inside npm.
+    if let Err(e) = std::fs::create_dir_all(&npm_prefix) {
+        log::warn!(
+            "Failed to create npm prefix directory {}: {}",
+            log_redact::path_name(&npm_prefix),
+            e
+        );
+    }
+    if let Err(e) = std::fs::create_dir_all(&npm_cache) {
+        log::warn!(
+            "Failed to create npm cache directory {}: {}",
+            log_redact::path_name(&npm_cache),
+            e
+        );
+    }
 
     let modules_dir = get_npm_prefix_modules_dir(&npm_prefix);
 

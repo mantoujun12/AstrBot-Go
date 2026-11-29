@@ -1,4 +1,5 @@
 use std::path::PathBuf;
+use std::time::Duration;
 
 use reqwest::Client;
 use tauri::AppHandle;
@@ -20,6 +21,10 @@ use crate::utils::net::fetch_json;
 use crate::utils::paths::{get_component_dir, get_uv_cache_dir, get_uv_exe_path, get_uvx_exe_path};
 
 const UV_LATEST_RELEASE_API: &str = "https://api.github.com/repos/astral-sh/uv/releases/latest";
+
+/// Same deadline as the cached `version::probe_exe_version`; a hung
+/// `uv --version` must not block the install flow forever.
+const VERSION_PROBE_TIMEOUT: Duration = Duration::from_secs(3);
 
 pub fn is_uv_installed() -> bool {
     let uv_dir = get_component_dir("uv");
@@ -221,7 +226,7 @@ pub async fn reinstall_uv(
 
 async fn detect_installed_uv_version(uv_exe: &std::path::Path) -> String {
     let mut cmd = Command::new(uv_exe);
-    cmd.arg("--version");
+    cmd.arg("--version").kill_on_drop(true);
 
     #[cfg(target_os = "windows")]
     {
@@ -229,20 +234,26 @@ async fn detect_installed_uv_version(uv_exe: &std::path::Path) -> String {
         cmd.creation_flags(CREATE_NO_WINDOW.0);
     }
 
-    match cmd.output().await {
-        Ok(output) if output.status.success() => {
+    // Bounded like `detect_uv_version`; without a deadline a hung probe
+    // would block the install flow forever on this cosmetic version read.
+    match tokio::time::timeout(VERSION_PROBE_TIMEOUT, cmd.output()).await {
+        Ok(Ok(output)) if output.status.success() => {
             let stdout = String::from_utf8_lossy(&output.stdout);
             version::parse_version_output(&stdout, "uv ").unwrap_or_else(|| "latest".to_string())
         }
-        Ok(output) => {
+        Ok(Ok(output)) => {
             log::warn!(
                 "Failed to detect installed uv version, exit status: {}",
                 output.status
             );
             "latest".to_string()
         }
-        Err(e) => {
+        Ok(Err(e)) => {
             log::warn!("Failed to run uv --version after install: {}", e);
+            "latest".to_string()
+        }
+        Err(_) => {
+            log::warn!("Timed out running uv --version after install");
             "latest".to_string()
         }
     }

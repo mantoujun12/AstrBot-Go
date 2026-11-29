@@ -3,6 +3,7 @@
 ### Fixed
 
 - The chat island now shows a visible error when deleting or renaming a session fails.
+- Instance plugin and skill uninstall, WebUI update cleanup, and version removal now report real failures instead of pretending success.
 
 ### Security
 
@@ -15,6 +16,7 @@
 ### 修复
 
 - 聊天窗口删除或重命名会话失败时，现在会显示可见的错误提示。
+- 实例插件与技能卸载、WebUI 更新清理和版本移除现在会报告真实失败，不再假装成功。
 
 ### 安全
 
