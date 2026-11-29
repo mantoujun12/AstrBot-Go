@@ -348,7 +348,10 @@ pub fn uninstall_plugin(
     delete_data: bool,
 ) -> Result<()> {
     let dir = find_plugin_dir(data_dir, dir_name)?;
-    let metadata = read_metadata(&dir)?;
+    // Uninstall must work even when the metadata cannot be read back: a
+    // corrupted YAML would otherwise make the plugin impossible to remove.
+    // The data name falls back to the validated directory name.
+    let metadata = read_metadata(&dir).ok().flatten();
     let data_name = metadata
         .as_ref()
         .and_then(|m| m.name.clone())
@@ -358,7 +361,11 @@ pub fn uninstall_plugin(
         .filter(|n| validate_plugin_dir_name(n).is_ok())
         .unwrap_or_else(|| dir_name.to_string());
 
-    fs::remove_dir_all(&dir)
+    // Defense in depth: canonicalize before deleting so a validated name
+    // cannot point the removal outside the `plugins` root.
+    let resolved = resolve_within_dir(&data_dir.join("plugins"), &dir)
+        .map_err(|e| AppError::io(current_locale().plugin_delete_failed(&e.to_string())))?;
+    fs::remove_dir_all(&resolved)
         .map_err(|e| AppError::io(current_locale().plugin_delete_failed(&e.to_string())))?;
 
     if delete_config {
@@ -434,7 +441,12 @@ pub async fn install_plugin(
     fs::create_dir_all(&staging)
         .map_err(|e| AppError::io(current_locale().staging_create_failed(&e.to_string())))?;
     let zip_path = staging.join("plugin.zip");
-    download_archive(client, download_url, &zip_path).await?;
+    if let Err(error) = download_archive(client, download_url, &zip_path).await {
+        // The staging dir holds the partial zip; leaving it behind would
+        // accumulate garbage next to the plugins.
+        let _ = fs::remove_dir_all(&staging);
+        return Err(error);
+    }
 
     // Extraction and the directory swap are pure blocking work.
     let blocking_data_dir = data_dir.to_path_buf();
@@ -551,6 +563,14 @@ async fn download_archive(client: &Client, url: &str, dest: &Path) -> Result<()>
     ensure_success_status(&resp, |detail| {
         AppError::network(current_locale().plugin_download_http(&detail))
     })?;
+    // `send_get_opt` follows `Location` hops without re-checking the scheme,
+    // so a redirect could downgrade the transfer to plain HTTP. Only the
+    // final scheme is asserted; custom mirror hosts stay supported.
+    if resp.url().scheme() != "https" {
+        return Err(AppError::network(
+            current_locale().plugin_download_url_not_https(),
+        ));
+    }
 
     let mut file = fs::File::create(dest).map_err(|e| {
         AppError::io(current_locale().plugin_download_file_create_failed(&e.to_string()))
@@ -850,6 +870,18 @@ mod tests {
             assert!(plugin_data.is_dir(), "{metadata_name}");
             assert!(!dir.path().join("plugins").join(dir_name).exists());
         }
+        Ok(())
+    }
+
+    #[test]
+    fn uninstall_tolerates_unreadable_metadata() -> Result<()> {
+        let dir = TempDir::new("uninstall-broken-meta")?;
+        let plugin_dir = write_plugin(dir.path(), "my_plugin", "name: [broken")?;
+
+        // A corrupted metadata.yaml must not make the plugin impossible to
+        // remove; the data name falls back to the directory name.
+        uninstall_plugin(dir.path(), "my_plugin", false, true)?;
+        assert!(!plugin_dir.exists());
         Ok(())
     }
 

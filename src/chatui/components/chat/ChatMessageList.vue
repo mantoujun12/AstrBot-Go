@@ -824,8 +824,9 @@ function resolvedMessageRefs(message: ChatRecord) {
 
 function normalizeRefs(refs: unknown) {
   if (!refs) return { used: [] as Array<Record<string, unknown>> };
-  const used = Array.isArray((refs as any)?.used)
-    ? (refs as any).used
+  const record = refs as Record<string, unknown>;
+  const used = Array.isArray(record.used)
+    ? record.used
     : Array.isArray(refs)
     ? refs
     : [];
@@ -834,13 +835,16 @@ function normalizeRefs(refs: unknown) {
 
 function normalizeRefItems(items: unknown[]) {
   return items
-    .map((item: any) => ({
-      index: item?.index,
-      title: item?.title || item?.url || tm("refs.title"),
-      url: item?.url,
-      snippet: item?.snippet,
-      favicon: item?.favicon,
-    }))
+    .map((item) => {
+      const ref = (item ?? {}) as Record<string, unknown>;
+      return {
+        index: ref.index,
+        title: ref.title || ref.url || tm("refs.title"),
+        url: ref.url,
+        snippet: ref.snippet,
+        favicon: ref.favicon,
+      };
+    })
     .filter((item) => item.url);
 }
 
@@ -919,20 +923,24 @@ function formatTime(value: string) {
   return date.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
 }
 
-function inputTokens(stats: any) {
-  const usage = stats?.token_usage || {};
-  return usage.input_other || 0;
+function tokenUsage(stats: unknown): Record<string, number> {
+  const usage = (stats as { token_usage?: Record<string, number> } | null)?.token_usage;
+  return usage || {};
 }
 
-function outputTokens(stats: any) {
-  return stats?.token_usage?.output || 0;
+function inputTokens(stats: unknown) {
+  return tokenUsage(stats).input_other || 0;
 }
 
-function cachedInputTokens(stats: any) {
-  return stats?.token_usage?.input_cached || 0;
+function outputTokens(stats: unknown) {
+  return tokenUsage(stats).output || 0;
 }
 
-function agentDuration(stats: any) {
+function cachedInputTokens(stats: unknown) {
+  return tokenUsage(stats).input_cached || 0;
+}
+
+function agentDuration(stats: unknown) {
   const directDuration = readPositiveNumber(stats, [
     "duration",
     "total_duration",
@@ -945,7 +953,7 @@ function agentDuration(stats: any) {
   return formatDuration(endTime - startTime);
 }
 
-function agentTtft(stats: any) {
+function agentTtft(stats: unknown) {
   const ttft = readPositiveNumber(stats, [
     "time_to_first_token",
     "ttft",
@@ -955,9 +963,9 @@ function agentTtft(stats: any) {
   return formatDuration(ttft);
 }
 
-function readPositiveNumber(source: any, keys: string[]) {
+function readPositiveNumber(source: unknown, keys: string[]) {
   for (const key of keys) {
-    const value = Number(source?.[key]);
+    const value = Number((source as Record<string, unknown> | null)?.[key]);
     if (Number.isFinite(value) && value > 0) return value;
   }
   return null;

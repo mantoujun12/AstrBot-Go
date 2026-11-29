@@ -4,8 +4,9 @@
 //! `<data_dir>/logs/{source}.log` by a single writer task, so logging never
 //! blocks emitters and a crash still leaves its output on disk. Files rotate
 //! by size (`source.log` → `source.1.log` → `source.2.log`, three generations
-//! total) to bound disk usage. Messages are redacted before they are
-//! persisted; the in-memory broadcast keeps the raw line for the live view.
+//! total) to bound disk usage. Messages are redacted once in
+//! [`crate::utils::log_bus::dispatch_entry`]; the ring, the persisted file,
+//! and the webview broadcast all receive the already-redacted line.
 //!
 //! One line per entry: `{timestamp}\t{level}\t{message}`. Timestamps are RFC
 //! 3339 and levels are a fixed token set, so only the first two tabs are
@@ -75,8 +76,8 @@ fn rotated_log_path(logs_dir: &Path, source: &str, generation: u32) -> PathBuf {
 }
 
 fn format_line(entry: &LogEntry) -> String {
-    // Redaction happens before persisting; the in-memory broadcast keeps the
-    // raw line for the live view.
+    // Entries arrive pre-redacted from `dispatch_entry`; redacting again on
+    // the write path keeps direct `append_entry` callers safe too.
     let redacted = log_redact::redact_text(&entry.message);
     // Lines arrive from `BufRead::lines` and never contain newlines; other
     // emitters might, and an embedded newline would corrupt the line format.
@@ -294,7 +295,8 @@ static RECENT: Lazy<RwLock<HashMap<String, VecDeque<RecentLine>>>> =
 
 /// Mirror one dispatched entry into the per-source diagnostic ring. Called
 /// synchronously from `log_bus` so the tail is fresh when a startup failure is
-/// reported moments later. The stored message is already redacted.
+/// reported moments later. The message arrives already redacted by
+/// `dispatch_entry` and is stored as-is.
 pub(crate) fn record_recent(entry: &LogEntry) {
     let Some(source) = sanitize_source(&entry.source) else {
         return;
@@ -302,7 +304,7 @@ pub(crate) fn record_recent(entry: &LogEntry) {
     let line = RecentLine {
         timestamp: entry.timestamp.clone(),
         level: entry.level.clone(),
-        message: log_redact::redact_text(&entry.message),
+        message: entry.message.clone(),
     };
     let mut guard = write_lock_recover(&RECENT, "RECENT_LOGS");
     let queue = guard.entry(source).or_default();
@@ -555,24 +557,19 @@ mod tests {
     }
 
     #[test]
-    fn recent_tail_is_bounded_redacted_and_chronological() {
+    fn recent_tail_is_bounded_and_chronological() {
         let source = format!("tailtest{}", uuid::Uuid::new_v4().simple());
         for index in 0..(RECENT_CAP_PER_SOURCE + 5) {
             record_recent(&entry(&source, "info", &format!("msg-{index}")));
         }
-        record_recent(&entry(
-            &source,
-            "error",
-            "see https://bob:hunter2@example.com/x?sig=1",
-        ));
+        // `record_recent` stores what it is given; `dispatch_entry` redacts.
+        record_recent(&entry(&source, "error", "see https://example.com/x"));
 
         let tail = recent_tail(&source, 3);
         assert_eq!(tail.len(), 3);
         assert!(tail[0].contains("msg-103"));
         assert!(tail[2].contains("[ERROR]"));
         assert!(tail[2].contains("https://example.com/x"));
-        assert!(!tail[2].contains("hunter2"));
-        assert!(!tail[2].contains("sig=1"));
 
         let all = recent_tail(&source, 1000);
         assert_eq!(all.len(), RECENT_CAP_PER_SOURCE);

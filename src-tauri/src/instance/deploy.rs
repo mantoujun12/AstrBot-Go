@@ -718,7 +718,8 @@ async fn ensure_webui_for_version_with_progress(
             );
             last_error = Some(AppError::network(format!(
                 "Failed to download WebUI from {}: {}",
-                url, error
+                log_redact::url_for_log(url),
+                log_redact::redact_text(&error.to_string())
             )));
             continue;
         }
@@ -852,8 +853,12 @@ fn replace_webui_dist(dist_dir: &Path, temp_dist_dir: &Path) -> Result<()> {
         DirRollback::ClearDestination,
     ) {
         Ok(backup_created) => {
+            // The new WebUI is in place; a leftover old backup only wastes
+            // disk and must not fail the finished update.
             if backup_created {
-                clear_dir_if_exists(&backup_dist_dir)?;
+                if let Err(error) = clear_dir_if_exists(&backup_dist_dir) {
+                    log::warn!("WebUI update finished but cleaning the old backup failed: {error}");
+                }
             }
             Ok(())
         }

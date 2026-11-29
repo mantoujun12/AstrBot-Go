@@ -761,6 +761,15 @@ pub fn remove_version(version: &str) -> Result<()> {
     log::info!("Removing version {}", version);
     let zip_path = resolve_version_zip_path(version)?;
 
+    // Removing the archive of a version whose download is still in flight
+    // would be silently undone when the download finishes and re-registers
+    // the same zip.
+    if download_control::is_active(version) {
+        return Err(AppError::other(
+            current_locale().version_remove_download_active(),
+        ));
+    }
+
     let version_owned = version.to_string();
     with_manifest_mut(|manifest| {
         for inst in manifest.instances.values() {
@@ -776,12 +785,13 @@ pub fn remove_version(version: &str) -> Result<()> {
     })?;
 
     if zip_path.exists() {
+        // The version is already unregistered; a leftover archive must
+        // surface instead of silently occupying disk space.
         if let Err(e) = std::fs::remove_file(&zip_path) {
-            log::warn!(
-                "Failed to remove version zip {}: {}",
-                log_redact::path_name(&zip_path),
-                e
-            );
+            return Err(AppError::io(format!(
+                "Failed to remove the version archive {}: {e}",
+                log_redact::path_name(&zip_path)
+            )));
         }
     }
 

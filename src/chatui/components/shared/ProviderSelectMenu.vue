@@ -661,7 +661,8 @@ async function testProvider(provider: ProviderConfig) {
   try {
     const startTime = performance.now();
     const response = await providerApi.test(provider.id);
-    if (response.data.status === "ok" && response.data.data.error === null) {
+    const payload = response.data.data as { error?: unknown };
+    if (response.data.status === "ok" && payload.error === null) {
       const latency = Math.max(0, Math.round(performance.now() - startTime));
       toastSuccess(
         providerTm("models.testSuccessWithLatency", {
@@ -671,13 +672,14 @@ async function testProvider(provider: ProviderConfig) {
       );
     } else {
       throw new Error(
-        response.data.data.error || providerTm("models.testError"),
+        payload.error as string || providerTm("models.testError"),
       );
     }
-  } catch (error: any) {
+  } catch (error) {
+    const err = error as { response?: { data?: { message?: string } }; message?: string };
     toastError(
-      error.response?.data?.message ||
-        error.message ||
+      err.response?.data?.message ||
+        err.message ||
         providerTm("models.testError"),
     );
   } finally {

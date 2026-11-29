@@ -138,6 +138,7 @@
     "displayNameUpdated": "会话名称已更新",
     "displayNameUpdateFailed": "更新会话名称失败",
     "confirmDelete": "确定要删除“{name}”吗？此操作无法撤销。",
+    "deleteFailed": "删除会话失败",
     "updatedAt": "更新于 {time}",
     "createdAt": "创建于 {time}"
   },

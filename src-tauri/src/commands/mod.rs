@@ -102,10 +102,14 @@ macro_rules! define_save_config_command {
     ($fn_name:ident, $param:ident : $ty:ty, $field:ident) => {
         #[tauri::command]
         pub async fn $fn_name($param: $ty) -> Result<()> {
-            with_config_mut(move |config| {
-                config.$field = $param;
-                Ok(())
+            tokio::task::spawn_blocking(move || {
+                with_config_mut(move |config| {
+                    config.$field = $param;
+                    Ok(())
+                })
             })
+            .await
+            .map_err(|e| AppError::process(format!("Save config task panicked: {e}")))?
         }
     };
 }

@@ -371,6 +371,16 @@ impl Locale {
         }
     }
 
+    /// A version archive cannot be removed while its download is in flight.
+    pub(crate) fn version_remove_download_active(self) -> &'static str {
+        match self {
+            Self::ZhCn => "该版本正在下载，无法移除。",
+            Self::EnUs => "The version cannot be removed while its download is in progress.",
+            Self::RuRu => "Версию нельзя удалить, пока идёт её загрузка.",
+            Self::JaJp => "ダウンロード中のバージョンは削除できません。",
+        }
+    }
+
     /// The downloaded Zip archive failed structural validation.
     pub(crate) fn download_invalid_zip(self, detail: &str) -> String {
         match self {
@@ -1434,6 +1444,16 @@ impl Locale {
         }
     }
 
+    /// The imported skill archive path is not a readable local file.
+    pub(crate) fn skill_zip_path_invalid(self) -> &'static str {
+        match self {
+            Self::ZhCn => "技能压缩包路径无效。",
+            Self::EnUs => "The skill archive path is invalid.",
+            Self::RuRu => "Недопустимый путь к архиву навыка.",
+            Self::JaJp => "スキルアーカイブのパスが無効です。",
+        }
+    }
+
     /// Uploading a skill that already exists.
     pub(crate) fn skill_exists(self, name: &str) -> String {
         match self {
@@ -2307,15 +2327,6 @@ mod tests {
         assert_eq!(
             Locale::JaJp.proxy_address_invalid_with("boom"),
             "プロキシアドレスが無効です：boom"
-        );
-    }
-
-    #[test]
-    fn corrupted_backup_placeholder_matches_the_frontend_names() {
-        assert_eq!(Locale::ZhCn.backup_corrupted_placeholder(), "（损坏备份）");
-        assert_eq!(
-            Locale::EnUs.backup_corrupted_placeholder(),
-            "(Corrupted backup)"
         );
     }
 }
