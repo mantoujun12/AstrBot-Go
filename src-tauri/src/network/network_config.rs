@@ -94,8 +94,25 @@ pub(crate) fn astrbot_releases_api_url(config: &AppConfig) -> String {
     build_api_url(&config.github_proxy)
 }
 
+/// Append `url` unless an identical entry is already present.
+fn push_unique(urls: &mut Vec<String>, url: String) {
+    if !urls.iter().any(|existing| existing == &url) {
+        urls.push(url);
+    }
+}
+
+/// Proxy-first download chain with the direct GitHub URL as the fallback.
+///
+/// Without a configured proxy the proxied URL equals the direct one, so the
+/// chain collapses to the single direct URL.
+pub(crate) fn github_download_urls(config: &AppConfig, raw_url: &str) -> Vec<String> {
+    let mut urls = vec![wrap_with_proxy(&config.github_proxy, raw_url)];
+    push_unique(&mut urls, raw_url.to_string());
+    urls
+}
+
 pub(crate) fn astrbot_source_archive_urls(config: &AppConfig, tag: &str) -> Vec<String> {
-    vec![build_download_url(&config.github_proxy, tag)]
+    github_download_urls(config, &build_download_url("", tag))
 }
 
 pub(crate) fn astrbot_dashboard_archive_urls(config: &AppConfig, tag: &str) -> Vec<String> {
@@ -110,20 +127,58 @@ pub(crate) fn astrbot_dashboard_archive_urls(config: &AppConfig, tag: &str) -> V
     vec![registry_url, github_fallback_url]
 }
 
-pub(crate) fn build_uv_download_url(config: &AppConfig, archive_name: &str) -> String {
+/// Ordered uv download chain: configured mirror first, then the official
+/// GitHub release (through the configured proxy, then direct).
+pub(crate) fn uv_download_urls(config: &AppConfig, archive_name: &str) -> Vec<String> {
+    let raw_url = format!(
+        "https://github.com/astral-sh/uv/releases/latest/download/{}",
+        archive_name
+    );
+    let mut urls = Vec::new();
     if let Some(base) = uv_mirror(config) {
-        join_url(base, archive_name)
-    } else {
-        let raw_url = format!(
-            "https://github.com/astral-sh/uv/releases/latest/download/{}",
-            archive_name
-        );
-        wrap_with_proxy(&config.github_proxy, &raw_url)
+        push_unique(&mut urls, join_url(base, archive_name));
     }
+    for url in github_download_urls(config, &raw_url) {
+        push_unique(&mut urls, url);
+    }
+    urls
+}
+
+/// Download chain for uv's published `sha256.sum` checksum file.
+pub(crate) fn uv_checksum_urls(config: &AppConfig) -> Vec<String> {
+    uv_download_urls(config, "sha256.sum")
+}
+
+/// Node.js download roots: the configured mirror first, the official
+/// nodejs.org root as the fallback.
+pub(crate) fn nodejs_download_roots(config: &AppConfig) -> Vec<String> {
+    let mut roots = vec![nodejs_mirror_root(config)];
+    push_unique(&mut roots, NODE_DEFAULT_MIRROR.to_string());
+    roots
 }
 
 pub(crate) fn build_mirror_python_asset_download_url(base: &str, asset_name: &str) -> String {
     join_url(base, asset_name)
+}
+
+/// Release tag of a python-build-standalone asset, encoded in its name as
+/// `cpython-<version>+<tag>-<target>-<flavor>.tar.gz`.
+pub(crate) fn python_build_standalone_release_tag(asset_name: &str) -> Option<&str> {
+    let (_, rest) = asset_name.split_once('+')?;
+    let (tag, _) = rest.split_once('-')?;
+    (!tag.is_empty()).then_some(tag)
+}
+
+/// Direct GitHub URL for a python-build-standalone asset name.
+///
+/// GitHub encodes the `+` separator as `%2B` in asset download URLs.
+pub(crate) fn python_build_standalone_asset_url(asset_name: &str) -> Option<String> {
+    let tag = python_build_standalone_release_tag(asset_name)?;
+    Some(format!(
+        "https://github.com/astral-sh/python-build-standalone/releases/download/{}/{}",
+        tag,
+        asset_name.replace('+', "%2B")
+    ))
 }
 
 pub(crate) fn build_github_python_asset_download_url(
@@ -320,6 +375,91 @@ mod tests {
             html_url: String::new(),
             body: None,
         }
+    }
+
+    #[test]
+    fn source_archive_urls_fall_back_to_direct_github() {
+        let mut config = AppConfig {
+            github_proxy: "https://gh-proxy.example/".to_string(),
+            ..AppConfig::default()
+        };
+
+        assert_eq!(
+            astrbot_source_archive_urls(&config, "v4.0.0"),
+            vec![
+                "https://gh-proxy.example/https://github.com/AstrBotDevs/AstrBot/archive/v4.0.0.zip".to_string(),
+                "https://github.com/AstrBotDevs/AstrBot/archive/v4.0.0.zip".to_string(),
+            ]
+        );
+
+        config.github_proxy.clear();
+        assert_eq!(
+            astrbot_source_archive_urls(&config, "v4.0.0"),
+            vec!["https://github.com/AstrBotDevs/AstrBot/archive/v4.0.0.zip".to_string()]
+        );
+    }
+
+    #[test]
+    fn uv_download_urls_order_mirror_proxy_and_direct() {
+        let mut config = AppConfig {
+            github_proxy: "https://gh-proxy.example".to_string(),
+            uv_mirror: "https://uv-mirror.example/releases".to_string(),
+            ..AppConfig::default()
+        };
+        let archive = "uv-x86_64-pc-windows-msvc.zip";
+
+        assert_eq!(
+            uv_download_urls(&config, archive),
+            vec![
+                format!("https://uv-mirror.example/releases/{archive}"),
+                format!("https://gh-proxy.example/https://github.com/astral-sh/uv/releases/latest/download/{archive}"),
+                format!("https://github.com/astral-sh/uv/releases/latest/download/{archive}"),
+            ]
+        );
+
+        // Without mirror and proxy the chain collapses to the direct URL,
+        // and the checksum chain follows the same order.
+        config.github_proxy.clear();
+        config.uv_mirror.clear();
+        assert_eq!(
+            uv_download_urls(&config, archive),
+            vec![format!(
+                "https://github.com/astral-sh/uv/releases/latest/download/{archive}"
+            )]
+        );
+        assert_eq!(
+            uv_checksum_urls(&config),
+            vec!["https://github.com/astral-sh/uv/releases/latest/download/sha256.sum".to_string()]
+        );
+    }
+
+    #[test]
+    fn nodejs_download_roots_dedupe_the_official_mirror() {
+        let mut config = AppConfig::default();
+        assert_eq!(
+            nodejs_download_roots(&config),
+            vec![NODE_DEFAULT_MIRROR.to_string()]
+        );
+
+        config.nodejs_mirror = "https://npmmirror.com/mirrors/node/".to_string();
+        assert_eq!(
+            nodejs_download_roots(&config),
+            vec![
+                "https://npmmirror.com/mirrors/node".to_string(),
+                NODE_DEFAULT_MIRROR.to_string(),
+            ]
+        );
+    }
+
+    #[test]
+    fn python_build_standalone_urls_derive_the_release_tag() {
+        let asset = "cpython-3.12.16+20261124-x86_64-pc-windows-msvc-install_only_stripped.tar.gz";
+        assert_eq!(python_build_standalone_release_tag(asset), Some("20261124"));
+        assert_eq!(
+            python_build_standalone_asset_url(asset).as_deref(),
+            Some("https://github.com/astral-sh/python-build-standalone/releases/download/20261124/cpython-3.12.16%2B20261124-x86_64-pc-windows-msvc-install_only_stripped.tar.gz")
+        );
+        assert_eq!(python_build_standalone_release_tag("README.txt"), None);
     }
 
     #[tokio::test]

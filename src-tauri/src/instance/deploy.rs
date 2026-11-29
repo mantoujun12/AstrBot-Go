@@ -9,7 +9,7 @@ use super::types::{DeployProgress, ProgressMessage};
 use crate::archive::extract_zip_flat;
 use crate::component;
 use crate::config::{load_config, load_manifest, with_config_mut};
-use crate::download::download_file;
+use crate::download::download_file_verified;
 use crate::error::{AppError, Result};
 use crate::network_config;
 use crate::tasks;
@@ -681,6 +681,9 @@ async fn ensure_webui_for_version_with_progress(
     let config = load_config()?;
     let client = network_config::build_http_client_from_config(config.as_ref())?;
     let urls = network_config::astrbot_dashboard_archive_urls(config.as_ref(), version);
+    // The release asset size is published for the GitHub dashboard archive;
+    // it is authoritative only for URLs serving that exact asset file.
+    let asset_integrity = dashboard_asset_integrity(&client, version).await;
     let zip_path = data_dir.join("dashboard.zip");
     let temp_dist_dir = data_dir.join(format!(".dashboard-dist-{}", uuid::Uuid::new_v4()));
     let mut last_error: Option<AppError> = None;
@@ -697,7 +700,16 @@ async fn ensure_webui_for_version_with_progress(
         let _ = fs::remove_file(&zip_path);
         clear_dir_if_exists(&temp_dist_dir)?;
 
-        if let Err(error) = download_file(&client, url, &zip_path, None).await {
+        let integrity = asset_integrity.as_ref().and_then(|(asset_name, size)| {
+            url.ends_with(asset_name.as_str())
+                .then_some(crate::download::ExpectedIntegrity {
+                    size: Some(*size),
+                    sha256: None,
+                })
+        });
+        if let Err(error) =
+            download_file_verified(&client, url, &zip_path, integrity.as_ref(), None).await
+        {
             log::warn!(
                 "WebUI download failed for {}: {}",
                 log_redact::url_for_log(url),
@@ -770,6 +782,36 @@ fn read_trimmed(path: &Path) -> Option<String> {
         .ok()
         .map(|content| content.trim().to_string())
         .filter(|content| !content.is_empty())
+}
+
+/// Published (asset name, size) of the dashboard archive for `version`.
+///
+/// Reads the cached release list; missing metadata only downgrades the
+/// download to byte-count and archive-structure validation.
+async fn dashboard_asset_integrity(
+    client: &reqwest::Client,
+    version: &str,
+) -> Option<(String, u64)> {
+    let asset_name = format!("AstrBot-{version}-dashboard.zip");
+    let releases = match crate::github::fetch_releases(client, false).await {
+        Ok(releases) => releases,
+        Err(error) => {
+            log::warn!(
+                "Failed to load releases for the WebUI integrity check: {}",
+                log_redact::redact_text(&error.to_string())
+            );
+            return None;
+        }
+    };
+
+    let size = releases
+        .iter()
+        .find(|release| release.tag_name == version)?
+        .assets
+        .iter()
+        .find(|asset| asset.name == asset_name)?
+        .size;
+    Some((asset_name, size))
 }
 
 fn extract_webui_archive(zip_path: &Path, temp_dist_dir: &Path, version: &str) -> Result<()> {

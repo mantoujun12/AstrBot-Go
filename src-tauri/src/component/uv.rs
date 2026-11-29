@@ -218,12 +218,23 @@ async fn do_install_uv(client: &Client, app_handle: Option<&AppHandle>) -> Resul
 
     let archive_name =
         get_uv_archive_name().map_err(|e| AppError::io(format!("Unsupported platform: {}", e)))?;
-    let download_url = match load_config() {
-        Ok(config) => network_config::build_uv_download_url(config.as_ref(), archive_name),
-        Err(_) => format!(
-            "https://github.com/astral-sh/uv/releases/latest/download/{}",
-            archive_name
+    let (urls, checksum_urls) = match load_config() {
+        Ok(config) => (
+            network_config::uv_download_urls(config.as_ref(), archive_name),
+            network_config::uv_checksum_urls(config.as_ref()),
         ),
+        Err(_) => (
+            vec![format!(
+                "https://github.com/astral-sh/uv/releases/latest/download/{}",
+                archive_name
+            )],
+            vec!["https://github.com/astral-sh/uv/releases/latest/download/sha256.sum".to_string()],
+        ),
+    };
+    let archive = super::common::ComponentArchive {
+        urls,
+        file_name: archive_name.to_string(),
+        checksum_urls,
     };
 
     let archive_path = target_dir.join(archive_name);
@@ -234,7 +245,7 @@ async fn do_install_uv(client: &Client, app_handle: Option<&AppHandle>) -> Resul
     };
     install_from_archive_with_progress(
         client,
-        &download_url,
+        &archive,
         &target_dir,
         &archive_path,
         archive_format,

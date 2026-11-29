@@ -309,29 +309,21 @@ async fn install_python_version(
     target_dir: &std::path::Path,
     app_handle: Option<&AppHandle>,
 ) -> Result<String> {
-    let (url, python_version) = match load_config() {
+    let (archive, python_version) = match load_config() {
         Ok(config) => {
             if let Some(base) = network_config::python_mirror(config.as_ref()) {
-                find_mirror_python_asset(client, base, major_version, config.as_ref()).await?
+                find_mirror_python_archive(client, base, major_version, config.as_ref()).await?
             } else {
-                let (github_url, python_version) =
-                    find_github_python_asset(client, major_version).await?;
-                (
-                    network_config::build_github_python_asset_download_url(
-                        config.as_ref(),
-                        &github_url,
-                    ),
-                    python_version,
-                )
+                find_github_python_archive(client, major_version, Some(config.as_ref())).await?
             }
         }
-        Err(_) => find_github_python_asset(client, major_version).await?,
+        Err(_) => find_github_python_archive(client, major_version, None).await?,
     };
 
     let archive_path = target_dir.join("python.tar.gz");
     install_from_archive_with_progress(
         client,
-        &url,
+        &archive,
         target_dir,
         &archive_path,
         ArchiveFormat::TarGz,
@@ -351,26 +343,101 @@ async fn install_python_version(
     Ok(python_version)
 }
 
-async fn find_mirror_python_asset(
+/// Build the download chain for an asset hosted on GitHub: through the
+/// configured proxy first, direct GitHub as the fallback.
+fn github_python_archive(
+    config: Option<&AppConfig>,
+    github_url: &str,
+    version: String,
+) -> (super::common::ComponentArchive, String) {
+    let file_name = github_url
+        .rsplit('/')
+        .next()
+        .map(decode_url_path_segment)
+        .unwrap_or_default();
+    let sums_url = github_url
+        .rsplit_once('/')
+        .map(|(release_root, _)| format!("{release_root}/SHA256SUMS"));
+
+    let (urls, checksum_urls) = match config {
+        Some(config) => {
+            let checksum_urls = sums_url
+                .map(|url| network_config::github_download_urls(config, &url))
+                .unwrap_or_default();
+            (
+                network_config::github_download_urls(config, github_url),
+                checksum_urls,
+            )
+        }
+        None => {
+            let checksum_urls = sums_url.into_iter().collect();
+            (vec![github_url.to_string()], checksum_urls)
+        }
+    };
+
+    (
+        super::common::ComponentArchive {
+            urls,
+            file_name,
+            checksum_urls,
+        },
+        version,
+    )
+}
+
+async fn find_mirror_python_archive(
     client: &Client,
     base: &str,
     major_version: &str,
     config: &AppConfig,
-) -> Result<(String, String)> {
+) -> Result<(super::common::ComponentArchive, String)> {
     // The latest-only mirror no longer carries Python 3.10. Download its final
     // build from GitHub instead, still honoring the configured GitHub proxy.
     if major_version == "3.10" {
         let (url, version) = get_python310_asset().map_err(AppError::python)?;
-        return Ok((
-            network_config::build_github_python_asset_download_url(config, &url),
-            version,
-        ));
+        return Ok(github_python_archive(Some(config), &url, version));
     }
 
     let asset_names = fetch_python_asset_names(client, base).await?;
     let (asset_name, version) = find_python_asset_in_mirror(&asset_names, major_version)?;
-    let url = network_config::build_mirror_python_asset_download_url(base, &asset_name);
-    Ok((url, version))
+
+    let mut urls = vec![network_config::build_mirror_python_asset_download_url(
+        base,
+        &asset_name,
+    )];
+    let mut checksum_urls = vec![network_config::build_mirror_python_asset_download_url(
+        base,
+        "SHA256SUMS",
+    )];
+    // python-build-standalone publishes SHA256SUMS next to the archives; the
+    // GitHub release is the fallback when the mirror does not host it.
+    if let Some(github_url) = network_config::python_build_standalone_asset_url(&asset_name) {
+        urls.extend(network_config::github_download_urls(config, &github_url));
+        if let Some((release_root, _)) = github_url.rsplit_once('/') {
+            checksum_urls.extend(network_config::github_download_urls(
+                config,
+                &format!("{release_root}/SHA256SUMS"),
+            ));
+        }
+    }
+
+    Ok((
+        super::common::ComponentArchive {
+            urls,
+            file_name: asset_name,
+            checksum_urls,
+        },
+        version,
+    ))
+}
+
+async fn find_github_python_archive(
+    client: &Client,
+    major_version: &str,
+    config: Option<&AppConfig>,
+) -> Result<(super::common::ComponentArchive, String)> {
+    let (github_url, version) = find_github_python_asset(client, major_version).await?;
+    Ok(github_python_archive(config, &github_url, version))
 }
 
 async fn find_github_python_asset(

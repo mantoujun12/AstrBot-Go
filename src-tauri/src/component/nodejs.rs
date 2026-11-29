@@ -181,14 +181,14 @@ pub async fn reinstall_nodejs(
 async fn do_install_nodejs(client: &Client, app_handle: Option<&AppHandle>) -> Result<String> {
     let target_dir = get_component_dir("nodejs");
 
-    // Determine mirror URL
-    let mirror = match load_config() {
-        Ok(config) => network_config::nodejs_mirror_root(config.as_ref()),
-        Err(_) => "https://nodejs.org/dist".to_string(),
+    // Download roots: configured mirror first, official nodejs.org fallback.
+    let roots = match load_config() {
+        Ok(config) => network_config::nodejs_download_roots(config.as_ref()),
+        Err(_) => vec!["https://nodejs.org/dist".to_string()],
     };
 
     // Fetch version index and find latest LTS
-    let index_url = format!("{}/index.json", mirror);
+    let index_url = format!("{}/index.json", roots[0]);
     let versions: Vec<NodeVersionEntry> = fetch_json(client, &index_url).await?;
 
     let lts_entry = versions
@@ -202,11 +202,22 @@ async fn do_install_nodejs(client: &Client, app_handle: Option<&AppHandle>) -> R
     let (os, arch) =
         get_nodejs_os_arch().map_err(|e| AppError::io(format!("Unsupported platform: {}", e)))?;
 
-    // Build download URL
+    // Build the download and checksum chains.
     let is_windows = os == "win";
     let ext = if is_windows { "zip" } else { "tar.gz" };
     let filename = format!("node-{}-{}-{}.{}", version, os, arch, ext);
-    let download_url = format!("{}/{}/{}", mirror, version, filename);
+    let archive = super::common::ComponentArchive {
+        urls: roots
+            .iter()
+            .map(|root| format!("{}/{}/{}", root, version, filename))
+            .collect(),
+        file_name: filename.clone(),
+        // Node.js publishes SHASUMS256.txt next to the archives.
+        checksum_urls: roots
+            .iter()
+            .map(|root| format!("{}/{}/SHASUMS256.txt", root, version))
+            .collect(),
+    };
 
     let archive_path = if is_windows {
         target_dir.join("node.zip")
@@ -220,7 +231,7 @@ async fn do_install_nodejs(client: &Client, app_handle: Option<&AppHandle>) -> R
     };
     install_from_archive_with_progress(
         client,
-        &download_url,
+        &archive,
         &target_dir,
         &archive_path,
         archive_format,

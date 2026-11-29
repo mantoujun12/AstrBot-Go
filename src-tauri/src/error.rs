@@ -139,6 +139,34 @@ impl AppError {
         Self::new(ErrorKind::DownloadCancelled, HashMap::new())
     }
 
+    /// A downloaded file did not match its published size or checksum.
+    ///
+    /// The payload keeps machine-readable fields so the frontend can localize
+    /// the message later; `detail` stays an English diagnostic.
+    pub fn download_integrity(check: &str, expected: &str, actual: &str) -> Self {
+        Self::new(
+            ErrorKind::Network,
+            HashMap::from([
+                ("reason".to_string(), "download_integrity".to_string()),
+                ("check".to_string(), check.to_string()),
+                ("expected".to_string(), expected.to_string()),
+                ("actual".to_string(), actual.to_string()),
+                (
+                    "detail".to_string(),
+                    format!(
+                        "Download integrity check failed ({check}): expected {expected}, got {actual}"
+                    ),
+                ),
+            ]),
+        )
+    }
+
+    /// Whether this error is an integrity mismatch from a download check.
+    pub fn is_download_integrity(&self) -> bool {
+        self.kind == ErrorKind::Network
+            && self.payload.get("reason").map(String::as_str) == Some("download_integrity")
+    }
+
     pub fn config(message: impl Into<String>) -> Self {
         Self::with_detail(ErrorKind::Config, message)
     }

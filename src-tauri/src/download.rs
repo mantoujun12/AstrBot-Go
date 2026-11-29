@@ -1,10 +1,11 @@
 use std::fs;
-use std::io::Write as _;
+use std::io::{Read as _, Write as _};
 use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 
 use futures_util::StreamExt as _;
 use reqwest::Client;
+use sha2::Digest as _;
 use tauri::{AppHandle, Emitter as _};
 
 use crate::archive::{validate_tar_gz_archive, validate_zip_archive};
@@ -247,14 +248,178 @@ fn downloaded_format(dest: &Path) -> DownloadedFormat {
     }
 }
 
+/// Expected integrity of a downloaded file, from the publisher's metadata.
+///
+/// Both checks are optional; a download without published metadata keeps the
+/// existing byte-count and archive-structure validation only.
+#[derive(Debug, Clone, Default)]
+pub struct ExpectedIntegrity {
+    /// Published byte size of the artifact.
+    pub size: Option<u64>,
+    /// Published SHA-256 digest (hex, case-insensitive).
+    pub sha256: Option<String>,
+}
+
+/// Parse a sha256sum-style checksum file (`<hex>  <name>` lines).
+///
+/// Returns `(digest, file name)` pairs; malformed lines are skipped. Binary
+/// mode markers (`*name`) and surrounding whitespace are normalized.
+pub(crate) fn parse_sha256_sums(content: &str) -> Vec<(String, String)> {
+    let mut sums = Vec::new();
+
+    for line in content.lines() {
+        let line = line.trim();
+        if line.is_empty() {
+            continue;
+        }
+        let Some((digest, name)) = line.split_once(char::is_whitespace) else {
+            continue;
+        };
+        let digest = digest.trim().to_ascii_lowercase();
+        let name = name.trim().trim_start_matches('*').trim();
+        if digest.len() == 64 && digest.chars().all(|c| c.is_ascii_hexdigit()) && !name.is_empty() {
+            sums.push((digest, name.to_string()));
+        }
+    }
+
+    sums
+}
+
+/// Look up the published SHA-256 digest for `file_name` in a checksum file.
+pub(crate) fn sha256_from_sums(content: &str, file_name: &str) -> Option<String> {
+    parse_sha256_sums(content)
+        .into_iter()
+        .find(|(_, name)| name == file_name)
+        .map(|(digest, _)| digest)
+}
+
+/// Fetch a checksum file, trying each URL in order.
+///
+/// Checksum files are small, so the first successful response wins. Returns
+/// `None` (after logging) when every source fails: a mirror that does not
+/// host the checksum file must not break the download itself.
+async fn fetch_checksum_text(client: &Client, urls: &[String]) -> Option<String> {
+    for url in urls {
+        match send_get(client, url, false).await {
+            Ok(resp) if resp.status().is_success() => match resp.text().await {
+                Ok(text) => return Some(text),
+                Err(error) => {
+                    log::warn!(
+                        "Failed to read checksum file from {}: {}",
+                        log_redact::url_for_log(url),
+                        log_redact::redact_text(&error.to_string())
+                    );
+                }
+            },
+            Ok(resp) => {
+                log::warn!(
+                    "Checksum file request to {} returned {}",
+                    log_redact::url_for_log(url),
+                    resp.status()
+                );
+            }
+            Err(error) => {
+                log::warn!(
+                    "Failed to fetch checksum file from {}: {}",
+                    log_redact::url_for_log(url),
+                    log_redact::redact_text(&error.to_string())
+                );
+            }
+        }
+    }
+
+    None
+}
+
+/// Resolve the published SHA-256 digest for `file_name`.
+///
+/// Returns `None` (with a warning) when the checksum file or the entry is
+/// unavailable, so callers fall back to size and structure validation.
+pub(crate) async fn resolve_expected_sha256(
+    client: &Client,
+    checksum_urls: &[String],
+    file_name: &str,
+) -> Option<String> {
+    if checksum_urls.is_empty() {
+        return None;
+    }
+
+    let Some(content) = fetch_checksum_text(client, checksum_urls).await else {
+        log::warn!(
+            "Checksum file for {} is unavailable; continuing with size and structure checks only",
+            file_name
+        );
+        return None;
+    };
+
+    let digest = sha256_from_sums(&content, file_name);
+    if digest.is_none() {
+        log::warn!(
+            "Checksum file has no entry for {}; continuing with size and structure checks only",
+            file_name
+        );
+    }
+    digest
+}
+
+/// Streamed SHA-256 of a file. Blocking; call from a blocking thread.
+fn sha256_file_hex(path: &Path) -> Result<String> {
+    let mut file = fs::File::open(path).map_err(|e| AppError::io(e.to_string()))?;
+    let mut hasher = sha2::Sha256::new();
+    let mut buffer = vec![0u8; 64 * 1024];
+
+    loop {
+        let read = file
+            .read(&mut buffer)
+            .map_err(|e| AppError::io(e.to_string()))?;
+        if read == 0 {
+            break;
+        }
+        hasher.update(&buffer[..read]);
+    }
+
+    Ok(format!("{:x}", hasher.finalize()))
+}
+
+/// Verify a downloaded file against its published size and checksum.
+fn verify_expected_integrity(
+    path: &Path,
+    written: u64,
+    integrity: &ExpectedIntegrity,
+) -> Result<()> {
+    if let Some(expected) = integrity.size {
+        if expected != written {
+            return Err(AppError::download_integrity(
+                "size",
+                &format!("{expected} bytes"),
+                &format!("{written} bytes"),
+            ));
+        }
+    }
+
+    if let Some(expected) = &integrity.sha256 {
+        let actual = sha256_file_hex(path)?;
+        if !actual.eq_ignore_ascii_case(expected) {
+            return Err(AppError::download_integrity("sha256", expected, &actual));
+        }
+    }
+
+    Ok(())
+}
+
 /// Validate a completed download before it is allowed to replace the old file.
 fn validate_downloaded_artifact(
     temp_path: &Path,
     dest: &Path,
     expected_total: Option<u64>,
     written: u64,
+    integrity: Option<&ExpectedIntegrity>,
 ) -> Result<()> {
     fs_ops::validate_file_length(temp_path, expected_total, written)?;
+
+    if let Some(integrity) = integrity {
+        verify_expected_integrity(temp_path, written, integrity)?;
+    }
 
     match downloaded_format(dest) {
         DownloadedFormat::Zip => validate_zip_archive(temp_path)
@@ -276,8 +441,9 @@ fn finalize_downloaded_file(
     dest: &Path,
     expected_total: Option<u64>,
     written: u64,
+    integrity: Option<&ExpectedIntegrity>,
 ) -> Result<()> {
-    let result = validate_downloaded_artifact(temp_path, dest, expected_total, written)
+    let result = validate_downloaded_artifact(temp_path, dest, expected_total, written, integrity)
         .and_then(|()| fs_ops::replace_file_atomically(temp_path, dest));
 
     if result.is_err() {
@@ -296,10 +462,17 @@ async fn finalize_download_async(
     temp_path: PathBuf,
     dest: PathBuf,
     outcome: DownloadOutcome,
+    integrity: Option<ExpectedIntegrity>,
 ) -> Result<()> {
     let cleanup_path = temp_path.clone();
     let result = tokio::task::spawn_blocking(move || {
-        finalize_downloaded_file(&temp_path, &dest, outcome.total, outcome.downloaded)
+        finalize_downloaded_file(
+            &temp_path,
+            &dest,
+            outcome.total,
+            outcome.downloaded,
+            integrity.as_ref(),
+        )
     })
     .await;
 
@@ -318,13 +491,15 @@ async fn finalize_download_async(
 /// Download a file from `url` and atomically replace `dest`.
 ///
 /// The stream is written to a unique temporary sibling first. Only after the
-/// byte count and (when recognized) the archive structure are verified is the
-/// temporary file moved over `dest`. On failure the temporary file is removed
-/// and the previous file is left untouched.
-pub async fn download_file(
+/// byte count, the published size and checksum carried by `integrity` (when
+/// available), and the archive structure are verified is the temporary file
+/// moved over `dest`. On failure the temporary file is removed and the
+/// previous file is left untouched.
+pub(crate) async fn download_file_verified(
     client: &Client,
     url: &str,
     dest: &Path,
+    integrity: Option<&ExpectedIntegrity>,
     opts: Option<&DownloadOptions<'_>>,
 ) -> Result<()> {
     log::debug!(
@@ -346,13 +521,19 @@ pub async fn download_file(
         }
     };
 
-    finalize_download_async(temp_path, dest.to_path_buf(), outcome).await
+    finalize_download_async(temp_path, dest.to_path_buf(), outcome, integrity.cloned()).await
 }
+
+/// Attempts per URL before moving to the next fallback.
+const DOWNLOAD_ATTEMPTS_PER_URL: usize = 2;
+/// Pause between attempts on the same URL.
+const DOWNLOAD_RETRY_BACKOFF: Duration = Duration::from_millis(750);
 
 pub(crate) async fn download_file_with_fallbacks(
     client: &Client,
     urls: &[String],
     dest: &Path,
+    integrity: Option<&ExpectedIntegrity>,
     opts: Option<&DownloadOptions<'_>>,
 ) -> Result<()> {
     let mut last_error = None;
@@ -376,16 +557,29 @@ pub(crate) async fn download_file_with_fallbacks(
             }
         }
 
-        match download_file(client, url, dest, opts).await {
-            Ok(()) => return Ok(()),
-            Err(error) if error.kind() == ErrorKind::DownloadCancelled => return Err(error),
-            Err(error) => {
-                log::warn!(
-                    "Download failed for {}: {}",
-                    log_redact::url_for_log(url),
-                    log_redact::redact_text(&error.to_string())
-                );
-                last_error = Some(error);
+        for attempt in 1..=DOWNLOAD_ATTEMPTS_PER_URL {
+            match download_file_verified(client, url, dest, integrity, opts).await {
+                Ok(()) => return Ok(()),
+                Err(error) if error.kind() == ErrorKind::DownloadCancelled => return Err(error),
+                Err(error) => {
+                    log::warn!(
+                        "Download failed for {} (attempt {}/{}): {}",
+                        log_redact::url_for_log(url),
+                        attempt,
+                        DOWNLOAD_ATTEMPTS_PER_URL,
+                        log_redact::redact_text(&error.to_string())
+                    );
+                    let integrity_failed = error.is_download_integrity();
+                    last_error = Some(error);
+                    // A failed integrity check means the source served wrong
+                    // content; retrying the same URL cannot fix that.
+                    if integrity_failed {
+                        break;
+                    }
+                    if attempt < DOWNLOAD_ATTEMPTS_PER_URL {
+                        tokio::time::sleep(DOWNLOAD_RETRY_BACKOFF).await;
+                    }
+                }
             }
         }
     }
@@ -515,7 +709,10 @@ pub async fn download_version(
     });
 
     let core_archive_urls = get_source_archive_urls(version);
-    download_file_with_fallbacks(client, &core_archive_urls, &zip_path, opts.as_ref()).await?;
+    // GitHub does not publish a size or checksum for auto-generated source
+    // archives, so validation relies on byte count and archive structure.
+    download_file_with_fallbacks(client, &core_archive_urls, &zip_path, None, opts.as_ref())
+        .await?;
 
     if let Some(o) = &opts {
         let size = std::fs::metadata(&zip_path).map(|m| m.len()).ok();
@@ -709,7 +906,7 @@ mod tests {
         write_file(&dest, b"old")?;
         write_file(&temp, b"abc")?;
 
-        assert!(finalize_downloaded_file(&temp, &dest, Some(5), 3).is_err());
+        assert!(finalize_downloaded_file(&temp, &dest, Some(5), 3, None).is_err());
 
         assert_eq!(fs::read(&dest)?, b"old");
         assert!(!temp.exists());
@@ -726,7 +923,7 @@ mod tests {
         write_file(&temp, payload)?;
         let len = payload.len() as u64;
 
-        assert!(finalize_downloaded_file(&temp, &dest, Some(len), len).is_err());
+        assert!(finalize_downloaded_file(&temp, &dest, Some(len), len, None).is_err());
 
         assert_eq!(fs::read(&dest)?, b"old");
         assert!(!temp.exists());
@@ -742,9 +939,98 @@ mod tests {
         write_zip(&temp)?;
         let len = fs::metadata(&temp)?.len();
 
-        finalize_downloaded_file(&temp, &dest, Some(len), len)?;
+        finalize_downloaded_file(&temp, &dest, Some(len), len, None)?;
 
         validate_zip_archive(&dest)?;
+        assert!(!temp.exists());
+        Ok(())
+    }
+
+    #[test]
+    fn sha256_sums_parse_standard_and_binary_markers() {
+        let content = "\
+9f86d081884c7d659a2feaa0c55ad015a3bf4f1b2b0b822cd15d6c15b0f00a08  node-v22.10.0-win-x64.zip
+2c26b46b68ffc68ff99b453c1d30413413422d706483bfa0f98a5e886266e7ae *uv-x86_64-pc-windows-msvc.zip
+not-a-digest  broken-entry
+abc123  too-short
+
+";
+        let sums = parse_sha256_sums(content);
+
+        assert_eq!(sums.len(), 2);
+        assert_eq!(
+            sha256_from_sums(content, "node-v22.10.0-win-x64.zip").as_deref(),
+            Some("9f86d081884c7d659a2feaa0c55ad015a3bf4f1b2b0b822cd15d6c15b0f00a08")
+        );
+        assert_eq!(
+            sha256_from_sums(content, "uv-x86_64-pc-windows-msvc.zip").as_deref(),
+            Some("2c26b46b68ffc68ff99b453c1d30413413422d706483bfa0f98a5e886266e7ae")
+        );
+        assert_eq!(sha256_from_sums(content, "missing.zip"), None);
+    }
+
+    #[test]
+    fn size_mismatch_is_an_integrity_error_and_keeps_destination() -> Result<()> {
+        let dir = TestDir::new("size-integrity")?;
+        let dest = dir.path().join("artifact.bin");
+        let temp = dir.path().join(".artifact.bin.part-test");
+        write_file(&dest, b"old")?;
+        write_file(&temp, b"abc")?;
+
+        let integrity = ExpectedIntegrity {
+            size: Some(5),
+            sha256: None,
+        };
+        let result = finalize_downloaded_file(&temp, &dest, None, 3, Some(&integrity));
+
+        let error = result.err().unwrap_or_else(|| AppError::other("must fail"));
+        assert!(error.is_download_integrity());
+        assert_eq!(fs::read(&dest)?, b"old");
+        assert!(!temp.exists());
+        Ok(())
+    }
+
+    #[test]
+    fn sha256_mismatch_is_an_integrity_error_and_keeps_destination() -> Result<()> {
+        let dir = TestDir::new("sha-integrity")?;
+        let dest = dir.path().join("artifact.bin");
+        let temp = dir.path().join(".artifact.bin.part-test");
+        write_file(&dest, b"old")?;
+        write_file(&temp, b"abc")?;
+
+        let integrity = ExpectedIntegrity {
+            size: None,
+            sha256: Some(
+                "9f86d081884c7d659a2feaa0c55ad015a3bf4f1b2b0b822cd15d6c15b0f00a08".to_string(),
+            ),
+        };
+        let result = finalize_downloaded_file(&temp, &dest, None, 3, Some(&integrity));
+
+        let error = result.err().unwrap_or_else(|| AppError::other("must fail"));
+        assert!(error.is_download_integrity());
+        assert_eq!(fs::read(&dest)?, b"old");
+        assert!(!temp.exists());
+        Ok(())
+    }
+
+    #[test]
+    fn matching_integrity_replaces_destination() -> Result<()> {
+        let dir = TestDir::new("integrity-match")?;
+        let dest = dir.path().join("artifact.bin");
+        let temp = dir.path().join(".artifact.bin.part-test");
+        write_file(&dest, b"old")?;
+        write_file(&temp, b"abc")?;
+
+        let integrity = ExpectedIntegrity {
+            size: Some(3),
+            // SHA-256 of "abc".
+            sha256: Some(
+                "BA7816BF8F01CFEA414140DE5DAE2223B00361A396177A9CB410FF61F20015AD".to_string(),
+            ),
+        };
+        finalize_downloaded_file(&temp, &dest, None, 3, Some(&integrity))?;
+
+        assert_eq!(fs::read(&dest)?, b"abc");
         assert!(!temp.exists());
         Ok(())
     }
