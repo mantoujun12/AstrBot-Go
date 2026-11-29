@@ -5,6 +5,7 @@ import { en, ja, ru, zhHans } from "vuetify/locale";
 import "@fontsource-variable/outfit";
 import "@mdi/font/css/materialdesignicons.css";
 import "vuetify/styles";
+import "../main/scss/_font.scss";
 import "../main/scss/_radius-tokens.scss";
 import "../main/scss/_overlays.scss";
 import TrayPanel from "../main/components/tray/TrayPanel.vue";
