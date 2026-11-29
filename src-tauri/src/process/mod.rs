@@ -33,10 +33,10 @@ pub(crate) use win_api::JobObject;
 /// Timeout (in seconds) for waiting for the startup log message.
 pub const STARTUP_TIMEOUT_SECS: u64 = 300;
 
-/// Timeout (in seconds) for liveness probes. After this many seconds of
-/// consecutive probe failures, the process is treated as dead.
-// Only consumed by the Windows-only ALIVE_EXIT_THRESHOLD; kept for the process liveness check on all targets.
-#[allow(dead_code)]
+/// Timeout (in seconds) for Windows liveness probes. After this many seconds
+/// of consecutive probe failures via `ALIVE_EXIT_THRESHOLD`, the process is
+/// treated as dead.
+#[cfg(target_os = "windows")]
 pub const LIVENESS_TIMEOUT_SECS: u64 = 300;
 
 /// Liveness probe interval in seconds.

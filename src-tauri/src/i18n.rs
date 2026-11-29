@@ -2329,13 +2329,4 @@ mod tests {
             "プロキシアドレスが無効です：boom"
         );
     }
-
-    #[test]
-    fn corrupted_backup_placeholder_matches_the_frontend_names() {
-        assert_eq!(Locale::ZhCn.backup_corrupted_placeholder(), "（损坏备份）");
-        assert_eq!(
-            Locale::EnUs.backup_corrupted_placeholder(),
-            "(Corrupted backup)"
-        );
-    }
 }

@@ -5,10 +5,14 @@
 <script setup lang="ts">
 import { computed } from "vue";
 
-const props = defineProps<{ part: Record<string, any> }>();
+const props = defineProps<{ part: Record<string, unknown> }>();
 
 const fallbackText = computed(() => {
-  const metadata = props.part?.view_metadata;
+  const metadata = props.part?.view_metadata as {
+    title?: unknown;
+    name?: unknown;
+    description?: unknown;
+  } | undefined;
   const title = metadata?.title || metadata?.name || "";
   const description = metadata?.description || "";
   return [title, description].filter(Boolean).join("\n");

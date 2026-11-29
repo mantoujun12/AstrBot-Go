@@ -124,8 +124,6 @@ pub(crate) fn exit_app(app_handle: &tauri::AppHandle) {
     app_handle.exit(0);
 }
 
-#[allow(clippy::expect_used)]
-#[cfg_attr(mobile, tauri::mobile_entry_point)]
 #[cfg(not(target_os = "macos"))]
 fn overlay_titlebar_plugin() -> tauri::plugin::TauriPlugin<tauri::Wry> {
     tauri_plugin_decorum::init()
@@ -138,6 +136,7 @@ fn overlay_titlebar_plugin() -> tauri::plugin::TauriPlugin<tauri::Wry> {
     tauri::plugin::Builder::new("decorum-disabled").build()
 }
 
+#[cfg_attr(mobile, tauri::mobile_entry_point)]
 #[allow(clippy::expect_used)]
 pub fn run() {
     #[cfg(target_os = "linux")]

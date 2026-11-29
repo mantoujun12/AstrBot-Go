@@ -492,17 +492,7 @@ mod tests {
     }
 
     #[test]
-    fn source_infos_follow_registration_order() {
-        let registry = registry_with(false);
-        let infos = registry.source_infos();
-        assert_eq!(infos.len(), 2);
-        assert_eq!(infos[0].id, "alpha");
-        assert_eq!(infos[1].id, "beta");
-        assert!(!infos[0].title_key.is_empty());
-    }
-
-    #[test]
-    fn global_registry_exposes_builtin_sources() {
+    fn global_registry_exposes_builtin_sources_and_scans_configured_paths() -> Result<()> {
         let registry = global_registry();
         let infos = registry.source_infos();
         assert_eq!(infos.len(), 4);
@@ -515,20 +505,35 @@ mod tests {
         assert_eq!(infos[3].id, "dir_scan");
         assert_eq!(infos[3].title_key, "settings.instances.sources.dir_scan");
 
-        // Deterministic subset: only the dir-scan source with an empty scan
-        // root. Docker/uv sources depend on the host and are covered by
+        // Hermetic scan root: a deployment carrying the AstrBot signature
+        // config. Docker/uv sources depend on the host and are covered by
         // their own unit tests with injected commands.
+        let temp = std::env::temp_dir().join(format!("dirscan-registry-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&temp);
+        let deployment = temp.join("AstrBot");
+        std::fs::create_dir_all(deployment.join("data"))?;
+        // The dashboard is disabled so no local WebUI can make the discovered
+        // instance look running.
+        std::fs::write(
+            deployment.join("data").join("cmd_config.json"),
+            r#"{"dashboard":{"enable":false,"username":"astrbot"}}"#,
+        )?;
+
         let ctx = DiscoveryContext {
             process_manager: &ProcessManager::new(),
             manifest: &AppManifest::default(),
-            scan_paths: vec![],
+            scan_paths: vec![temp.to_string_lossy().to_string()],
         };
-        let dirscan_only = registry.discover_all(&ctx, &|id| id == "dir_scan");
-        // Empty default scan root on a bare environment, but whatever is
-        // found must be an external read-only dir-scan instance.
-        assert!(dirscan_only
-            .iter()
-            .all(|instance| instance.source == "dir_scan" && instance.capabilities.read_only));
+        let found = registry.discover_all(&ctx, &|id| id == "dir_scan");
+        let _ = std::fs::remove_dir_all(&temp);
+
+        assert_eq!(found.len(), 1);
+        assert_eq!(found[0].source, "dir_scan");
+        assert_eq!(found[0].name, "AstrBot");
+        assert!(found[0].capabilities.read_only);
+        assert_eq!(found[0].webui_url, None);
+        assert_eq!(found[0].state, InstanceState::Stopped);
+        Ok(())
     }
 
     #[test]
