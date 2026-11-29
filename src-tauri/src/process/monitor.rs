@@ -27,8 +27,8 @@ use super::ALIVE_EXIT_THRESHOLD;
 #[derive(Clone)]
 struct LiveSnapshot {
     id: String,
-    // Read only by the Windows port-based PID recovery path in probe_liveness.
-    #[cfg_attr(not(target_os = "windows"), allow(dead_code))]
+    /// Port used by the Windows port-based PID recovery path in `probe_liveness`.
+    #[cfg(target_os = "windows")]
     port: u16,
     pid: u32,
     executable_path: PathBuf,
@@ -94,6 +94,7 @@ pub(super) async fn poll_instances(
                 if let Some(Slot::Live(p)) = &entry.slot {
                     Some(LiveSnapshot {
                         id: id.clone(),
+                        #[cfg(target_os = "windows")]
                         port: p.port,
                         pid: p.pid,
                         executable_path: p.executable_path.clone(),

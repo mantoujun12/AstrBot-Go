@@ -175,7 +175,8 @@ async function fetchConfigList() {
     loadingConfigs.value = true;
     try {
         const res = await configProfileApi.list();
-        configOptions.value = (res.data.data?.info_list || []).map((item: any) => ({
+        const payload = (res.data.data || {}) as { info_list?: Array<Record<string, unknown>> };
+        configOptions.value = (payload.info_list || []).map((item) => ({
             id: String(item.id || ''),
             name: String(item.name || item.id || 'default')
         }));
@@ -190,7 +191,7 @@ async function fetchConfigList() {
 async function fetchRoutingEntries() {
     try {
         const res = await configRouteApi.list();
-        const routing = res.data.data?.routing || {};
+        const routing = ((res.data.data || {}) as { routing?: Record<string, unknown> }).routing || {};
         routingEntries.value = Object.entries(routing).map(([pattern, confId]) => ({
             pattern,
             confId: confId as string
@@ -228,7 +229,7 @@ async function getAgentRunnerType(confId: string): Promise<string> {
     }
     try {
         const res = await configProfileApi.get(confId);
-        const config = ((res.data.data as any).config || {}) as any;
+        const config = (res.data.data as { config?: { agent?: { runtime?: string } } }).config || {};
         const type = config?.agent?.runtime || 'astrbot';
         configCache.value[confId] = type;
         return type;
@@ -264,7 +265,7 @@ async function applySelectionToBackend(confId: string): Promise<boolean> {
         routingEntries.value = filtered;
         return true;
     } catch (error) {
-        const err = error as any;
+        const err = error as { response?: { data?: { message?: string } } };
         console.error('更新配置文件失败', err);
         toast.error(err?.response?.data?.message || tmConfig('configSelection.applyFailed'));
         return false;

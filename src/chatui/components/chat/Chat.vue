@@ -936,7 +936,7 @@ const latestContextTokens = computed(() => {
     if (stats.current_context_tokens != null) {
       return readTokenCount(stats.current_context_tokens);
     }
-    const usage = stats.token_usage;
+    const usage = stats.token_usage as Record<string, unknown> | null | undefined;
     if (!usage) continue;
     return (
       readTokenCount(usage.input_other) +
@@ -1197,7 +1197,7 @@ async function loadTokenProviders() {
   try {
     const response = await providerApi.listByProviderType("chat_completion");
     if (response.data.status === "ok") {
-      tokenModelMetadata.value = ((response.data as any).model_metadata ||
+      tokenModelMetadata.value = (response.data.model_metadata ||
         {}) as Record<string, ProviderModelMetadata>;
       tokenProviderConfigs.value = (
         (response.data.data || []) as unknown as TokenProviderConfig[]
