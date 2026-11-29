@@ -29,16 +29,21 @@ English | [简体中文](./README_zh.md)
 
 - Manage multiple AstrBot instances
 - Discover externally deployed read-only instances (Docker containers, `uv tool` installations, directory scan) and open their WebUI
+- Search, filter, sort, and switch between table and card views for instances; customize visible columns and perform batch start, restart, or stop actions
 - Download and switch AstrBot versions
-- Back up and restore instance data
+- Check runtime component updates and apply recommended download mirrors with one click
+- Back up and restore instance data, including hot backups that stop a running instance, back it up, and restart it automatically
 - Automatically configure Python / Node.js / uv runtime environments
-- Browse instance status from a tray panel, with an optional native tray menu
-- Get system notifications for resource alerts, unexpected instance exits, and background task completions
+- Browse instance status and switch between the instance list and a compact overview from a tray panel, with an optional native tray menu
+- Open chat directly from the tray and show running-instance badges on the tray icon
+- Get configurable system notifications for resource alerts, unexpected instance exits, and background task completions
+- Persist instance and launcher logs, browse them after restarts, and export redacted diagnostics bundles
 - Chat with an instance in a standalone window (Beta)
 - Manage instance personas, scheduled jobs, MCP servers, config files and knowledge bases
 - Manage plugins and Skills from the Extensions page (Beta)
 - Run instance tasks on a schedule and review the run history
-- Sign in to the embedded WebUI automatically
+- Sign in to the embedded WebUI automatically and store dashboard credentials securely in the OS keychain
+- Use the experimental command palette (`Ctrl+K`) to jump to pages and settings or run instance actions
 
 ## Platform Support
 
