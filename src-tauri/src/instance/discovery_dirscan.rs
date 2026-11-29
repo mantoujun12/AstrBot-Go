@@ -313,9 +313,17 @@ pub(crate) fn main_py_processes() -> Vec<(PathBuf, String)> {
     let text: Option<String> = {
         #[cfg(windows)]
         {
+            // Resolve PowerShell the same way the docker/uv sources resolve
+            // their CLIs: a bare program name lets CreateProcess search the
+            // application directory and CWD first, which would defeat
+            // `locate_program`'s reject-working-directory policy.
+            let Some(powershell) = super::discovery::locate_program("powershell") else {
+                // PowerShell absent: degrade silently to an empty list.
+                return Vec::new();
+            };
             // One snapshot per scan instead of one query per instance.
             super::discovery::run_capped(
-                "powershell",
+                powershell.to_string_lossy().as_ref(),
                 &[
                     "-NoProfile",
                     "-NonInteractive",

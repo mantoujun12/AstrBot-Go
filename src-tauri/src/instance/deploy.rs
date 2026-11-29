@@ -717,7 +717,8 @@ async fn ensure_webui_for_version_with_progress(
             );
             last_error = Some(AppError::network(format!(
                 "Failed to download WebUI from {}: {}",
-                url, error
+                log_redact::url_for_log(url),
+                log_redact::redact_text(&error.to_string())
             )));
             continue;
         }

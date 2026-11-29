@@ -24,6 +24,7 @@ use crate::config::load_manifest;
 use crate::error::{AppError, ErrorKind, Result};
 use crate::i18n::current_locale;
 use crate::instance::lifecycle;
+use crate::utils::log_redact;
 use crate::utils::sync::lock_mutex_recover;
 
 /// A single slot in the process state machine.
@@ -443,7 +444,7 @@ impl ProcessManager {
             id,
             attempt,
             max_retries,
-            reason
+            log_redact::redact_text(&reason)
         );
 
         let app_slot = lock_mutex_recover(&self.app_handle, "AppHandleSlot");
@@ -524,7 +525,7 @@ impl ProcessManager {
                     log::warn!(
                         "Scheduled auto-restart failed to launch instance {}: {}",
                         id_owned,
-                        e
+                        log_redact::redact_text(&e.to_string())
                     );
                     pm.handle_unexpected_exit(
                         &id_owned,

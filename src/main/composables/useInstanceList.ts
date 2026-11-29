@@ -101,7 +101,7 @@ function compareNumbersNullLast(a: number | null, b: number | null): number {
 }
 
 /** Compare two rows under a sort key; `0` means the caller keeps the row order. */
-export function compareInstanceRows(
+function compareInstanceRows(
   a: InstanceRow,
   b: InstanceRow,
   sortKey: InstanceSortKey,
@@ -146,7 +146,7 @@ export function sortInstanceRows(
  * Transient states stay visible under the filter they are transitioning into,
  * so a row does not vanish while its start or stop is still settling.
  */
-export function matchesStateFilter(
+function matchesStateFilter(
   row: InstanceRow,
   stateFilter: InstanceStateFilter,
 ): boolean {
@@ -160,7 +160,7 @@ export function matchesStateFilter(
   }
 }
 
-export function matchesSourceFilter(
+function matchesSourceFilter(
   row: InstanceRow,
   sourceFilter: InstanceSourceFilter,
 ): boolean {

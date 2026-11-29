@@ -8,6 +8,7 @@
 <script setup lang="ts">
 import { computed, inject, useSlots } from "vue";
 import type { ChatThread } from "@/composables/useMessages";
+import type { VNode } from "vue";
 
 const props = defineProps<{
   node?: {
@@ -38,9 +39,10 @@ function open() {
 
 function slotText(nodes: unknown[] = []): string {
   return nodes
-    .map((node: any) => {
-      if (typeof node.children === "string") return node.children;
-      if (Array.isArray(node.children)) return slotText(node.children);
+    .map((node) => {
+      const vnode = node as VNode;
+      if (typeof vnode.children === "string") return vnode.children;
+      if (Array.isArray(vnode.children)) return slotText(vnode.children);
       return "";
     })
     .join("");

@@ -138,6 +138,7 @@
     "displayNameUpdated": "セッション名を更新しました",
     "displayNameUpdateFailed": "セッション名の更新に失敗しました",
     "confirmDelete": "「{name}」を削除しますか？この操作は元に戻せません。",
+    "deleteFailed": "会話の削除に失敗しました",
     "updatedAt": "更新：{time}",
     "createdAt": "作成：{time}"
   },

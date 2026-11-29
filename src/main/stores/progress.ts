@@ -65,7 +65,7 @@ function handleDownload(progress: DownloadProgress): void {
   }
 }
 
-export function initProgressStore(): Promise<void> {
+function initProgressStore(): Promise<void> {
   if (initPromise) {
     return initPromise;
   }

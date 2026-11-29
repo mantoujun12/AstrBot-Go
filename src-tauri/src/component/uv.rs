@@ -101,7 +101,7 @@ pub async fn clear_uv_cache() -> Result<()> {
     if !output.status.success() {
         return Err(AppError::io(current_locale().uv_cache_clean_failed(
             &output.status.to_string(),
-            String::from_utf8_lossy(&output.stderr).trim(),
+            &log_redact::redact_text(String::from_utf8_lossy(&output.stderr).trim()),
         )));
     }
 
@@ -165,7 +165,10 @@ pub async fn uv_sync(
 
     if !output.status.success() {
         let stderr = String::from_utf8_lossy(&output.stderr);
-        return Err(AppError::python(format!("uv sync failed: {}", stderr)));
+        return Err(AppError::python(format!(
+            "uv sync failed: {}",
+            log_redact::redact_text(&stderr)
+        )));
     }
 
     Ok(())
@@ -300,16 +303,16 @@ async fn do_install_uv(client: &Client, app_handle: Option<&AppHandle>) -> Resul
     let uv_exe = get_uv_exe_path(&target_dir);
     if !uv_exe.exists() {
         return Err(AppError::io(format!(
-            "uv extracted but executable not found: {:?}",
-            uv_exe
+            "uv extracted but executable not found: {}",
+            log_redact::path_name(&uv_exe)
         )));
     }
 
     let uvx_exe = get_uvx_exe_path(&target_dir);
     if !uvx_exe.exists() {
         return Err(AppError::io(format!(
-            "uv extracted but uvx executable not found: {:?}",
-            uvx_exe
+            "uv extracted but uvx executable not found: {}",
+            log_redact::path_name(&uvx_exe)
         )));
     }
 

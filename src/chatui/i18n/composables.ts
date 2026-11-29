@@ -10,9 +10,9 @@ export type IslandLanguagePreference = "system" | IslandLocale;
 
 const currentLocale = ref<IslandLocale>("zh-CN");
 const currentPreference = ref<IslandLanguagePreference>("zh-CN");
-const translations = ref<Record<string, any>>({});
+const translations = ref<Record<string, unknown>>({});
 
-const localeLoaders: Record<IslandLocale, () => Promise<Record<string, any>>> = {
+const localeLoaders: Record<IslandLocale, () => Promise<Record<string, unknown>>> = {
   "zh-CN": () => import("./locales/zh-CN").then((m) => m.default),
   "en-US": () => import("./locales/en-US").then((m) => m.default),
   "ru-RU": () => import("./locales/ru-RU").then((m) => m.default),
@@ -42,10 +42,10 @@ export async function initChatI18n(
 export function useI18n() {
   const t = (key: string, params?: Record<string, string | number>): string => {
     const keys = key.split(".");
-    let value: any = translations.value;
+    let value: unknown = translations.value;
     for (const k of keys) {
       if (value && typeof value === "object" && k in value) {
-        value = value[k];
+        value = (value as Record<string, unknown>)[k];
       } else {
         return `[MISSING: ${key}]`;
       }

@@ -2,17 +2,16 @@
 // Copyright (c) 2023-2025 Sean McArthur
 // Portions of this file are derived from hyper-util.
 
+use crate::utils::proxy::ProxySettings;
+#[cfg(target_os = "windows")]
 use crate::utils::proxy::{
-    normalize_proxy_url_with_scheme, proxy_scheme_kind_from_scheme, ProxySchemeKind, ProxySettings,
-    ProxySource,
+    normalize_proxy_url_with_scheme, proxy_scheme_kind_from_scheme, ProxySchemeKind, ProxySource,
 };
 
-// reserved for system proxy environment parsing
-#[allow(dead_code)]
+#[cfg(target_os = "windows")]
 const LOCAL_NO_PROXY_ENTRIES: [&str; 4] = ["localhost", "127.0.0.1", "::1", ".local"];
 
-// Reserved for system proxy assignment.
-#[allow(dead_code)]
+#[cfg(target_os = "windows")]
 #[derive(Clone, Copy)]
 enum ProxyAssignment {
     All,
@@ -20,8 +19,7 @@ enum ProxyAssignment {
     Https,
 }
 
-// reserved for system proxy no_proxy parsing
-#[allow(dead_code)]
+#[cfg(target_os = "windows")]
 fn normalize_no_proxy_entry(entry: &str) -> Vec<String> {
     let trimmed = entry.trim();
     if trimmed.is_empty() {
@@ -47,8 +45,7 @@ fn normalize_no_proxy_entry(entry: &str) -> Vec<String> {
         .collect()
 }
 
-// Reserved for system proxy no_proxy parsing.
-#[allow(dead_code)]
+#[cfg(target_os = "windows")]
 fn join_no_proxy_entries<I, S>(entries: I) -> String
 where
     I: IntoIterator<Item = S>,
@@ -71,8 +68,7 @@ where
     normalized_entries.join(",")
 }
 
-// reserved for system proxy parsing
-#[allow(dead_code)]
+#[cfg(target_os = "windows")]
 fn parse_proxy_url(
     assignment: ProxyAssignment,
     raw: &str,
@@ -117,8 +113,7 @@ fn parse_proxy_url(
     })
 }
 
-// reserved for Windows system proxy parsing
-#[allow(dead_code)]
+#[cfg(target_os = "windows")]
 fn parse_windows_proxy_server(raw: &str) -> ProxySettings {
     let mut proxy = ProxySettings::new(ProxySource::System, None, None, None, None);
 
