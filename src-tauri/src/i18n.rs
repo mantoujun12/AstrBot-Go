@@ -718,6 +718,7 @@ impl Locale {
     // === Lock check ==========================================================
 
     /// The Restart Manager session limit prevented a lock check.
+    #[cfg(target_os = "windows")]
     pub(crate) fn lock_check_max_sessions(self) -> &'static str {
         match self {
             Self::ZhCn => "系统 Restart Manager 会话数已达上限，无法检测占用状态",
@@ -734,6 +735,7 @@ impl Locale {
     }
 
     /// The lock check itself failed.
+    #[cfg(target_os = "windows")]
     pub(crate) fn lock_check_failed(self) -> &'static str {
         match self {
             Self::ZhCn => "目标路径占用状态检测失败",
@@ -744,6 +746,7 @@ impl Locale {
     }
 
     /// The target path is locked by other processes.
+    #[cfg(target_os = "windows")]
     pub(crate) fn lock_target_locked(self) -> &'static str {
         match self {
             Self::ZhCn => "目标路径被占用，请关闭相关进程后重试",
