@@ -138,6 +138,7 @@
     "displayNameUpdated": "Session name updated",
     "displayNameUpdateFailed": "Failed to update session name",
     "confirmDelete": "Are you sure you want to delete \"{name}\"? This action cannot be undone.",
+    "deleteFailed": "Failed to delete conversation",
     "updatedAt": "Updated {time}",
     "createdAt": "Created {time}"
   },

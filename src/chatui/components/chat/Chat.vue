@@ -582,6 +582,7 @@ import {
   type ProviderMetadataSource,
 } from "@/utils/providerMetadata";
 import { useToast } from "@/utils/toast";
+import { toUserMessage } from "../../../main/services/errors";
 import { readChatDraft, writeChatDraft } from "@/utils/chatDraftStorage";
 
 const props = withDefaults(
@@ -1248,6 +1249,13 @@ async function saveSessionTitleDialog() {
     }
     await getSessions();
     sessionTitleDialogOpen.value = false;
+  } catch (error) {
+    toast.error(
+      isAxiosError(error)
+        ? error.response?.data?.message || error.message
+        : tm("conversation.displayNameUpdateFailed"),
+    );
+    console.error("重命名会话失败", toUserMessage(error));
   } finally {
     savingSessionTitle.value = false;
   }
