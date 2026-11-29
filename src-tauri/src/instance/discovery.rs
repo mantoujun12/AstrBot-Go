@@ -21,6 +21,10 @@ use crate::process::{InstanceState, ProcessManager};
 
 use super::list_instances;
 
+/// Default WebUI port used by AstrBot when `cmd_config.json` does not
+/// override it.
+pub(crate) const DEFAULT_WEBUI_PORT: u16 = 6185;
+
 /// Capability flags describing what the launcher may do with an instance.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Default)]
 pub struct InstanceCapabilities {

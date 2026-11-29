@@ -69,26 +69,13 @@ pub(super) struct ProcessState {
 }
 
 fn configured_resource_thresholds(instance_id: &str) -> ResourceAlertThreshold {
-    let defaults = ResourceAlertThreshold::default();
     let Ok(manifest) = load_manifest() else {
-        return defaults;
+        return ResourceAlertThreshold::default();
     };
     let Some(instance) = manifest.instances.get(instance_id) else {
-        return defaults;
+        return ResourceAlertThreshold::default();
     };
-
-    ResourceAlertThreshold {
-        enabled: instance.resource_alert_enabled,
-        cpu_percent: instance
-            .resource_alert_cpu_percent
-            .unwrap_or(defaults.cpu_percent),
-        memory_bytes: instance
-            .resource_alert_memory_bytes
-            .unwrap_or(defaults.memory_bytes),
-        disk_bytes: instance
-            .resource_alert_disk_bytes
-            .unwrap_or(defaults.disk_bytes),
-    }
+    ResourceAlertThreshold::from_instance(instance)
 }
 
 impl ProcessState {

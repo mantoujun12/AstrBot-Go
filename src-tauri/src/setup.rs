@@ -38,14 +38,17 @@ pub(crate) const LAUNCHER_ORIGINS: &[&str] = &[
     "http://localhost:1420",
 ];
 
+/// Render `origins` as a JavaScript array literal for injection into bridge
+/// scripts.
+fn origins_js_array(origins: &[&str]) -> String {
+    let literals: Vec<String> = origins.iter().map(|origin| format!("{origin:?}")).collect();
+    format!("[{}]", literals.join(", "))
+}
+
 /// Renders [`LAUNCHER_ORIGINS`] as a JavaScript array literal for injection
 /// into bridge scripts.
 pub(crate) fn launcher_origins_js_array() -> String {
-    let literals: Vec<String> = LAUNCHER_ORIGINS
-        .iter()
-        .map(|origin| format!("{origin:?}"))
-        .collect();
-    format!("[{}]", literals.join(", "))
+    origins_js_array(LAUNCHER_ORIGINS)
 }
 
 /// Initialization script applied to every document the main window loads,
@@ -94,12 +97,7 @@ fn webui_session_bridge_script() -> String {
     if !cfg!(debug_assertions) {
         allowed_origins.retain(|origin| *origin != "http://localhost:1420");
     }
-    let origins = allowed_origins
-        .iter()
-        .map(|origin| format!("{origin:?}"))
-        .collect::<Vec<_>>()
-        .join(", ");
-    WEBUI_SESSION_BRIDGE.replace("__LAUNCHER_ORIGINS__", &format!("[{origins}]"))
+    WEBUI_SESSION_BRIDGE.replace("__LAUNCHER_ORIGINS__", &origins_js_array(&allowed_origins))
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]

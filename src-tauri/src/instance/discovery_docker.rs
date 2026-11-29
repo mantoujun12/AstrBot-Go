@@ -11,14 +11,12 @@ use super::discovery::{
     InstanceDetail, InstanceSource,
 };
 
+use super::discovery::DEFAULT_WEBUI_PORT;
 use crate::error::Result;
 use crate::process::InstanceState;
 
 /// Docker source id.
 pub const SOURCE_ID: &str = "docker";
-
-/// The AstrBot WebUI port inside the container.
-const WEBUI_PORT: u16 = 6185;
 
 /// Image fragment identifying an official AstrBot image. Also matches
 /// registry-prefixed mirrors such as `m.daocloud.io/docker.io/soulter/astrbot`.
@@ -148,7 +146,7 @@ impl InstanceSource for DockerSource {
             .into_iter()
             .filter(row_matches)
             .map(|row| {
-                let webui = host_port_for(&row.ports, WEBUI_PORT);
+                let webui = host_port_for(&row.ports, DEFAULT_WEBUI_PORT);
                 DiscoveredInstance {
                     source: SOURCE_ID.to_string(),
                     id: format!("docker:{}", row.id),

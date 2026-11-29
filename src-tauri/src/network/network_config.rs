@@ -17,7 +17,8 @@ use crate::utils::proxy::{build_proxy_env_vars, resolve_proxy_from_config, Proxy
 
 const GITHUB_PROBE_URL: &str =
     "https://github.com/AstrBotDevs/AstrBot/archive/refs/heads/master.zip";
-const PYTHON_RELEASES_API: &str =
+pub(crate) const ASTRBOT_REPO: &str = "AstrBotDevs/AstrBot";
+pub(crate) const PYTHON_RELEASES_API: &str =
     "https://api.github.com/repos/astral-sh/python-build-standalone/releases?per_page=10";
 const NODE_DEFAULT_MIRROR: &str = "https://nodejs.org/dist";
 const NPM_DEFAULT_REGISTRY: &str = "https://registry.npmjs.org";
@@ -120,7 +121,7 @@ pub(crate) fn astrbot_dashboard_archive_urls(config: &AppConfig, tag: &str) -> V
     let registry_url =
         format!("https://astrbot-registry.soulter.top/download/astrbot-dashboard/{tag}/dist.zip");
     let github_url = format!(
-        "https://github.com/AstrBotDevs/AstrBot/releases/download/{tag}/AstrBot-{tag}-dashboard.zip"
+        "https://github.com/{ASTRBOT_REPO}/releases/download/{tag}/AstrBot-{tag}-dashboard.zip"
     );
     let github_fallback_url = wrap_with_proxy(&config.github_proxy, &github_url);
 

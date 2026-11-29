@@ -10,6 +10,7 @@ use std::time::{Instant, SystemTime};
 
 use once_cell::sync::OnceCell;
 
+use crate::config::InstanceConfig;
 use serde::{Deserialize, Serialize};
 
 /// Maximum number of samples retained per instance.
@@ -631,6 +632,24 @@ impl Default for ResourceAlertThreshold {
 }
 
 impl ResourceAlertThreshold {
+    /// Thresholds configured on an instance record, with per-metric defaults
+    /// for fields the record leaves unset.
+    pub fn from_instance(instance: &InstanceConfig) -> Self {
+        let defaults = Self::default();
+        Self {
+            enabled: instance.resource_alert_enabled,
+            cpu_percent: instance
+                .resource_alert_cpu_percent
+                .unwrap_or(defaults.cpu_percent),
+            memory_bytes: instance
+                .resource_alert_memory_bytes
+                .unwrap_or(defaults.memory_bytes),
+            disk_bytes: instance
+                .resource_alert_disk_bytes
+                .unwrap_or(defaults.disk_bytes),
+        }
+    }
+
     /// Return every metric that currently exceeds its configured threshold.
     pub fn breached_metrics(&self, sample: &ResourceSample) -> Vec<&'static str> {
         if !self.enabled {
