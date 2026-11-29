@@ -210,6 +210,9 @@ pub fn on_setup(app: &tauri::App) -> std::result::Result<(), Box<dyn std::error:
     let state: tauri::State<'_, AppState> = app.state();
     state.process_manager.start_monitor(app.handle().clone());
 
+    // Register before any forwarder can show a notification: toasts shown
+    // before a click handler exists never report their activation.
+    crate::notify::register_click_handler(app.handle());
     spawn_event_forwarder(app);
     spawn_log_forwarder(app);
     spawn_resource_alert_forwarder(app);
@@ -651,6 +654,7 @@ fn spawn_resource_alert_forwarder(app: &tauri::App) {
             match rx.recv().await {
                 Ok(alert) => {
                     let _ = app_handle.emit("resource-alert", &alert);
+                    crate::notify::notify_resource_alert(&app_handle, &alert);
                 }
                 Err(tokio::sync::broadcast::error::RecvError::Lagged(skipped)) => {
                     log::warn!("Resource alert listener lagged, skipped {} events", skipped);

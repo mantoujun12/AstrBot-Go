@@ -291,7 +291,8 @@ impl TaskManager {
 
         let now = chrono::Utc::now().to_rfc3339();
         let record = &mut self.records[index];
-        if !record.status.is_terminal() {
+        let transitioned = !record.status.is_terminal();
+        if transitioned {
             record.status = status;
             record.finished_at = Some(now.clone());
             if record.started_at.is_none() {
@@ -319,6 +320,9 @@ impl TaskManager {
         self.persist();
         if let Some(runtime) = &runtime {
             emit_record(&runtime.app_handle, &record);
+            if transitioned {
+                crate::notify::notify_task_finished(&runtime.app_handle, &record);
+            }
         }
     }
 

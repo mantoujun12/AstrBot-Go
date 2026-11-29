@@ -3,6 +3,7 @@
 ## Added
 
 - Added a view switcher to the tray panel that toggles between the instance list and a miniature overview.
+- Added OS notifications for resource threshold alerts and unexpected instance exits/restarts, plus task, scheduled-job, and launcher-update completions while the main window is hidden or unfocused, with master and per-category toggles in Settings.
 
 ## Fixed
 
@@ -14,6 +15,7 @@
 ## 新增
 
 - 托盘面板新增视图切换，可在实例列表与精简概览之间切换。
+- 新增系统通知：资源超过阈值告警、实例意外退出与自动重启时立即通知，主窗口隐藏或未聚焦时通知任务、定时任务与启动器更新的完成结果，可在设置中按类别开关。
 
 ## 修复
 

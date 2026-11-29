@@ -122,6 +122,15 @@ const enUS = {
         autostartMinimizeToTray: "Minimize to tray when launched at startup",
         autostartMinimizeToTrayHint:
           "Start silently in the system tray without opening the main window on system startup",
+        notificationsEnabled: "System notifications",
+        notificationsEnabledHint:
+          "Allow the launcher to show alerts and completion reminders in the system notification center",
+        notificationAlerts: "Alert notifications",
+        notificationAlertsHint:
+          "Notify immediately when resource usage exceeds a threshold or an instance exits unexpectedly",
+        notificationCompletions: "Completion notifications",
+        notificationCompletionsHint:
+          "Notify about finished tasks, scheduled jobs, and launcher updates while the main window is hidden or unfocused",
         checkInstanceUpdate: "Check for instance updates",
         checkInstanceUpdateHint:
           "Automatically check for newer AstrBot releases for instances and show upgrade actions",

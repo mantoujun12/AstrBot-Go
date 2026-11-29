@@ -118,6 +118,11 @@ pub struct InstanceRestartEvent {
     pub reason: String,
 }
 
+/// Prefix of the exit reason recorded when a scheduled auto-restart fails to
+/// launch. Such reasons embed the launch error, which can carry user paths,
+/// so OS notifications must not show them.
+pub(crate) const LAUNCH_FAILURE_REASON_PREFIX: &str = "launch failed:";
+
 /// Information about a running instance.
 #[derive(Debug, Clone)]
 pub struct InstanceProcess {

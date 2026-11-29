@@ -68,6 +68,9 @@ export interface AppConfig {
   auto_check_launcher_update: boolean;
   auto_update_launcher: boolean;
   persist_instance_state: boolean;
+  notifications_enabled: boolean;
+  notification_alerts_enabled: boolean;
+  notification_completions_enabled: boolean;
   ignore_external_path: boolean;
   use_short_instance_id: boolean;
   lock_check_extension_whitelist: boolean;

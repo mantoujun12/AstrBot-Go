@@ -121,6 +121,15 @@ const jaJP = {
         autostartMinimizeToTray: "自動起動後にトレイへ最小化",
         autostartMinimizeToTrayHint:
           "自動起動時はメインウィンドウを表示せず、システムトレイに格納した状態で起動します",
+        notificationsEnabled: "システム通知",
+        notificationsEnabledHint:
+          "警告や完了のリマインダーをシステムの通知センターに表示することを許可します",
+        notificationAlerts: "アラート通知",
+        notificationAlertsHint:
+          "リソース使用がしきい値を超えた場合やインスタンスが予期せず終了した場合に即座に通知します",
+        notificationCompletions: "完了通知",
+        notificationCompletionsHint:
+          "メインウィンドウが非表示またはフォーカスされていないときに、タスク・スケジュールタスク・ランチャー更新の完了を通知します",
         checkInstanceUpdate: "インスタンスの更新を確認",
         checkInstanceUpdateHint:
           "インスタンスで利用可能な新しい AstrBot バージョンを自動確認し、アップグレード操作を表示します",
