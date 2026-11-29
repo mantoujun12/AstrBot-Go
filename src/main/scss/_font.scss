@@ -1,0 +1,11 @@
+@use './variables' as *;
+
+:root {
+  --v-font-body: #{$body-font-family};
+  --v-font-heading: #{$body-font-family};
+}
+
+body,
+.v-application {
+  font-family: $body-font-family;
+}

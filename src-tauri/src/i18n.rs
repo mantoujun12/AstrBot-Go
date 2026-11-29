@@ -72,6 +72,15 @@ impl Locale {
         }
     }
 
+    pub(crate) fn tray_chat(self) -> &'static str {
+        match self {
+            Self::ZhCn => "打开聊天",
+            Self::EnUs => "Open Chat",
+            Self::RuRu => "Открыть чат",
+            Self::JaJp => "チャットを開く",
+        }
+    }
+
     pub(crate) fn tray_open_webui(self) -> &'static str {
         match self {
             Self::ZhCn => "打开 WebUI",

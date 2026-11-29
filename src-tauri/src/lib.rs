@@ -198,7 +198,11 @@ pub fn run() {
                         | StateFlags::DECORATIONS
                         | StateFlags::FULLSCREEN,
                 )
-                .with_denylist(&[tray_panel::PANEL_LABEL, chat_window::CHAT_LABEL])
+                // The chat window is tracked: the plugin restores its geometry
+                // on creation and only applies a saved position that still
+                // intersects a monitor. The tray panel positions itself from
+                // the tray icon rect, so it stays denylisted.
+                .with_denylist(&[tray_panel::PANEL_LABEL])
                 .build(),
         )
         .plugin(

@@ -7,6 +7,7 @@
 - Instance and launcher logs now persist to disk with size-based rotation, the Logs page shows history after a restart, startup failures include a recent log tail, and a redacted diagnostics bundle can be exported from the Logs page.
 - Scheduled and manual backups can now stop a running instance, back it up, and restart it automatically, so always-on instances can be backed up on a schedule.
 - Runtime components now surface available updates on the Versions page with a one-click update action, and a one-click acceleration toggle in Settings applies the recommended mirror set to all download sources.
+- The tray menu and tray panel can now open the chat window directly, the tray icon shows a running-instance badge, portable builds keep their data next to the executable, and the chat window remembers its size and position.
 
 ## Fixed
 
@@ -26,6 +27,7 @@
 - 实例与启动器日志现在会持久化到磁盘并按大小轮转，日志页在重启后仍可查看历史记录，启动失败时附带最近的日志尾部，并可在日志页导出已脱敏的诊断包。
 - 定时与手动备份现在可以自动停止运行中的实例、完成备份并重新启动，常驻实例也能按计划备份。
 - 版本页现在会提示运行组件的可用更新并支持一键更新，设置中新增一键加速开关，可为所有下载源一键应用推荐镜像。
+- 托盘菜单与托盘面板现在可以直接打开聊天窗口，托盘图标新增运行中实例角标，便携版现在将数据保存在可执行文件旁，聊天窗口会记住其大小与位置。
 
 ## 修复
 

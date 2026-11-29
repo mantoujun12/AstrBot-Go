@@ -62,6 +62,7 @@ const jaJP = {
       confirmStop: "もう一度クリックして {name} を停止",
       confirmQuit: "もう一度クリックして終了",
       restart: "{name} を再起動",
+      chat: "{name} とチャット",
     },
   },
   settings: {

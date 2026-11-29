@@ -1,6 +1,8 @@
-# Builds (optional) and packages a portable Windows zip containing only the
-# main executable. The WebView2 runtime is a system component, so no other
-# files are needed.
+# Builds (optional) and packages a portable Windows zip containing the main
+# executable and a portable.txt marker. The marker tells the launcher to root
+# its data directory at <exe_dir>/data/, so the zip really travels with its
+# data. The WebView2 runtime is a system component, so no other files are
+# needed.
 #
 # Usage:
 #   powershell -NoProfile -ExecutionPolicy Bypass -File scripts/portable.ps1
@@ -67,19 +69,28 @@ $zipPath = Join-Path $portableDir "AstrBot-Go_${Version}_${arch}_portable.zip"
 if (Test-Path $zipPath) { Remove-Item $zipPath -Force }
 New-Item -ItemType Directory -Force -Path $portableDir | Out-Null
 
+# Stage the payload so the zip contains the executable plus the portable.txt
+# marker at its root; the marker switches the launcher into portable mode.
+$stagingDir = Join-Path $portableDir "staging"
+if (Test-Path $stagingDir) { Remove-Item $stagingDir -Recurse -Force }
+New-Item -ItemType Directory -Force -Path $stagingDir | Out-Null
+Copy-Item $exePath (Join-Path $stagingDir "astrbot-go.exe")
+New-Item -ItemType File -Force -Path (Join-Path $stagingDir "portable.txt") | Out-Null
+
 # Use the bundled bsdtar instead of Compress-Archive: older Compress-Archive
 # versions write backslash entry separators, producing invalid zips.
-tar -a -c -f $zipPath -C $targetDir astrbot-go.exe
+tar -a -c -f $zipPath -C $stagingDir astrbot-go.exe portable.txt
 if ($LASTEXITCODE -ne 0) {
     throw "tar failed with exit code $LASTEXITCODE."
 }
+Remove-Item $stagingDir -Recurse -Force
 
 # Verify entry names use forward slashes.
 $entries = tar -tf $zipPath
 Write-Host "Zip entries:"
 $entries | ForEach-Object { Write-Host "  $_" }
-if ($entries -notcontains "astrbot-go.exe") {
-    throw "Zip content verification failed; expected entry 'astrbot-go.exe'."
+if ($entries -notcontains "astrbot-go.exe" -or $entries -notcontains "portable.txt") {
+    throw "Zip content verification failed; expected entries 'astrbot-go.exe' and 'portable.txt'."
 }
 
 Write-Host "Portable zip created: $zipPath"

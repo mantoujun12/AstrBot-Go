@@ -62,6 +62,7 @@ const enUS = {
       confirmStop: "Click again to stop {name}",
       confirmQuit: "Click again to quit",
       restart: "Restart {name}",
+      chat: "Chat with {name}",
     },
   },
   settings: {

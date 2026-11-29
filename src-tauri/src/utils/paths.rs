@@ -20,11 +20,41 @@ const LAUNCHER_CONFIG_SUBDIR: &str = "com.github.mantoujun12.astrbot-go";
 /// File storing the user-configured data directory override.
 const DATA_DIR_OVERRIDE_FILE: &str = ".data-dir.json";
 
+/// Marker file that opts an install into portable mode: the data directory
+/// is rooted next to the executable instead of the per-user default.
+const PORTABLE_MARKER_FILE: &str = "portable.txt";
+
+/// Directory (next to the executable) used as the data directory in portable
+/// mode. An existing directory also opts in, so unzipping the portable build
+/// and adding `data/` by hand works without the marker.
+const PORTABLE_DATA_DIR: &str = "data";
+
+/// Which source selected the current data directory.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum DataDirMode {
+    /// A user-configured override from the settings page.
+    Override,
+    /// A portable install: the marker file or a `data/` directory sits next
+    /// to the executable.
+    Portable,
+    /// The default per-user location (~/.astrbot_go).
+    Default,
+}
+
+impl DataDirMode {
+    pub(crate) fn as_str(self) -> &'static str {
+        match self {
+            Self::Override => "override",
+            Self::Portable => "portable",
+            Self::Default => "default",
+        }
+    }
+}
+
 /// Resolved data directory. Initialized from the override file (if any) or the
 /// default location on first use, and re-resolved whenever the override
 /// changes.
-static DATA_DIR_CACHE: Lazy<RwLock<PathBuf>> =
-    Lazy::new(|| RwLock::new(load_data_dir_override().unwrap_or_else(default_data_dir)));
+static DATA_DIR_CACHE: Lazy<RwLock<PathBuf>> = Lazy::new(|| RwLock::new(resolve_data_dir().0));
 
 /// Get the launcher config directory (`<config_dir>/com.github.mantoujun12.astrbot-go`).
 pub(crate) fn launcher_config_dir() -> Option<PathBuf> {
@@ -40,6 +70,49 @@ fn data_dir_override_path() -> Option<PathBuf> {
 pub(crate) fn default_data_dir() -> PathBuf {
     let home = dirs::home_dir().expect("Cannot find home directory");
     home.join(".astrbot_go")
+}
+
+/// `<exe_dir>/data` when the portable marker file or an existing data
+/// directory sits next to the executable.
+fn portable_data_dir_for(exe_dir: &Path) -> Option<PathBuf> {
+    let data_dir = exe_dir.join(PORTABLE_DATA_DIR);
+    if exe_dir.join(PORTABLE_MARKER_FILE).is_file() || data_dir.is_dir() {
+        Some(data_dir)
+    } else {
+        None
+    }
+}
+
+fn portable_data_dir() -> Option<PathBuf> {
+    let exe_dir = std::env::current_exe().ok()?.parent()?.to_path_buf();
+    portable_data_dir_for(&exe_dir)
+}
+
+/// Pick the data directory from the candidates, in priority order.
+///
+/// An explicit user-set override always wins over the portable marker: the
+/// override lives outside the data directory precisely so it can redirect it,
+/// and a configured location must keep applying even from a portable install.
+fn choose_data_dir(
+    override_dir: Option<PathBuf>,
+    portable_dir: Option<PathBuf>,
+) -> (PathBuf, DataDirMode) {
+    if let Some(dir) = override_dir {
+        return (dir, DataDirMode::Override);
+    }
+    if let Some(dir) = portable_dir {
+        return (dir, DataDirMode::Portable);
+    }
+    (default_data_dir(), DataDirMode::Default)
+}
+
+fn resolve_data_dir() -> (PathBuf, DataDirMode) {
+    choose_data_dir(load_data_dir_override(), portable_data_dir())
+}
+
+/// The mode that selected the current data directory, for startup logging.
+pub(crate) fn data_dir_mode() -> DataDirMode {
+    resolve_data_dir().1
 }
 
 /// Validate a user-provided data directory path.
@@ -88,8 +161,9 @@ fn load_data_dir_override() -> Option<PathBuf> {
 
 /// Get the root data directory for the application.
 ///
-/// Uses the user-configured override if present, otherwise falls back to
-/// the default (~/.astrbot_go).
+/// Uses the user-configured override if present, then the portable directory
+/// next to the executable when the marker opts in, and otherwise falls back
+/// to the default (~/.astrbot_go).
 pub(crate) fn get_data_dir() -> PathBuf {
     read_lock_recover(&DATA_DIR_CACHE, "DATA_DIR_CACHE").clone()
 }
@@ -126,9 +200,11 @@ fn persist_data_dir_override(new_dir: Option<&Path>) -> Result<()> {
     Ok(())
 }
 
-/// Re-resolve the cached data directory from the override file.
+/// Re-resolve the cached data directory from the override file and the
+/// portable marker.
 fn recompute_data_dir_cache() {
-    let dir = load_data_dir_override().unwrap_or_else(default_data_dir);
+    let (dir, mode) = resolve_data_dir();
+    log::info!("Data directory mode: {}", mode.as_str());
     let mut guard = write_lock_recover(&DATA_DIR_CACHE, "DATA_DIR_CACHE");
     *guard = dir;
 }
@@ -337,6 +413,55 @@ mod tests {
 
         let _ = std::fs::remove_file(&file_path);
         Ok(())
+    }
+
+    #[test]
+    fn portable_data_dir_follows_the_marker_and_data_dir() -> std::io::Result<()> {
+        let root = std::env::temp_dir().join(format!(
+            "astrbot-launcher-portable-{}",
+            uuid::Uuid::new_v4()
+        ));
+        let exe_dir = root.join("app");
+        std::fs::create_dir_all(&exe_dir)?;
+
+        // Neither the marker nor a data directory: not portable.
+        assert_eq!(portable_data_dir_for(&exe_dir), None);
+
+        // An existing data directory alone opts in.
+        std::fs::create_dir_all(exe_dir.join("data"))?;
+        assert_eq!(portable_data_dir_for(&exe_dir), Some(exe_dir.join("data")));
+
+        // The marker file opts in even without a data directory.
+        std::fs::remove_dir(exe_dir.join("data"))?;
+        std::fs::write(exe_dir.join("portable.txt"), b"")?;
+        assert_eq!(portable_data_dir_for(&exe_dir), Some(exe_dir.join("data")));
+
+        // A directory named portable.txt is not the marker file.
+        std::fs::remove_file(exe_dir.join("portable.txt"))?;
+        std::fs::create_dir_all(exe_dir.join("portable.txt"))?;
+        assert_eq!(portable_data_dir_for(&exe_dir), None);
+
+        let _ = std::fs::remove_dir_all(&root);
+        Ok(())
+    }
+
+    #[test]
+    fn data_dir_override_wins_over_the_portable_marker() {
+        let override_dir = PathBuf::from("override");
+        let portable_dir = PathBuf::from("portable");
+
+        assert_eq!(
+            choose_data_dir(Some(override_dir.clone()), Some(portable_dir.clone())),
+            (override_dir, DataDirMode::Override)
+        );
+        assert_eq!(
+            choose_data_dir(None, Some(portable_dir.clone())),
+            (portable_dir, DataDirMode::Portable)
+        );
+
+        let (dir, mode) = choose_data_dir(None, None);
+        assert_eq!(mode, DataDirMode::Default);
+        assert_eq!(dir, default_data_dir());
     }
 
     #[test]

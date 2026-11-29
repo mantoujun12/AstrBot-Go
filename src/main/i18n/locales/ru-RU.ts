@@ -62,6 +62,7 @@ const ruRU = {
       confirmStop: "Нажмите ещё раз, чтобы остановить {name}",
       confirmQuit: "Нажмите ещё раз, чтобы выйти",
       restart: "Перезапустить {name}",
+      chat: "Чат с {name}",
     },
   },
   settings: {
