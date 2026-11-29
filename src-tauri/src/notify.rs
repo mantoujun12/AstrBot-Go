@@ -6,6 +6,28 @@
 //! completions only — the main window being hidden or unfocused. Failures to
 //! show a notification are logged and swallowed; they must never fail the
 //! operation that triggered them.
+//!
+//! # Attribution (tauri-plugin-notification 2.8 desktop behavior)
+//!
+//! - Windows, NSIS install: the plugin tags toasts with the bundle identifier
+//!   as the AppUserModelID, and the installer writes the same AUMID onto the
+//!   Start Menu/Desktop shortcuts (`SetLnkAppUserModelId` in tauri-bundler),
+//!   so banners show the app name and icon. Shortcut-less installs (`/NS`)
+//!   behave like the portable case below.
+//! - Windows, `tauri dev` (`target\debug|release`): the plugin leaves the
+//!   AUMID unset and notify-rust falls back to the PowerShell AUMID, so
+//!   banners appear as "Windows PowerShell". Accepted plugin limitation: we
+//!   do not create shortcuts or set a process AUMID to work around it.
+//! - Windows, portable zip: the identifier AUMID has no registered shortcut,
+//!   so `Show` succeeds without a banner and the toast only lands in the
+//!   notification history (verified on Windows 11 build 26300). On machines
+//!   that also have the NSIS install, its shortcut makes banners work.
+//! - macOS: `tauri dev` builds (no `custom-protocol` feature) attribute to
+//!   `com.apple.Terminal` because an unbundled binary cannot own
+//!   notifications; `tauri build` bundles attribute to the app identifier.
+//! - Linux: the plugin sends the executable name (`astrbot-go`) as app name
+//!   and icon; deb/AppImage packages install the matching hicolor icon and
+//!   desktop file, dev builds show a generic icon.
 
 use tauri::{AppHandle, Manager as _};
 use tauri_plugin_notification::NotificationExt as _;
