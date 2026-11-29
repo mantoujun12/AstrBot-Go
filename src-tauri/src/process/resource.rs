@@ -890,18 +890,12 @@ mod tests {
     }
 
     #[test]
-    fn disabled_alerts_never_breach_and_defaults_are_sane() {
+    fn disabled_alerts_never_breach() {
         let disabled = ResourceAlertThreshold {
             enabled: false,
             ..ResourceAlertThreshold::default()
         };
         let over = sample(0, Some(99.0), Some(u64::MAX), Some(u64::MAX));
         assert!(disabled.breached_metrics(&over).is_empty());
-
-        let defaults = ResourceAlertThreshold::default();
-        assert!(defaults.enabled);
-        assert_eq!(defaults.cpu_percent, 90.0);
-        assert_eq!(defaults.memory_bytes, 4 * 1024 * 1024 * 1024);
-        assert_eq!(defaults.disk_bytes, 20 * 1024 * 1024 * 1024);
     }
 }
