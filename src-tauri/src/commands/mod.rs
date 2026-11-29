@@ -134,6 +134,12 @@ pub(crate) fn build_app_snapshot_with(
     let instances = crate::instance::list_instances(process_manager, manifest.as_ref());
     let backups = crate::backup::list_backups()?;
     let mut config_for_snapshot = (*config).clone();
+    // The proxy password lives in the OS keychain; hydrate it so the settings
+    // form keeps showing the stored value.
+    config_for_snapshot.proxy_password = crate::utils::secrets::resolve_secret(
+        crate::utils::secrets::PROXY_PASSWORD_KEY,
+        &config_for_snapshot.proxy_password,
+    );
     apply_uv_fallback(&mut config_for_snapshot);
     let mut versions = manifest.installed_versions.clone();
     sort_installed_versions_semver(&mut versions);

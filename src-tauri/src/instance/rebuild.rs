@@ -39,7 +39,10 @@ pub fn rebuild_instance_manifest_from_disk() -> Result<RebuildInstanceManifestRe
 }
 
 /// Keep the dashboard login of every instance that survives a rebuild; the
-/// recovered record cannot read it back from the instance directory.
+/// recovered record cannot read it back from the instance directory. The
+/// password itself lives in the OS keychain under the instance id, so it
+/// survives a rebuild untouched — the field merge below only carries plaintext
+/// that has not been migrated to the keychain yet.
 fn merge_recovered_instances(
     recovered: HashMap<String, InstanceConfig>,
     existing: &HashMap<String, InstanceConfig>,

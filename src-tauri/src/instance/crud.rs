@@ -15,6 +15,7 @@ use crate::i18n::current_locale;
 use crate::process::{InstanceRuntimeInfo, InstanceState, ProcessManager};
 use crate::utils::log_redact;
 use crate::utils::paths::{get_instance_core_dir, get_instance_dir, get_instance_venv_dir};
+use crate::utils::secrets;
 use crate::utils::validation::{validate_instance_id, INSTANCE_ID_ALPHABET, INSTANCE_ID_LENGTH};
 
 fn ensure_version_installed(manifest: &AppManifest, version: &str) -> Result<()> {
@@ -32,8 +33,11 @@ fn ensure_version_installed(manifest: &AppManifest, version: &str) -> Result<()>
 /// `None` keeps the stored value, an empty value clears that field, and any
 /// other value replaces it. The username is trimmed (it is a login name); the
 /// password is kept byte-for-byte because leading/trailing spaces can be part
-/// of it.
+/// of it. Passwords are written to the OS keychain and the manifest field is
+/// left empty; only while no keychain is usable does the manifest keep the
+/// plaintext fallback.
 fn apply_dashboard_credentials(
+    instance_id: &str,
     instance: &mut InstanceConfig,
     username: Option<&str>,
     password: Option<&str>,
@@ -42,7 +46,15 @@ fn apply_dashboard_credentials(
         instance.dashboard_username = username.trim().to_string();
     }
     if let Some(password) = password {
-        instance.dashboard_password = password.to_string();
+        let key = secrets::instance_dashboard_password_key(instance_id);
+        if password.is_empty() {
+            secrets::delete_secret(&key);
+            instance.dashboard_password.clear();
+        } else if secrets::store_secret(&key, password) {
+            instance.dashboard_password.clear();
+        } else {
+            instance.dashboard_password = password.to_string();
+        }
     }
 }
 
@@ -95,7 +107,7 @@ fn update_instance_config(
         if let Some(v) = auto_restart_notify {
             instance.auto_restart_notify = v;
         }
-        apply_dashboard_credentials(instance, dashboard_username, dashboard_password);
+        apply_dashboard_credentials(&id, instance, dashboard_username, dashboard_password);
         Ok(())
     })
 }
@@ -223,6 +235,8 @@ pub fn delete_instance(instance_id: &str) -> Result<()> {
         Ok(())
     })?;
 
+    delete_instance_secrets(instance_id);
+
     let instance_dir = get_instance_dir(instance_id);
     if instance_dir.exists() {
         if let Err(e) = std::fs::remove_dir_all(&instance_dir) {
@@ -235,6 +249,12 @@ pub fn delete_instance(instance_id: &str) -> Result<()> {
     }
 
     Ok(())
+}
+
+/// Remove every keychain entry owned by an instance. Best-effort: a keychain
+/// failure must not block instance deletion.
+fn delete_instance_secrets(instance_id: &str) {
+    secrets::delete_secret(&secrets::instance_dashboard_password_key(instance_id));
 }
 
 /// Update an instance's name, port, or version.
@@ -486,7 +506,10 @@ pub fn list_instances(
                 auto_restart_max_retries: inst.auto_restart_max_retries.max(1),
                 auto_restart_notify: inst.auto_restart_notify,
                 dashboard_credentials_configured: !inst.dashboard_username.trim().is_empty()
-                    && !inst.dashboard_password.is_empty(),
+                    && secrets::has_secret(
+                        &secrets::instance_dashboard_password_key(id),
+                        &inst.dashboard_password,
+                    ),
                 last_exit_reason,
                 restart_attempts,
                 restarts_completed,
@@ -528,29 +551,76 @@ mod tests {
     #[test]
     fn absent_credentials_keep_the_stored_values() {
         let mut config = instance("admin", "saved");
-        apply_dashboard_credentials(&mut config, None, None);
+        apply_dashboard_credentials("inst", &mut config, None, None);
         assert_eq!(config.dashboard_username, "admin");
         assert_eq!(config.dashboard_password, "saved");
     }
 
     #[test]
     fn empty_credentials_clear_only_the_given_field() {
+        secrets::test_support::use_mock_store();
+
         let mut config = instance("admin", "saved");
-        apply_dashboard_credentials(&mut config, Some(""), None);
+        apply_dashboard_credentials("inst", &mut config, Some(""), None);
         assert_eq!(config.dashboard_username, "");
         assert_eq!(config.dashboard_password, "saved");
 
         let mut config = instance("admin", "saved");
-        apply_dashboard_credentials(&mut config, None, Some(""));
+        apply_dashboard_credentials("inst", &mut config, None, Some(""));
         assert_eq!(config.dashboard_username, "admin");
         assert_eq!(config.dashboard_password, "");
     }
 
     #[test]
     fn username_is_trimmed_but_password_is_kept_verbatim() {
+        secrets::test_support::use_mock_store();
+
         let mut config = instance("", "");
-        apply_dashboard_credentials(&mut config, Some("  admin  "), Some("  p@ss  "));
+        apply_dashboard_credentials("inst", &mut config, Some("  admin  "), Some("  p@ss  "));
         assert_eq!(config.dashboard_username, "admin");
-        assert_eq!(config.dashboard_password, "  p@ss  ");
+        // The password moved into the keychain byte-for-byte; the manifest
+        // field stays empty.
+        assert_eq!(config.dashboard_password, "");
+        assert_eq!(
+            secrets::get_secret(&secrets::instance_dashboard_password_key("inst")).as_deref(),
+            Some("  p@ss  ")
+        );
+    }
+
+    #[test]
+    fn clearing_a_password_deletes_the_keychain_entry() {
+        secrets::test_support::use_mock_store();
+
+        let mut config = instance("admin", "");
+        apply_dashboard_credentials("inst", &mut config, None, Some("pw"));
+        let key = secrets::instance_dashboard_password_key("inst");
+        assert!(secrets::get_secret(&key).is_some());
+
+        apply_dashboard_credentials("inst", &mut config, None, Some(""));
+        assert_eq!(secrets::get_secret(&key), None);
+        assert_eq!(config.dashboard_password, "");
+    }
+
+    #[test]
+    fn deleting_an_instance_removes_its_keychain_entry() {
+        secrets::test_support::use_mock_store();
+
+        let mut config = instance("admin", "");
+        apply_dashboard_credentials("inst", &mut config, None, Some("pw"));
+        let key = secrets::instance_dashboard_password_key("inst");
+        assert!(secrets::get_secret(&key).is_some());
+
+        delete_instance_secrets("inst");
+        assert_eq!(secrets::get_secret(&key), None);
+    }
+
+    #[test]
+    fn without_a_keychain_the_password_stays_in_the_manifest() {
+        let store = secrets::test_support::use_mock_store();
+        store.set_fail_mode(Some(secrets::test_support::FailMode::All));
+
+        let mut config = instance("admin", "");
+        apply_dashboard_credentials("inst", &mut config, None, Some("pw"));
+        assert_eq!(config.dashboard_password, "pw");
     }
 }

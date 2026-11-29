@@ -8,6 +8,7 @@ use serde::{Deserialize, Serialize};
 use crate::error::{AppError, Result};
 use crate::utils::log_redact;
 use crate::utils::paths::{config_json_path, ensure_data_dirs, manifest_json_path};
+use crate::utils::secrets;
 
 static STORE_LOCK: LazyLock<Mutex<()>> = LazyLock::new(|| Mutex::new(()));
 
@@ -97,6 +98,9 @@ pub struct AppConfig {
     pub proxy_port: String,
     #[serde(default)]
     pub proxy_username: String,
+    /// Proxy password. At rest it lives in the OS keychain (see
+    /// `utils::secrets`); this field only carries legacy plaintext that has
+    /// not been migrated yet, or the fallback while no keychain is usable.
     #[serde(default)]
     pub proxy_password: String,
     #[serde(default)]
@@ -217,10 +221,11 @@ pub struct AppManifest {
     pub tracked_instances_snapshot: Vec<String>,
 }
 
-/// Keep a launcher record readable by its owner only. The manifest stores the
-/// per-instance dashboard password, so group/other read access must be dropped
-/// on Unix. Windows keeps the default ACL: the record already lives in the
-/// per-user profile directory.
+/// Keep a launcher record readable by its owner only. Both records can still
+/// hold plaintext secrets — legacy values that have not migrated to the OS
+/// keychain yet, or the fallback used while no keychain is available — so
+/// group/other read access must be dropped on Unix. Windows keeps the default
+/// ACL: the record already lives in the per-user profile directory.
 #[cfg(unix)]
 fn restrict_record_permissions(path: &Path) -> Result<()> {
     use std::os::unix::fs::PermissionsExt as _;
@@ -307,6 +312,68 @@ pub fn scrub_openapi_keys() -> Result<usize> {
     scrub_openapi_keys_at(&manifest_json_path())
 }
 
+/// Move one plaintext secret into the OS keychain. The JSON field is scrubbed
+/// only after a keychain read-back returns the same value, so a keychain
+/// failure never loses the secret.
+fn migrate_secret_field(key: &str, value: &mut String) -> bool {
+    if value.is_empty() {
+        return false;
+    }
+    if !secrets::store_secret(key, value) {
+        // The keychain problem is already logged once by the secrets module;
+        // the plaintext value stays in place.
+        return false;
+    }
+    if secrets::get_secret(key).as_deref() == Some(value.as_str()) {
+        value.clear();
+        true
+    } else {
+        log::warn!("OS keychain read-back did not match for {key}; keeping the plaintext value");
+        false
+    }
+}
+
+/// Persist a record whose secrets were just scrubbed. A write failure must not
+/// break loading: the secrets are already safe in the keychain, the plaintext
+/// stays on disk, and the migration retries on the next load.
+fn persist_scrubbed_record<T: Serialize>(path: &Path, value: &T) {
+    if let Err(error) = write_json_atomic(path, value) {
+        log::warn!(
+            "Failed to persist the scrubbed record {}: {}",
+            log_redact::path_name(path),
+            log_redact::redact_text(&error.to_string())
+        );
+    }
+}
+
+/// One-time migration of the plaintext proxy password into the OS keychain.
+/// Cheap after the first run: with no plaintext field left, nothing is written.
+fn migrate_config_secrets(config: &mut AppConfig, path: &Path) -> usize {
+    if !migrate_secret_field(secrets::PROXY_PASSWORD_KEY, &mut config.proxy_password) {
+        return 0;
+    }
+    persist_scrubbed_record(path, config);
+    log::info!("Migrated the proxy password into the OS keychain");
+    1
+}
+
+/// One-time migration of plaintext per-instance dashboard passwords into the
+/// OS keychain, keyed by instance id. Idempotent and cheap once done.
+fn migrate_manifest_secrets(manifest: &mut AppManifest, path: &Path) -> usize {
+    let mut migrated = 0usize;
+    for (id, instance) in manifest.instances.iter_mut() {
+        let key = secrets::instance_dashboard_password_key(id);
+        if migrate_secret_field(&key, &mut instance.dashboard_password) {
+            migrated += 1;
+        }
+    }
+    if migrated > 0 {
+        persist_scrubbed_record(path, manifest);
+        log::info!("Migrated {migrated} dashboard password(s) into the OS keychain");
+    }
+    migrated
+}
+
 fn load_or_init_config_value() -> Result<AppConfig> {
     let _guard = STORE_LOCK
         .lock()
@@ -314,7 +381,10 @@ fn load_or_init_config_value() -> Result<AppConfig> {
 
     let path = config_json_path();
     match read_json_text(&path)?.map(|text| serde_json::from_str::<AppConfig>(&text)) {
-        Some(Ok(config)) => Ok(config),
+        Some(Ok(mut config)) => {
+            migrate_config_secrets(&mut config, &path);
+            Ok(config)
+        }
         Some(Err(error)) => {
             log::warn!(
                 "Config record is corrupted JSON, resetting to default value: {}",
@@ -334,7 +404,8 @@ fn load_or_init_manifest_value() -> Result<AppManifest> {
     let path = manifest_json_path();
     let stored = read_json_text(&path)?.map(|text| serde_json::from_str::<AppManifest>(&text));
 
-    if let Some(Ok(manifest)) = stored {
+    if let Some(Ok(mut manifest)) = stored {
+        migrate_manifest_secrets(&mut manifest, &path);
         return Ok(manifest);
     }
 
@@ -371,6 +442,7 @@ where
             }
             None => AppConfig::default(),
         };
+    migrate_config_secrets(&mut config, &path);
 
     let result = f(&mut config)?;
     write_json_atomic(&path, &config)?;
@@ -399,6 +471,7 @@ where
             }
             None => AppManifest::default(),
         };
+    migrate_manifest_secrets(&mut manifest, &path);
 
     let result = f(&mut manifest)?;
     write_json_atomic(&path, &manifest)?;
@@ -450,7 +523,9 @@ pub struct InstanceConfig {
     #[serde(default = "default_auto_restart_notify")]
     pub auto_restart_notify: bool,
     /// AstrBot dashboard account used by the built-in chat. The credentials are
-    /// exchanged for a JWT on demand and never reach the webview.
+    /// exchanged for a JWT on demand and never reach the webview. The password
+    /// is stored in the OS keychain (see `utils::secrets`); this field only
+    /// carries legacy plaintext or the fallback while no keychain is usable.
     #[serde(default)]
     pub dashboard_username: String,
     #[serde(default)]
@@ -701,7 +776,10 @@ version = "v4.0.0"
 
     #[test]
     fn dashboard_credentials_default_to_empty_and_round_trip() -> Result<()> {
-        // Manifests saved before these fields existed must keep loading.
+        // Manifests saved before these fields existed must keep loading. A
+        // non-empty plaintext password is legacy input: the load path migrates
+        // it into the OS keychain and scrubs the field (see the migration
+        // tests below), so the field itself must keep (de)serializing.
         let manifest: AppManifest =
             serde_json::from_str(r#"{"instances":{"id":{"name":"main","version":"v4.29.4"}}}"#)?;
         let instance = manifest
@@ -790,6 +868,116 @@ version = "v4.0.0"
 
         assert_eq!(scrub_openapi_keys_at(&path)?, 0);
         assert_eq!(fs::read_to_string(&path)?, original);
+        Ok(())
+    }
+
+    #[test]
+    fn proxy_password_migrates_into_the_keychain_and_scrubs_the_record() -> Result<()> {
+        secrets::test_support::use_mock_store();
+        let dir = ScrubDir::new("config-migrate")?;
+        let path = dir.file("config");
+        fs::write(
+            &path,
+            r#"{"proxy_url":"http://proxy:7890","proxy_password":"p@ss"}"#,
+        )?;
+
+        let mut config: AppConfig = serde_json::from_str(&fs::read_to_string(&path)?)?;
+        assert_eq!(migrate_config_secrets(&mut config, &path), 1);
+        assert_eq!(config.proxy_password, "");
+        assert_eq!(
+            secrets::get_secret(secrets::PROXY_PASSWORD_KEY).as_deref(),
+            Some("p@ss")
+        );
+
+        let on_disk: AppConfig = serde_json::from_str(&fs::read_to_string(&path)?)?;
+        assert_eq!(on_disk.proxy_password, "");
+        assert_eq!(on_disk.proxy_url, "http://proxy:7890");
+
+        // Idempotent: nothing left to migrate and the record stays untouched.
+        let before = fs::read_to_string(&path)?;
+        assert_eq!(migrate_config_secrets(&mut config, &path), 0);
+        assert_eq!(fs::read_to_string(&path)?, before);
+        Ok(())
+    }
+
+    #[test]
+    fn manifest_passwords_migrate_into_the_keychain() -> Result<()> {
+        secrets::test_support::use_mock_store();
+        let dir = ScrubDir::new("manifest-migrate")?;
+        let path = dir.file("manifest");
+        fs::write(
+            &path,
+            r#"{"instances":{
+                "a":{"name":"main","version":"v4.29.4","dashboard_username":"admin","dashboard_password":"pw-a"},
+                "b":{"name":"alt","version":"v4.30.0","dashboard_password":"pw-b"},
+                "c":{"name":"clean","version":"v4.30.0"}
+            },"installed_versions":[],"tracked_instances_snapshot":[]}"#,
+        )?;
+
+        let mut manifest: AppManifest = serde_json::from_str(&fs::read_to_string(&path)?)?;
+        assert_eq!(migrate_manifest_secrets(&mut manifest, &path), 2);
+        assert!(manifest
+            .instances
+            .values()
+            .all(|instance| instance.dashboard_password.is_empty()));
+        assert_eq!(
+            secrets::get_secret(&secrets::instance_dashboard_password_key("a")).as_deref(),
+            Some("pw-a")
+        );
+        assert_eq!(
+            secrets::get_secret(&secrets::instance_dashboard_password_key("b")).as_deref(),
+            Some("pw-b")
+        );
+
+        let on_disk: AppManifest = serde_json::from_str(&fs::read_to_string(&path)?)?;
+        assert!(on_disk
+            .instances
+            .values()
+            .all(|instance| instance.dashboard_password.is_empty()));
+        assert_eq!(on_disk.instances["a"].dashboard_username, "admin");
+
+        // Idempotent: a second run migrates nothing and writes nothing.
+        let before = fs::read_to_string(&path)?;
+        assert_eq!(migrate_manifest_secrets(&mut manifest, &path), 0);
+        assert_eq!(fs::read_to_string(&path)?, before);
+        Ok(())
+    }
+
+    #[test]
+    fn failed_keychain_verification_keeps_the_plaintext() -> Result<()> {
+        let store = secrets::test_support::use_mock_store();
+        store.set_fail_mode(Some(secrets::test_support::FailMode::Reads));
+        let dir = ScrubDir::new("config-verify-fail")?;
+        let path = dir.file("config");
+        let original = r#"{"proxy_password":"keep-me"}"#;
+        fs::write(&path, original)?;
+
+        let mut config: AppConfig = serde_json::from_str(&fs::read_to_string(&path)?)?;
+        assert_eq!(migrate_config_secrets(&mut config, &path), 0);
+        assert_eq!(config.proxy_password, "keep-me");
+        assert_eq!(fs::read_to_string(&path)?, original);
+        Ok(())
+    }
+
+    #[test]
+    fn an_unavailable_keychain_keeps_plaintext_and_resolution_still_works() -> Result<()> {
+        let store = secrets::test_support::use_mock_store();
+        store.set_fail_mode(Some(secrets::test_support::FailMode::All));
+        let dir = ScrubDir::new("config-no-keychain")?;
+        let path = dir.file("config");
+        let original = r#"{"proxy_password":"p@ss"}"#;
+        fs::write(&path, original)?;
+
+        let mut config: AppConfig = serde_json::from_str(&fs::read_to_string(&path)?)?;
+        assert_eq!(migrate_config_secrets(&mut config, &path), 0);
+        assert_eq!(config.proxy_password, "p@ss");
+        assert_eq!(fs::read_to_string(&path)?, original);
+
+        // The plaintext fallback keeps proxy auth and the settings form working.
+        assert_eq!(
+            secrets::resolve_secret(secrets::PROXY_PASSWORD_KEY, &config.proxy_password),
+            "p@ss"
+        );
         Ok(())
     }
 
