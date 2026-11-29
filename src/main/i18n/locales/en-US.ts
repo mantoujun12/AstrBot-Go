@@ -134,6 +134,9 @@ const enUS = {
         checkInstanceUpdate: "Check for instance updates",
         checkInstanceUpdateHint:
           "Automatically check for newer AstrBot releases for instances and show upgrade actions",
+        checkComponentUpdate: "Check for component updates",
+        checkComponentUpdateHint:
+          "Automatically check for newer runtime component versions and show update actions on the Versions page",
         persistInstanceState: "Remember instance running state",
         persistInstanceStateHint:
           "Record running instances on exit and automatically restart them next time the launcher starts",
@@ -171,6 +174,10 @@ const enUS = {
       npmRegistry: "npm registry",
       pythonMirror: "Python runtime mirror",
       uvMirror: "uv mirror",
+      acceleration: "One-click acceleration",
+      accelerationHint:
+        "Apply the recommended mirrors to all download sources; turn off to restore the defaults",
+      accelerationFailed: "Some sources could not be applied: {sources}",
       allowLocalDnsProbe: "Allow local DNS redirect probes",
       allowLocalDnsProbeHint:
         "Only affects network source connectivity tests. Allows hostnames that resolve to local or private addresses; literal local addresses and localhost remain blocked.",
@@ -311,6 +318,11 @@ const enUS = {
       notInstalled: "Not installed",
       versionUnknown: "Unknown",
       prerelease: "Prerelease",
+      updateAvailable: "Update available",
+      updateCheckFailed: "Check failed",
+    },
+    updates: {
+      checking: "Checking for updates…",
     },
     installed: {
       empty: "No installed versions",
@@ -324,6 +336,8 @@ const enUS = {
     actions: {
       download: "Download",
       reinstall: "Redownload",
+      update: "Update",
+      updateTo: "Update to {version}",
       clearUvCache: "Clear uv cache",
       openFolder: "Open Folder",
       details: "Details",
@@ -333,11 +347,13 @@ const enUS = {
     },
     confirm: {
       titles: {
+        updateComponent: "Update Component",
         reinstallComponent: "Redownload Component",
         uninstallComponent: "Uninstall Component",
         uninstallVersion: "Uninstall Version",
       },
       messages: {
+        updateComponent: "{name} will be updated to {version} and the existing installation will be overwritten.",
         reinstallComponent: "{name} will be downloaded again and the existing installation will be overwritten.",
         uninstallComponent: "Uninstall {name}?",
         uninstallVersion: "Uninstall version {version}? Instances using this version will not be able to start.",

@@ -4,6 +4,7 @@ mod nodejs;
 mod python;
 mod registry;
 mod types;
+mod update_check;
 mod uv;
 mod version;
 
@@ -22,6 +23,9 @@ pub use node_shim::generate_shims;
 pub use nodejs::build_nodejs_env_vars;
 pub use python::{create_venv, get_python_for_version, pip_install_requirements};
 pub use types::{ComponentActionResult, ComponentId, ComponentsSnapshot, RuntimeStatus};
+pub use update_check::{
+    check_component_updates, init_component_updates_cache, ComponentUpdateCheckResult,
+};
 pub use uv::{clear_uv_cache, is_uv_installed, uv_sync};
 
 /// Serializes snapshot version probing against component directory mutations

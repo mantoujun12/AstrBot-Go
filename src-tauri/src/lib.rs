@@ -158,6 +158,7 @@ pub fn run() {
     tasks::initialize();
     scheduler::initialize();
     github::init_releases_cache();
+    component::init_component_updates_cache();
     validate_window_state();
 
     utils::log_bus::init_log_channel();
@@ -312,6 +313,7 @@ pub fn run() {
             commands::save_close_to_tray,
             commands::save_autostart_minimize_to_tray,
             commands::save_check_instance_update,
+            commands::save_check_component_update,
             commands::save_auto_check_launcher_update,
             commands::save_auto_update_launcher,
             commands::save_persist_instance_state,
@@ -338,6 +340,7 @@ pub fn run() {
             commands::install_component,
             commands::reinstall_component,
             commands::uninstall_component,
+            commands::check_component_updates,
             // GitHub
             commands::fetch_releases,
             commands::check_instance_updates,

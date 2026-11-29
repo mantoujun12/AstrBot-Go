@@ -57,6 +57,12 @@ export function saveCheckInstanceUpdate(
   return invoke("save_check_instance_update", { checkInstanceUpdate });
 }
 
+export function saveCheckComponentUpdate(
+  checkComponentUpdate: boolean,
+): Promise<void> {
+  return invoke("save_check_component_update", { checkComponentUpdate });
+}
+
 export function saveAutoCheckLauncherUpdate(
   autoCheckLauncherUpdate: boolean,
 ): Promise<void> {

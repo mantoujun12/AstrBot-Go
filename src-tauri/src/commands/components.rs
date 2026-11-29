@@ -81,3 +81,12 @@ pub async fn uninstall_component(
     )
     .await
 }
+
+#[tauri::command]
+pub async fn check_component_updates(
+    state: State<'_, AppState>,
+    force_refresh: Option<bool>,
+) -> Result<component::ComponentUpdateCheckResult> {
+    let client = state.client();
+    component::check_component_updates(&client, force_refresh.unwrap_or(false)).await
+}

@@ -6,6 +6,7 @@
 - Added OS notifications for resource threshold alerts and unexpected instance exits/restarts, plus task, scheduled-job, and launcher-update completions while the main window is hidden or unfocused, with master and per-category toggles in Settings.
 - Instance and launcher logs now persist to disk with size-based rotation, the Logs page shows history after a restart, startup failures include a recent log tail, and a redacted diagnostics bundle can be exported from the Logs page.
 - Scheduled and manual backups can now stop a running instance, back it up, and restart it automatically, so always-on instances can be backed up on a schedule.
+- Runtime components now surface available updates on the Versions page with a one-click update action, and a one-click acceleration toggle in Settings applies the recommended mirror set to all download sources.
 
 ## Fixed
 
@@ -24,6 +25,7 @@
 - 新增系统通知：资源超过阈值告警、实例意外退出与自动重启时立即通知，主窗口隐藏或未聚焦时通知任务、定时任务与启动器更新的完成结果，可在设置中按类别开关。
 - 实例与启动器日志现在会持久化到磁盘并按大小轮转，日志页在重启后仍可查看历史记录，启动失败时附带最近的日志尾部，并可在日志页导出已脱敏的诊断包。
 - 定时与手动备份现在可以自动停止运行中的实例、完成备份并重新启动，常驻实例也能按计划备份。
+- 版本页现在会提示运行组件的可用更新并支持一键更新，设置中新增一键加速开关，可为所有下载源一键应用推荐镜像。
 
 ## 修复
 

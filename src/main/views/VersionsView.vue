@@ -16,6 +16,7 @@ import {
   uninstallComponent,
 } from "../services/components";
 import { isDownloadCancelled, toUserMessage } from "../services/errors";
+import { checkComponentUpdates } from "../services/updates";
 import {
   cancelVersionDownload,
   fetchReleases,
@@ -32,6 +33,8 @@ import type {
   ComponentId,
   ComponentRuntimeStatus,
   ComponentStatus,
+  ComponentUpdateCheckResult,
+  ComponentUpdateInfo,
   DownloadProgress,
   GitHubRelease,
   InstanceStatus,
@@ -58,10 +61,20 @@ const releases = ref<GitHubRelease[]>([]);
 const releasesLoading = ref(false);
 const releasesError = ref<string | null>(null);
 
+const componentUpdates = ref<ComponentUpdateCheckResult | null>(null);
+const componentUpdatesLoading = ref(false);
+const componentUpdatesError = ref<string | null>(null);
+
 const notesOpen = ref(false);
 const notesRelease = ref<GitHubRelease | null>(null);
 
 type PendingAction =
+  | {
+      kind: "update-component";
+      id: ComponentId;
+      name: string;
+      version: string;
+    }
   | { kind: "reinstall-component"; id: ComponentId; name: string }
   | { kind: "uninstall-component"; id: ComponentId; name: string }
   | { kind: "uninstall-version"; version: string };
@@ -77,6 +90,8 @@ interface ComponentRow {
   inlineVersions: string[];
   /** Installed single runtime whose version could not be detected. */
   inlineVersionMissing: boolean;
+  /** Update check outcome for this component, when one ran. */
+  update: ComponentUpdateInfo | null;
   progress: DownloadProgress | null;
   busy: boolean;
 }
@@ -108,6 +123,14 @@ function releaseSize(release: GitHubRelease): number {
   return zipAsset?.size ?? release.assets[0]?.size ?? 0;
 }
 
+const componentUpdatesById = computed(() => {
+  const map = new Map<string, ComponentUpdateInfo>();
+  for (const info of componentUpdates.value?.components ?? []) {
+    map.set(info.component_id, info);
+  }
+  return map;
+});
+
 const componentRows = computed<ComponentRow[]>(() =>
   components.value.map((status) => {
     const componentId = isComponentId(status.id) ? status.id : null;
@@ -125,6 +148,7 @@ const componentRows = computed<ComponentRow[]>(() =>
         !multiRuntime &&
         status.installed &&
         status.runtimes.every((runtime) => !runtime.version),
+      update: componentUpdatesById.value.get(status.id) ?? null,
       progress: downloads.value[status.id] ?? null,
       busy: componentId !== null && isBusy(`component:${componentId}`),
     };
@@ -196,6 +220,8 @@ const confirmOpen = computed({
 
 const confirmTitle = computed(() => {
   switch (pendingAction.value?.kind) {
+    case "update-component":
+      return t("versions.confirm.titles.updateComponent");
     case "reinstall-component":
       return t("versions.confirm.titles.reinstallComponent");
     case "uninstall-component":
@@ -213,6 +239,11 @@ const confirmMessage = computed(() => {
     return "";
   }
   switch (action.kind) {
+    case "update-component":
+      return t("versions.confirm.messages.updateComponent", {
+        name: action.name,
+        version: action.version,
+      });
     case "reinstall-component":
       return t("versions.confirm.messages.reinstallComponent", {
         name: action.name,
@@ -230,6 +261,8 @@ const confirmMessage = computed(() => {
 
 const confirmLabel = computed(() => {
   switch (pendingAction.value?.kind) {
+    case "update-component":
+      return t("versions.actions.update");
     case "reinstall-component":
       return t("versions.actions.reinstall");
     case "uninstall-component":
@@ -240,11 +273,19 @@ const confirmLabel = computed(() => {
   }
 });
 
-const confirmColor = computed(() =>
-  pendingAction.value?.kind === "reinstall-component" ? "primary" : "error",
-);
+const confirmColor = computed(() => {
+  switch (pendingAction.value?.kind) {
+    case "update-component":
+      return "warning";
+    case "reinstall-component":
+      return "primary";
+    default:
+      return "error";
+  }
+});
 
 let releasesRequest = 0;
+let componentUpdatesRequest = 0;
 
 async function loadReleases(forceRefresh = false): Promise<void> {
   const request = ++releasesRequest;
@@ -267,12 +308,35 @@ async function loadReleases(forceRefresh = false): Promise<void> {
   }
 }
 
+async function loadComponentUpdates(forceRefresh = false): Promise<void> {
+  const request = ++componentUpdatesRequest;
+  componentUpdatesLoading.value = true;
+  componentUpdatesError.value = null;
+
+  try {
+    const result = await checkComponentUpdates(forceRefresh);
+    if (request === componentUpdatesRequest) {
+      componentUpdates.value = result;
+    }
+  } catch (cause) {
+    if (request === componentUpdatesRequest) {
+      componentUpdatesError.value = toUserMessage(cause);
+    }
+  } finally {
+    if (request === componentUpdatesRequest) {
+      componentUpdatesLoading.value = false;
+    }
+  }
+}
+
 onMounted(() => {
   void loadReleases();
+  void loadComponentUpdates();
 });
 
 function handleRefresh(): void {
   void loadReleases(true);
+  void loadComponentUpdates(true);
   void refreshSnapshot();
 }
 
@@ -282,6 +346,21 @@ function retrySnapshot(): void {
 
 function retryReleases(): void {
   void loadReleases(true);
+}
+
+function retryComponentUpdates(): void {
+  void loadComponentUpdates(true);
+}
+
+function requestUpdateComponent(
+  id: string,
+  name: string,
+  version: string,
+): void {
+  if (!isComponentId(id)) {
+    return;
+  }
+  pendingAction.value = { kind: "update-component", id, name, version };
 }
 
 function requestReinstallComponent(id: string, name: string): void {
@@ -342,6 +421,9 @@ async function runComponentCommand(
     versions: result.versions.join(", "),
   });
   showToast(text, "success");
+  // Component mutations invalidate detected versions; re-check against the
+  // cached latest versions so update badges settle without another fetch.
+  void loadComponentUpdates();
   return true;
 }
 
@@ -367,6 +449,13 @@ async function handleConfirm(): Promise<void> {
 
   let ok = false;
   switch (action.kind) {
+    case "update-component":
+      // Updating reuses the reinstall flow: it always downloads the latest
+      // version through the same commands and progress surface.
+      ok = await runComponentCommand(action.id, () =>
+        reinstallComponent(action.id),
+      );
+      break;
     case "reinstall-component":
       ok = await runComponentCommand(action.id, () =>
         reinstallComponent(action.id),
@@ -505,7 +594,34 @@ function openReleaseNotes(release: GitHubRelease): void {
         <h2 class="page-section-title version-section-title">
           {{ t("versions.sections.components") }}
         </h2>
+        <v-progress-circular
+          v-if="componentUpdatesLoading"
+          indeterminate
+          color="primary"
+          size="14"
+          width="2"
+          :aria-label="t('versions.updates.checking')"
+        />
       </div>
+      <v-alert
+        v-if="componentUpdatesError"
+        class="component-update-alert"
+        type="error"
+        variant="tonal"
+        density="comfortable"
+      >
+        {{ componentUpdatesError }}
+        <template #append>
+          <v-btn
+            size="small"
+            variant="text"
+            :loading="componentUpdatesLoading"
+            @click="retryComponentUpdates"
+          >
+            {{ t("common.actions.retry") }}
+          </v-btn>
+        </template>
+      </v-alert>
       <div
         v-if="snapshotLoading && componentRows.length === 0"
         class="page-card version-card"
@@ -559,6 +675,29 @@ function openReleaseNotes(release: GitHubRelease): void {
             >
               {{ t("versions.status.versionUnknown") }}
             </v-chip>
+            <v-chip
+              v-if="row.update?.state === 'available'"
+              size="x-small"
+              color="warning"
+              variant="tonal"
+            >
+              {{ t("versions.status.updateAvailable") }}
+            </v-chip>
+            <v-tooltip
+              v-else-if="row.update?.state === 'error'"
+              :text="row.update.error ?? ''"
+            >
+              <template #activator="{ props: tooltipProps }">
+                <v-chip
+                  v-bind="tooltipProps"
+                  size="x-small"
+                  color="secondary"
+                  variant="tonal"
+                >
+                  {{ t("versions.status.updateCheckFailed") }}
+                </v-chip>
+              </template>
+            </v-tooltip>
           </div>
           <div class="component-card__sub page-anywhere">
             {{
@@ -621,6 +760,29 @@ function openReleaseNotes(release: GitHubRelease): void {
                 {{ t("versions.actions.download") }}
               </v-btn>
               <template v-else>
+                <v-btn
+                  v-if="
+                    row.update?.state === 'available' &&
+                    row.update.latest_version
+                  "
+                  size="small"
+                  variant="tonal"
+                  color="warning"
+                  :disabled="row.busy"
+                  @click="
+                    requestUpdateComponent(
+                      row.status.id,
+                      row.status.display_name,
+                      row.update.latest_version ?? '',
+                    )
+                  "
+                >
+                  {{
+                    t("versions.actions.updateTo", {
+                      version: row.update.latest_version,
+                    })
+                  }}
+                </v-btn>
                 <v-btn
                   size="small"
                   variant="tonal"
@@ -951,6 +1113,10 @@ function openReleaseNotes(release: GitHubRelease): void {
 
 .version-alert {
   margin: 14px;
+}
+
+.component-update-alert {
+  margin-bottom: 12px;
 }
 
 .version-rows {

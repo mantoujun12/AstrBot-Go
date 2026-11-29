@@ -155,3 +155,45 @@ export const NETWORK_SOURCES: NetworkSourceDefinition[] = [
     ],
   },
 ];
+
+/** Trim and drop trailing slashes so saved values compare equal to presets. */
+function normalizeSourceValue(value: string): string {
+  return value.trim().replace(/\/+$/, "");
+}
+
+/** The recommended mirror for each source: the first preset in its list. */
+export function recommendedNetworkSourceValues(): Record<
+  NetworkSourceKey,
+  string
+> {
+  const values = {} as Record<NetworkSourceKey, string>;
+  for (const definition of NETWORK_SOURCES) {
+    values[definition.key] = definition.presets[0]?.value ?? "";
+  }
+  return values;
+}
+
+/** Values written when acceleration is off: empty means the official source. */
+export function defaultNetworkSourceValues(): Record<NetworkSourceKey, string> {
+  const values = {} as Record<NetworkSourceKey, string>;
+  for (const definition of NETWORK_SOURCES) {
+    values[definition.key] = "";
+  }
+  return values;
+}
+
+/**
+ * One-click acceleration reads as "on" only when every source uses its
+ * recommended mirror; any custom or mixed configuration reads as "off".
+ */
+export function isAccelerationApplied(
+  values: Record<NetworkSourceKey, string>,
+): boolean {
+  return NETWORK_SOURCES.every((definition) => {
+    const recommended = definition.presets[0]?.value ?? "";
+    return (
+      normalizeSourceValue(values[definition.key] ?? "") ===
+      normalizeSourceValue(recommended)
+    );
+  });
+}

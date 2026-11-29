@@ -129,6 +129,9 @@ pub struct AppConfig {
     pub autostart_minimize_to_tray: bool,
     #[serde(default = "default_true")]
     pub check_instance_update: bool,
+    /// Check runtime components (Node.js, uv, Python 3.12) for updates.
+    #[serde(default = "default_true")]
+    pub check_component_update: bool,
     /// Check the launcher's own releases when the app starts.
     #[serde(default = "default_true")]
     pub auto_check_launcher_update: bool,
@@ -192,6 +195,7 @@ impl Default for AppConfig {
             tray_panel_height: None,
             autostart_minimize_to_tray: false,
             check_instance_update: true,
+            check_component_update: true,
             auto_check_launcher_update: true,
             auto_update_launcher: false,
             persist_instance_state: false,
@@ -638,6 +642,19 @@ mod tests {
         )?;
         assert!(!stored.auto_check_launcher_update);
         assert!(stored.auto_update_launcher);
+        Ok(())
+    }
+
+    #[test]
+    fn component_update_check_defaults_to_enabled_on_old_configs() -> Result<()> {
+        // Configs written before the component update check existed must load
+        // with the check enabled.
+        let config: AppConfig = serde_json::from_str("{}")?;
+        assert!(config.check_component_update);
+        assert!(AppConfig::default().check_component_update);
+
+        let stored: AppConfig = serde_json::from_str(r#"{"check_component_update":false}"#)?;
+        assert!(!stored.check_component_update);
         Ok(())
     }
 

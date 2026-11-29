@@ -125,6 +125,8 @@ const zhCN = {
         "notificationCompletionsHint": "主窗口隐藏或未聚焦时，通知任务、定时任务与启动器更新的完成结果",
         "checkInstanceUpdate": "检查实例更新",
         "checkInstanceUpdateHint": "自动检测已创建的实例是否有可用的 AstrBot 新版本，并在实例列表提供升级入口",
+        "checkComponentUpdate": "检查组件更新",
+        "checkComponentUpdateHint": "自动检测运行组件是否有新版本，并在版本页提供更新入口",
         "persistInstanceState": "记住实例运行状态",
         "persistInstanceStateHint": "退出启动器时记录正在运行的实例，并在下次启动时自动恢复运行",
         "ignoreExternalPath": "忽略外部路径",
@@ -157,6 +159,9 @@ const zhCN = {
       "npmRegistry": "npm 镜像源",
       "pythonMirror": "Python 运行时镜像",
       "uvMirror": "uv 镜像",
+      "acceleration": "一键加速",
+      "accelerationHint": "为所有下载源应用推荐镜像，关闭后恢复默认源",
+      "accelerationFailed": "部分源应用失败：{sources}",
       "allowLocalDnsProbe": "允许本地 DNS 重定向探测",
       "allowLocalDnsProbeHint": "仅影响网络源连通性测试，允许解析到本地或私有地址的域名；直连本地地址和 localhost 仍会被拒绝。",
       "sources": {
@@ -291,7 +296,12 @@ const zhCN = {
       "installed": "已安装",
       "notInstalled": "未安装",
       "versionUnknown": "未知",
-      "prerelease": "预发行"
+      "prerelease": "预发行",
+      "updateAvailable": "可更新",
+      "updateCheckFailed": "检查失败"
+    },
+    "updates": {
+      "checking": "正在检查更新…"
     },
     "installed": {
       "empty": "暂无已安装版本",
@@ -305,6 +315,8 @@ const zhCN = {
     "actions": {
       "download": "下载",
       "reinstall": "重新下载",
+      "update": "更新",
+      "updateTo": "更新到 {version}",
       "clearUvCache": "清理 uv 缓存",
       "openFolder": "打开所在文件夹",
       "details": "详情",
@@ -314,11 +326,13 @@ const zhCN = {
     },
     "confirm": {
       "titles": {
+        "updateComponent": "更新组件",
         "reinstallComponent": "重新下载组件",
         "uninstallComponent": "卸载组件",
         "uninstallVersion": "卸载版本"
       },
       "messages": {
+        "updateComponent": "将更新 {name} 至 {version}，现有安装会被覆盖。",
         "reinstallComponent": "将重新下载 {name}，现有安装会被覆盖。",
         "uninstallComponent": "确定要卸载 {name} 吗？",
         "uninstallVersion": "确定要卸载版本 {version} 吗？正在使用该版本的实例将无法启动。"

@@ -134,6 +134,9 @@ const ruRU = {
         checkInstanceUpdate: "Проверять обновления экземпляров",
         checkInstanceUpdateHint:
           "Автоматически проверять наличие новых версий AstrBot для экземпляров и предлагать обновление",
+        checkComponentUpdate: "Проверять обновления компонентов",
+        checkComponentUpdateHint:
+          "Автоматически проверять наличие новых версий компонентов и предлагать обновление на странице версий",
         persistInstanceState: "Запоминать состояние экземпляров",
         persistInstanceStateHint:
           "Сохранять список работающих экземпляров при выходе и автоматически запускать их при следующем старте",
@@ -172,6 +175,10 @@ const ruRU = {
       npmRegistry: "Реестр npm",
       pythonMirror: "Зеркало среды выполнения Python",
       uvMirror: "Зеркало uv",
+      acceleration: "Ускорение в один клик",
+      accelerationHint:
+        "Применить рекомендуемые зеркала ко всем источникам загрузки; выключите, чтобы вернуть значения по умолчанию",
+      accelerationFailed: "Не удалось применить часть источников: {sources}",
       allowLocalDnsProbe: "Разрешить локальные DNS-перенаправления при проверке",
       allowLocalDnsProbeHint:
         "Влияет только на проверку доступности сетевых источников. Разрешает домены, указывающие на локальные или частные адреса; прямые локальные адреса и localhost по-прежнему блокируются.",
@@ -323,6 +330,11 @@ const ruRU = {
       notInstalled: "Не установлено",
       versionUnknown: "Неизвестно",
       prerelease: "Предварительная версия",
+      updateAvailable: "Доступно обновление",
+      updateCheckFailed: "Ошибка проверки",
+    },
+    updates: {
+      checking: "Проверка обновлений…",
     },
     installed: {
       empty: "Нет установленных версий",
@@ -336,6 +348,8 @@ const ruRU = {
     actions: {
       download: "Скачать",
       reinstall: "Скачать заново",
+      update: "Обновить",
+      updateTo: "Обновить до {version}",
       clearUvCache: "Очистить кэш uv",
       openFolder: "Открыть папку",
       details: "Подробности",
@@ -345,11 +359,14 @@ const ruRU = {
     },
     confirm: {
       titles: {
+        updateComponent: "Обновление компонента",
         reinstallComponent: "Повторная загрузка компонента",
         uninstallComponent: "Удаление компонента",
         uninstallVersion: "Удаление версии",
       },
       messages: {
+        updateComponent:
+          "Компонент {name} будет обновлён до {version}. Текущая установка будет перезаписана.",
         reinstallComponent:
           "Компонент {name} будет загружен заново. Текущая установка будет перезаписана.",
         uninstallComponent: "Удалить компонент {name}?",

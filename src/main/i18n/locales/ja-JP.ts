@@ -133,6 +133,9 @@ const jaJP = {
         checkInstanceUpdate: "インスタンスの更新を確認",
         checkInstanceUpdateHint:
           "インスタンスで利用可能な新しい AstrBot バージョンを自動確認し、アップグレード操作を表示します",
+        checkComponentUpdate: "コンポーネントの更新を確認",
+        checkComponentUpdateHint:
+          "ランタイムコンポーネントの新しいバージョンを自動確認し、バージョンページで更新操作を表示します",
         persistInstanceState: "インスタンスの実行状態を記憶",
         persistInstanceStateHint:
           "終了時に実行中だったインスタンスを記録し、次回起動時に自動で再起動します",
@@ -170,6 +173,10 @@ const jaJP = {
       npmRegistry: "npm レジストリ",
       pythonMirror: "Python ランタイムミラー",
       uvMirror: "uv ミラー",
+      acceleration: "ワンクリック加速",
+      accelerationHint:
+        "すべてのダウンロードソースに推奨ミラーを適用します。オフにするとデフォルトに戻ります",
+      accelerationFailed: "一部のソースを適用できませんでした：{sources}",
       allowLocalDnsProbe: "ローカル DNS リダイレクトのプローブを許可",
       allowLocalDnsProbeHint:
         "ネットワークソースの接続テストにのみ影響します。ローカルまたはプライベートアドレスに解決されるドメイン名を許可しますが、直接指定されたローカルアドレスと localhost は引き続き拒否されます。",
@@ -310,6 +317,11 @@ const jaJP = {
       notInstalled: "未インストール",
       versionUnknown: "不明",
       prerelease: "プレリリース",
+      updateAvailable: "更新あり",
+      updateCheckFailed: "チェック失敗",
+    },
+    updates: {
+      checking: "更新を確認しています…",
     },
     installed: {
       empty: "インストール済みのバージョンはありません",
@@ -323,6 +335,8 @@ const jaJP = {
     actions: {
       download: "ダウンロード",
       reinstall: "再ダウンロード",
+      update: "更新",
+      updateTo: "{version} に更新",
       clearUvCache: "uv キャッシュをクリア",
       openFolder: "保存先フォルダーを開く",
       details: "詳細",
@@ -332,11 +346,13 @@ const jaJP = {
     },
     confirm: {
       titles: {
+        updateComponent: "コンポーネントを更新",
         reinstallComponent: "コンポーネントを再ダウンロード",
         uninstallComponent: "コンポーネントをアンインストール",
         uninstallVersion: "バージョンをアンインストール",
       },
       messages: {
+        updateComponent: "{name} を {version} に更新します。既存のインストールは上書きされます。",
         reinstallComponent: "{name} を再ダウンロードします。既存のインストールは上書きされます。",
         uninstallComponent: "{name} をアンインストールしますか？",
         uninstallVersion: "バージョン {version} をアンインストールしますか？このバージョンを使用中のインスタンスは起動できなくなります。",
