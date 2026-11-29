@@ -2,7 +2,7 @@ use super::download_task_spec;
 use super::AppState;
 use crate::download;
 use crate::download_control;
-use crate::error::Result;
+use crate::error::{AppError, Result};
 use crate::github::GitHubRelease;
 use crate::tasks;
 use tauri::{AppHandle, State};
@@ -46,5 +46,7 @@ pub fn cancel_download(id: String) {
 
 #[tauri::command]
 pub async fn uninstall_version(version: String) -> Result<()> {
-    download::remove_version(&version)
+    tokio::task::spawn_blocking(move || download::remove_version(&version))
+        .await
+        .map_err(|e| AppError::process(format!("Uninstall version task panicked: {e}")))?
 }
