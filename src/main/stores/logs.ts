@@ -36,7 +36,7 @@ function enqueue(entry: LogEntry): void {
   }
 }
 
-export function initLogStore(): Promise<void> {
+function initLogStore(): Promise<void> {
   if (initPromise) {
     return initPromise;
   }

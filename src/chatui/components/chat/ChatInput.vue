@@ -955,9 +955,10 @@ async function fetchCommands() {
       cid && cid !== "default" ? cid : undefined,
     );
     if (res.data.status === "ok") {
-      allCommands.value = res.data.data.items || [];
+      const payload = res.data.data as { items?: CommandItem[]; wake_prefix?: string[] };
+      allCommands.value = payload.items || [];
       // 读取当前配置的唤醒词列表，用于指令候选的触发前缀
-      const prefixes: string[] = res.data.data.wake_prefix || [];
+      const prefixes: string[] = payload.wake_prefix || [];
       if (prefixes && prefixes.length > 0) {
         wakePrefixes.value = prefixes;
       }

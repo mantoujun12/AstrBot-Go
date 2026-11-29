@@ -62,7 +62,7 @@ async function handleTaskError(action: () => Promise<void>): Promise<void> {
   }
 }
 
-export function initTaskStore(): Promise<void> {
+function initTaskStore(): Promise<void> {
   if (initPromise) {
     return initPromise;
   }

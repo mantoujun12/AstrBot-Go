@@ -76,8 +76,12 @@ import {
   payloadText,
   upsertToolCall,
   type ChatRecord,
-  type MessagePart,
   type ChatThread,
+  type HistoryRecord,
+  type HistoryRecordContent,
+  type MessagePart,
+  type StreamFrame,
+  type StreamFrameData,
 } from "@/composables/useMessages";
 import { useI18n, useModuleI18n } from "@/i18n/composables";
 import ChatMessageList from "@/components/chat/ChatMessageList.vue";
@@ -115,8 +119,9 @@ provide(viewActionKey, (viewId, input) => {
   activeBotRecord.value = botRecord;
   sending.value = true;
   return streamViewAction(viewId, input, (payload) => {
-    if (payload.type === "run_started") return;
-    if (!visible && payload.type !== "end" && payload.type !== "user_message_saved") {
+    const frame = payload as StreamFrame;
+    if (frame.type === "run_started") return;
+    if (!visible && frame.type !== "end" && frame.type !== "user_message_saved") {
       messages.value.push(botRecord);
       visible = true;
     }
@@ -148,7 +153,8 @@ function close() {
 async function loadThread(threadId: string) {
   try {
     const response = await chatApi.getThread(threadId);
-    const history = response.data?.data?.history || [];
+    const payload = (response.data?.data || {}) as { history?: unknown[] };
+    const history = payload.history || [];
     messages.value = history.map(normalizeRecord);
     scrollToBottom();
   } catch (error) {
@@ -271,7 +277,8 @@ async function handleButtonClick(payload: {
       throw new Error(`Thread button request failed: ${response.status}`);
     }
     await readSseStream(response.body, (streamPayload) => {
-      const type = streamPayload?.type || streamPayload?.t;
+      const frame = streamPayload as StreamFrame | null | undefined;
+      const type = frame?.type || frame?.t;
       if (type !== "end" && type !== "user_message_saved") {
         showBotRecord();
       }
@@ -288,16 +295,17 @@ async function handleButtonClick(payload: {
   }
 }
 
-function normalizeRecord(record: any): ChatRecord {
-  const content = record.content || {};
+function normalizeRecord(record: unknown): ChatRecord {
+  const source = record as HistoryRecord;
+  const content = (source.content || {}) as HistoryRecordContent;
   const normalizedMessage = normalizeMessageParts(
     content.message || [],
     content.reasoning || "",
   );
   return {
-    ...record,
+    ...source,
     content: {
-      type: content.type || (record.sender_id === "bot" ? "bot" : "user"),
+      type: content.type || (source.sender_id === "bot" ? "bot" : "user"),
       message: normalizedMessage,
       reasoning: extractReasoningText(
         normalizedMessage,
@@ -311,7 +319,7 @@ function normalizeRecord(record: any): ChatRecord {
 
 async function readSseStream(
   stream: ReadableStream<Uint8Array>,
-  onPayload: (payload: any) => void,
+  onPayload: (payload: unknown) => void,
 ) {
   const reader = stream.getReader();
   const decoder = new TextDecoder();
@@ -341,42 +349,44 @@ async function readSseStream(
 function processPayload(
   botRecord: ChatRecord,
   userRecord: ChatRecord | undefined,
-  payload: any,
+  payload: unknown,
 ) {
+  const frame = payload as StreamFrame | null | undefined;
   const normalized =
-    payload?.ct === "chat"
-      ? { ...payload, type: payload.type || payload.t }
-      : payload;
-  const type = normalized?.type || normalized?.t;
+    frame?.ct === "chat"
+      ? { ...frame, type: frame.type || frame.t }
+      : frame;
+  const type = (normalized?.type || normalized?.t) as string;
   const chainType = normalized?.chain_type;
   const data = normalized?.data ?? "";
+  const dataRecord = data as StreamFrameData;
 
   if (type === "session_id" || type === "session_bound") return;
 
   if (type === "user_message_saved") {
     if (!userRecord) return;
-    userRecord.id = data?.id || userRecord.id;
-    userRecord.created_at = data?.created_at || userRecord.created_at;
+    userRecord.id = dataRecord?.id || userRecord.id;
+    userRecord.created_at = dataRecord?.created_at || userRecord.created_at;
     userRecord.turn_id =
-      data?.turn_id || userRecord.turn_id;
+      dataRecord?.turn_id || userRecord.turn_id;
     return;
   }
 
   if (type === "message_saved") {
     markMessageStarted(botRecord);
-    botRecord.id = data?.id || botRecord.id;
-    botRecord.created_at = data?.created_at || botRecord.created_at;
+    botRecord.id = dataRecord?.id || botRecord.id;
+    botRecord.created_at = dataRecord?.created_at || botRecord.created_at;
     botRecord.turn_id =
-      data?.turn_id || botRecord.turn_id;
-    if (data?.refs) {
-      botRecord.content.refs = data.refs;
+      dataRecord?.turn_id || botRecord.turn_id;
+    if (dataRecord?.refs) {
+      botRecord.content.refs = dataRecord.refs;
     }
     return;
   }
 
   if (type === "agent_stats" || chainType === "agent_stats") {
     markMessageStarted(botRecord);
-    botRecord.content.agentStats = data;
+    botRecord.content.agentStats = dataRecord;
     return;
   }
 
@@ -425,7 +435,7 @@ function processPayload(
       finishToolCall(botRecord, parseJsonSafe(data));
       return;
     }
-    appendPlain(botRecord, payloadText(data), normalized.streaming !== false);
+    appendPlain(botRecord, payloadText(data), (normalized as StreamFrame).streaming !== false);
     return;
   }
 

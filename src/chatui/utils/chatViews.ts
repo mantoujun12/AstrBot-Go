@@ -59,15 +59,16 @@ export const workbenchKey: InjectionKey<
 export function streamViewAction(
   viewId: string,
   input: ViewActionInput,
-  onPayload: (payload: any) => void,
+  onPayload: (payload: unknown) => void,
   onEnd: () => void,
 ): Promise<ViewReceipt> {
   return new Promise((resolve, reject) => {
     let acknowledged = false;
-    const receive = (payload: any) => {
-      if (payload.type === "ui_action_result") {
+    const receive = (payload: unknown) => {
+      const frame = payload as { type?: unknown; data?: unknown };
+      if (frame.type === "ui_action_result") {
         acknowledged = true;
-        resolve(payload.data);
+        resolve(frame.data as ViewReceipt);
       } else {
         onPayload(payload);
       }

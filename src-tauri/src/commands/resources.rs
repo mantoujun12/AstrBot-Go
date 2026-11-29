@@ -45,17 +45,21 @@ pub async fn set_resource_alert_threshold(
 
     let stored = thresholds.clone();
     let id = instance_id.clone();
-    with_manifest_mut(move |manifest| {
-        let instance = manifest
-            .instances
-            .get_mut(&id)
-            .ok_or_else(|| AppError::instance_not_found(&id))?;
-        instance.resource_alert_enabled = stored.enabled;
-        instance.resource_alert_cpu_percent = Some(stored.cpu_percent);
-        instance.resource_alert_memory_bytes = Some(stored.memory_bytes);
-        instance.resource_alert_disk_bytes = Some(stored.disk_bytes);
-        Ok(())
-    })?;
+    tokio::task::spawn_blocking(move || {
+        with_manifest_mut(move |manifest| {
+            let instance = manifest
+                .instances
+                .get_mut(&id)
+                .ok_or_else(|| AppError::instance_not_found(&id))?;
+            instance.resource_alert_enabled = stored.enabled;
+            instance.resource_alert_cpu_percent = Some(stored.cpu_percent);
+            instance.resource_alert_memory_bytes = Some(stored.memory_bytes);
+            instance.resource_alert_disk_bytes = Some(stored.disk_bytes);
+            Ok(())
+        })
+    })
+    .await
+    .map_err(|e| AppError::process(format!("Save resource threshold task panicked: {e}")))??;
 
     if state
         .process_manager
@@ -80,23 +84,27 @@ pub async fn get_resource_alert_threshold(
     instance_id: String,
 ) -> Result<crate::process::ResourceAlertThreshold> {
     validate_instance_id(&instance_id)?;
-    let manifest = load_manifest()?;
-    let instance = manifest
-        .instances
-        .get(&instance_id)
-        .ok_or_else(|| AppError::instance_not_found(&instance_id))?;
+    tokio::task::spawn_blocking(move || {
+        let manifest = load_manifest()?;
+        let instance = manifest
+            .instances
+            .get(&instance_id)
+            .ok_or_else(|| AppError::instance_not_found(&instance_id))?;
 
-    let defaults = crate::process::ResourceAlertThreshold::default();
-    Ok(crate::process::ResourceAlertThreshold {
-        enabled: instance.resource_alert_enabled,
-        cpu_percent: instance
-            .resource_alert_cpu_percent
-            .unwrap_or(defaults.cpu_percent),
-        memory_bytes: instance
-            .resource_alert_memory_bytes
-            .unwrap_or(defaults.memory_bytes),
-        disk_bytes: instance
-            .resource_alert_disk_bytes
-            .unwrap_or(defaults.disk_bytes),
+        let defaults = crate::process::ResourceAlertThreshold::default();
+        Ok(crate::process::ResourceAlertThreshold {
+            enabled: instance.resource_alert_enabled,
+            cpu_percent: instance
+                .resource_alert_cpu_percent
+                .unwrap_or(defaults.cpu_percent),
+            memory_bytes: instance
+                .resource_alert_memory_bytes
+                .unwrap_or(defaults.memory_bytes),
+            disk_bytes: instance
+                .resource_alert_disk_bytes
+                .unwrap_or(defaults.disk_bytes),
+        })
     })
+    .await
+    .map_err(|e| AppError::process(format!("Read resource threshold task panicked: {e}")))?
 }

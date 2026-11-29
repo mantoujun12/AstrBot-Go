@@ -19,11 +19,11 @@ const LIGHT_WINDOW_BACKGROUND: tauri::window::Color = tauri::window::Color(255, 
 const DARK_WINDOW_BACKGROUND: tauri::window::Color = tauri::window::Color(36, 36, 36, 255);
 const TRANSPARENT_WINDOW_BACKGROUND: tauri::window::Color = tauri::window::Color(0, 0, 0, 0);
 
-// Used only by Windows-only DWM/Mica gating; dead on other cfg targets.
-#[allow(dead_code)]
+/// Windows 11 RTM build, the minimum for Mica system backdrops.
+#[cfg(target_os = "windows")]
 const WINDOWS_11_FIRST_BUILD: u32 = 22000;
-// Reserved for Windows 11 22H2 build detection / DWM gating.
-#[allow(dead_code)]
+/// Windows 11 22H2 build, the minimum for Mica Alt (`DWMSBT_TABBEDWINDOW`).
+#[cfg(target_os = "windows")]
 const WINDOWS_11_22H2_BUILD: u32 = 22621;
 
 /// Origins the launcher window itself is served from across platforms and
@@ -711,21 +711,19 @@ mod tests {
     fn webui_session_bridge_script_trusts_dev_origin_only_in_debug_builds() {
         let script = webui_session_bridge_script();
 
-        assert!(!script.contains("__ALLOWED_ORIGINS__"));
-        for origin in [
-            "http://tauri.localhost",
-            "https://tauri.localhost",
-            "tauri://localhost",
-        ] {
-            assert!(
-                script.contains(&format!("\"{origin}\"")),
-                "missing trusted launcher origin: {origin}"
-            );
+        // The build-mode-specific array must replace the placeholder; a
+        // leftover token is a ReferenceError inside the WebUI frame.
+        let mut expected = LAUNCHER_ORIGINS.to_vec();
+        if !cfg!(debug_assertions) {
+            expected.retain(|origin| *origin != "http://localhost:1420");
         }
-        assert_eq!(
-            script.contains("http://localhost:1420"),
-            cfg!(debug_assertions),
-            "the Vite dev origin must only be trusted in debug builds"
+        let literals: Vec<String> = expected
+            .iter()
+            .map(|origin| format!("{origin:?}"))
+            .collect();
+        assert!(
+            script.contains(&format!("var ALLOWED_ORIGINS = [{}];", literals.join(", "))),
+            "unexpected trusted origins in bridge script: {script}"
         );
     }
 }

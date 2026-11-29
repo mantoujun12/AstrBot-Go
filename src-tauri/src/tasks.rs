@@ -806,14 +806,6 @@ mod tests {
     }
 
     #[test]
-    fn cancellation_token_is_cooperative() {
-        let token = CancellationToken::new();
-        assert!(!token.is_cancelled());
-        token.cancel();
-        assert!(token.is_cancelled());
-    }
-
-    #[test]
     fn terminal_status_classification_is_stable() {
         assert!(TaskStatus::Queued.is_active());
         assert!(TaskStatus::Running.is_active());

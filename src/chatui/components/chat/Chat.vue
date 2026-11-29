@@ -582,6 +582,7 @@ import {
   type ProviderMetadataSource,
 } from "@/utils/providerMetadata";
 import { useToast } from "@/utils/toast";
+import { toUserMessage } from "../../../main/services/errors";
 import { readChatDraft, writeChatDraft } from "@/utils/chatDraftStorage";
 
 const props = withDefaults(
@@ -935,7 +936,7 @@ const latestContextTokens = computed(() => {
     if (stats.current_context_tokens != null) {
       return readTokenCount(stats.current_context_tokens);
     }
-    const usage = stats.token_usage;
+    const usage = stats.token_usage as Record<string, unknown> | null | undefined;
     if (!usage) continue;
     return (
       readTokenCount(usage.input_other) +
@@ -1196,7 +1197,7 @@ async function loadTokenProviders() {
   try {
     const response = await providerApi.listByProviderType("chat_completion");
     if (response.data.status === "ok") {
-      tokenModelMetadata.value = ((response.data as any).model_metadata ||
+      tokenModelMetadata.value = (response.data.model_metadata ||
         {}) as Record<string, ProviderModelMetadata>;
       tokenProviderConfigs.value = (
         (response.data.data || []) as unknown as TokenProviderConfig[]
@@ -1248,6 +1249,13 @@ async function saveSessionTitleDialog() {
     }
     await getSessions();
     sessionTitleDialogOpen.value = false;
+  } catch (error) {
+    toast.error(
+      isAxiosError(error)
+        ? error.response?.data?.message || error.message
+        : tm("conversation.displayNameUpdateFailed"),
+    );
+    console.error("重命名会话失败", toUserMessage(error));
   } finally {
     savingSessionTitle.value = false;
   }
