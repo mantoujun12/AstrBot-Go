@@ -93,6 +93,10 @@ fn probe_host_is_denied(host: &str) -> bool {
 /// Reject IPv4 ranges that must not be reachable from a connectivity probe.
 fn ipv4_is_reserved(v4: Ipv4Addr) -> bool {
     let octets = v4.octets();
+    // `0.0.0.0/8` ("this network") is reserved; only the exact unspecified
+    // address is caught by `is_unspecified`, and `0.0.0.1` routes to
+    // loopback on Linux, so the whole range must be rejected here.
+    let this_network = octets[0] == 0;
     let carrier_grade_nat = octets[0] == 100 && (64..=127).contains(&octets[1]);
     let reserved = (octets[0] == 192 && octets[1] == 0 && octets[2] == 0)
         || (octets[0] == 198 && matches!(octets[1], 18 | 19))
@@ -101,7 +105,7 @@ fn ipv4_is_reserved(v4: Ipv4Addr) -> bool {
         (octets[0], octets[1], octets[2]),
         (192, 0, 2) | (198, 51, 100) | (203, 0, 113)
     );
-    carrier_grade_nat || reserved || documentation
+    this_network || carrier_grade_nat || reserved || documentation
 }
 
 /// Reject loopback, private, link-local, multicast, unspecified, and broadcast addresses.
@@ -466,7 +470,18 @@ pub(crate) fn build_http_client_with_proxy(proxy: Option<ProxySettings>) -> Resu
 /// A total request timeout would abort long transfers and would also fire
 /// while a download is paused (the response body is not being polled).
 pub(crate) fn build_download_client_with_proxy(proxy: Option<ProxySettings>) -> Result<Client> {
+    build_download_client_with_redirect_policy(proxy, Policy::default())
+}
+
+/// Download client whose redirects are constrained by `policy`, for callers
+/// whose requests carry credentials that must not reach a redirect target
+/// chosen by the server.
+pub(crate) fn build_download_client_with_redirect_policy(
+    proxy: Option<ProxySettings>,
+    policy: Policy,
+) -> Result<Client> {
     build_client_builder(proxy)?
+        .redirect(policy)
         .connect_timeout(Duration::from_secs(30))
         .build()
         .map_err(|e| AppError::network(current_locale().http_client_build_failed(&e.to_string())))
@@ -669,6 +684,7 @@ mod probe_tests {
             "169.254.169.254",
             "224.0.0.1",
             "0.0.0.0",
+            "0.0.0.1",
             "255.255.255.255",
             "[::1]",
             "::",
