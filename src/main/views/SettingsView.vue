@@ -548,88 +548,123 @@ interface ToggleDefinition {
   requiresNotifications?: boolean;
 }
 
-const toggleDefinitions: ToggleDefinition[] = [
+interface ToggleGroup {
+  items: ToggleDefinition[];
+}
+
+// One settings-list-card per group (the About section's pattern: no
+// sub-headers, the cards themselves are the grouping).
+const toggleGroups: ToggleGroup[] = [
+  // Startup & window — the standalone autostart row renders atop this card.
   {
-    key: "close_to_tray",
-    titleKey: "settings.general.toggles.closeToTray",
-    subtitleKey: "settings.general.toggles.closeToTrayHint",
-    save: saveCloseToTray,
+    items: [
+      {
+        key: "close_to_tray",
+        titleKey: "settings.general.toggles.closeToTray",
+        subtitleKey: "settings.general.toggles.closeToTrayHint",
+        save: saveCloseToTray,
+      },
+      {
+        key: "autostart_minimize_to_tray",
+        titleKey: "settings.general.toggles.autostartMinimizeToTray",
+        subtitleKey: "settings.general.toggles.autostartMinimizeToTrayHint",
+        save: saveAutostartMinimizeToTray,
+      },
+      {
+        key: "persist_instance_state",
+        titleKey: "settings.general.toggles.persistInstanceState",
+        subtitleKey: "settings.general.toggles.persistInstanceStateHint",
+        save: savePersistInstanceState,
+      },
+    ],
   },
+  // Notifications
   {
-    key: "autostart_minimize_to_tray",
-    titleKey: "settings.general.toggles.autostartMinimizeToTray",
-    subtitleKey: "settings.general.toggles.autostartMinimizeToTrayHint",
-    save: saveAutostartMinimizeToTray,
+    items: [
+      {
+        key: "notifications_enabled",
+        titleKey: "settings.general.toggles.notificationsEnabled",
+        subtitleKey: "settings.general.toggles.notificationsEnabledHint",
+        save: saveNotificationsEnabled,
+      },
+      {
+        key: "notification_alerts_enabled",
+        titleKey: "settings.general.toggles.notificationAlerts",
+        subtitleKey: "settings.general.toggles.notificationAlertsHint",
+        save: saveNotificationAlertsEnabled,
+        requiresNotifications: true,
+      },
+      {
+        key: "notification_completions_enabled",
+        titleKey: "settings.general.toggles.notificationCompletions",
+        subtitleKey: "settings.general.toggles.notificationCompletionsHint",
+        save: saveNotificationCompletionsEnabled,
+        requiresNotifications: true,
+      },
+    ],
   },
+  // Update checks
   {
-    key: "notifications_enabled",
-    titleKey: "settings.general.toggles.notificationsEnabled",
-    subtitleKey: "settings.general.toggles.notificationsEnabledHint",
-    save: saveNotificationsEnabled,
+    items: [
+      {
+        key: "check_instance_update",
+        titleKey: "settings.general.toggles.checkInstanceUpdate",
+        subtitleKey: "settings.general.toggles.checkInstanceUpdateHint",
+        save: saveCheckInstanceUpdate,
+      },
+      {
+        key: "check_component_update",
+        titleKey: "settings.general.toggles.checkComponentUpdate",
+        subtitleKey: "settings.general.toggles.checkComponentUpdateHint",
+        save: saveCheckComponentUpdate,
+      },
+    ],
   },
+  // Instance behavior
   {
-    key: "notification_alerts_enabled",
-    titleKey: "settings.general.toggles.notificationAlerts",
-    subtitleKey: "settings.general.toggles.notificationAlertsHint",
-    save: saveNotificationAlertsEnabled,
-    requiresNotifications: true,
+    items: [
+      {
+        key: "ignore_external_path",
+        titleKey: "settings.general.toggles.ignoreExternalPath",
+        subtitleKey: "settings.general.toggles.ignoreExternalPathHint",
+        save: saveIgnoreExternalPath,
+      },
+      {
+        key: "use_short_instance_id",
+        titleKey: "settings.general.toggles.useShortInstanceId",
+        subtitleKey: "settings.general.toggles.useShortInstanceIdHint",
+        save: saveUseShortInstanceId,
+      },
+      {
+        key: "lock_check_extension_whitelist",
+        titleKey: "settings.general.toggles.lockCheckExtensionWhitelist",
+        subtitleKey: "settings.general.toggles.lockCheckExtensionWhitelistHint",
+        save: saveLockCheckExtensionWhitelist,
+      },
+      {
+        key: "use_uv_for_deps",
+        titleKey: "settings.general.toggles.useUvForDeps",
+        subtitleKey: "settings.general.toggles.useUvForDepsHint",
+        save: saveUseUvForDeps,
+      },
+    ],
   },
+  // Experimental
   {
-    key: "notification_completions_enabled",
-    titleKey: "settings.general.toggles.notificationCompletions",
-    subtitleKey: "settings.general.toggles.notificationCompletionsHint",
-    save: saveNotificationCompletionsEnabled,
-    requiresNotifications: true,
-  },
-  {
-    key: "check_instance_update",
-    titleKey: "settings.general.toggles.checkInstanceUpdate",
-    subtitleKey: "settings.general.toggles.checkInstanceUpdateHint",
-    save: saveCheckInstanceUpdate,
-  },
-  {
-    key: "check_component_update",
-    titleKey: "settings.general.toggles.checkComponentUpdate",
-    subtitleKey: "settings.general.toggles.checkComponentUpdateHint",
-    save: saveCheckComponentUpdate,
-  },
-  {
-    key: "persist_instance_state",
-    titleKey: "settings.general.toggles.persistInstanceState",
-    subtitleKey: "settings.general.toggles.persistInstanceStateHint",
-    save: savePersistInstanceState,
-  },
-  {
-    key: "ignore_external_path",
-    titleKey: "settings.general.toggles.ignoreExternalPath",
-    subtitleKey: "settings.general.toggles.ignoreExternalPathHint",
-    save: saveIgnoreExternalPath,
-  },
-  {
-    key: "use_short_instance_id",
-    titleKey: "settings.general.toggles.useShortInstanceId",
-    subtitleKey: "settings.general.toggles.useShortInstanceIdHint",
-    save: saveUseShortInstanceId,
-  },
-  {
-    key: "lock_check_extension_whitelist",
-    titleKey: "settings.general.toggles.lockCheckExtensionWhitelist",
-    subtitleKey: "settings.general.toggles.lockCheckExtensionWhitelistHint",
-    save: saveLockCheckExtensionWhitelist,
-  },
-  {
-    key: "use_uv_for_deps",
-    titleKey: "settings.general.toggles.useUvForDeps",
-    subtitleKey: "settings.general.toggles.useUvForDepsHint",
-    save: saveUseUvForDeps,
-  },
-  {
-    key: "command_palette_enabled",
-    titleKey: "settings.general.toggles.commandPalette",
-    subtitleKey: "settings.general.toggles.commandPaletteHint",
-    save: saveCommandPaletteEnabled,
+    items: [
+      {
+        key: "command_palette_enabled",
+        titleKey: "settings.general.toggles.commandPalette",
+        subtitleKey: "settings.general.toggles.commandPaletteHint",
+        save: saveCommandPaletteEnabled,
+      },
+    ],
   },
 ];
+
+const toggleDefinitions: ToggleDefinition[] = toggleGroups.flatMap(
+  (group) => group.items,
+);
 
 const toggleValues = reactive<Record<ToggleKey, boolean>>({
   close_to_tray: false,
@@ -1157,8 +1192,13 @@ onMounted(() => {
           <h2 id="settings-general-title" class="settings-section__title">
             {{ t("settings.nav.general") }}
           </h2>
-          <div class="settings-list-card">
+          <div
+            v-for="(group, groupIndex) in toggleGroups"
+            :key="groupIndex"
+            class="settings-list-card"
+          >
             <SettingsItem
+              v-if="groupIndex === 0"
               :title="t('settings.general.autostart')"
               :subtitle="
                 autostartLoading
@@ -1185,7 +1225,7 @@ onMounted(() => {
             </SettingsItem>
 
             <SettingsItem
-              v-for="item in toggleDefinitions"
+              v-for="item in group.items"
               :key="item.key"
               :title="t(item.titleKey)"
               :subtitle="item.subtitleKey ? t(item.subtitleKey) : ''"
