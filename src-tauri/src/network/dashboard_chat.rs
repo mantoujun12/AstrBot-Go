@@ -28,7 +28,7 @@ use crate::network::desktop_session::{self, DesktopSessionState};
 use crate::network_config;
 use crate::process::InstanceRuntimeInfo;
 use crate::utils::log_redact;
-use crate::utils::net::USER_AGENT;
+use crate::utils::net::{build_download_client_with_redirect_policy, USER_AGENT};
 use crate::utils::sync::lock_mutex_recover;
 use crate::utils::validation::validate_instance_id;
 
@@ -344,18 +344,57 @@ fn dashboard_base_url(host: &str, port: u16) -> String {
     format!("{scheme}://{host}:{port}")
 }
 
+/// Same redirect budget as reqwest's default; a custom policy replaces the
+/// default limit, so it must be restated here.
+const DASHBOARD_MAX_REDIRECTS: usize = 10;
+
+/// Same HTTP origin: identical scheme, host, and effective port.
+fn same_origin(a: &reqwest::Url, b: &reqwest::Url) -> bool {
+    a.scheme() == b.scheme()
+        && a.host_str() == b.host_str()
+        && a.port_or_known_default() == b.port_or_known_default()
+}
+
+/// Whether a dashboard redirect may be followed: within the budget and still
+/// on the origin that received the credentials. `previous` holds the whole
+/// chain with the initial request URL as its first entry.
+fn redirect_allows(previous: &[reqwest::Url], next: &reqwest::Url) -> bool {
+    previous.len() <= DASHBOARD_MAX_REDIRECTS
+        && previous
+            .first()
+            .is_some_and(|origin| same_origin(origin, next))
+}
+
+/// Redirect policy for both dashboard clients. The login password, the
+/// desktop session secret, and the bearer JWT travel on these requests, so
+/// a redirect target chosen by the server must never receive them. Only
+/// same-origin redirects (such as trailing-slash normalizations) are
+/// followed; anything else stops at the 30x response.
+fn same_origin_redirect_policy() -> reqwest::redirect::Policy {
+    reqwest::redirect::Policy::custom(|attempt| {
+        if redirect_allows(attempt.previous(), attempt.url()) {
+            attempt.follow()
+        } else {
+            attempt.stop()
+        }
+    })
+}
+
 /// Client without a total timeout: chat streams stay idle for minutes while
 /// the agent thinks, so only connection setup is limited. Loopback targets
-/// bypass any configured proxy so it cannot capture the login/JWT.
+/// bypass any configured proxy so it cannot capture the login/JWT. Both
+/// branches pin the same-origin redirect policy.
 fn build_instance_client(host: &str) -> Result<reqwest::Client> {
     if !is_loopback_host(host) {
         let config = load_config()?;
-        return network_config::build_download_client_from_config(config.as_ref());
+        let proxy = network_config::proxy_settings(config.as_ref())?;
+        return build_download_client_with_redirect_policy(proxy, same_origin_redirect_policy());
     }
 
     reqwest::Client::builder()
         .connect_timeout(Duration::from_secs(30))
         .no_proxy()
+        .redirect(same_origin_redirect_policy())
         .build()
         .map_err(|error| {
             AppError::network(current_locale().http_client_build_failed(
@@ -641,6 +680,7 @@ pub async fn get_webui_session(
     sessions: State<'_, DesktopSessionState>,
     instance_id: String,
 ) -> Result<WebuiSession> {
+    validate_instance_id(&instance_id)?;
     let locale = current_locale();
     let endpoint = instance_endpoint(&state, &instance_id)?;
     // The iframe only loads for a live instance; a stopped instance has no
@@ -817,6 +857,43 @@ async fn create_session(
     Ok(session_id)
 }
 
+/// Shape rules shared by the proxy and media validators: the path must be
+/// absolute (never protocol-relative) and must not smuggle path separators
+/// — literal, or percent-encoded (`%2f`, `%5c`) in any letter case, since
+/// upstream servers can decode them before route resolution — or dot
+/// segments, which URL parsers normalize away and which would escape the
+/// allowlisted prefix. `path` is the raw request path; `path_only` is its
+/// query- and fragment-stripped form.
+fn validate_request_path_shape(path: &str, path_only: &str, locale: Locale) -> Result<()> {
+    let rejected = || {
+        log::warn!("Rejected dashboard request path: {path}");
+        AppError::network(locale.dashboard_forbidden())
+    };
+
+    if !path.starts_with('/') || path.starts_with("//") {
+        return Err(rejected());
+    }
+    // Backslashes are treated as path separators by some HTTP clients and
+    // URL parsers; reject them before the slash-split segment walk so that
+    // `..\..\plugins` cannot escape the allowlisted prefix.
+    if path_only.contains('\\') {
+        return Err(rejected());
+    }
+    // Encoded slashes and backslashes (`%2f`, `%5c`) can be decoded by
+    // upstream servers before route resolution, injecting extra path
+    // separators that bypass segment checks.
+    let lower = path_only.to_ascii_lowercase();
+    if lower.contains("%2f") || lower.contains("%5c") {
+        return Err(rejected());
+    }
+    // Dot segments — literal or percent-encoded — are normalized away by URL
+    // parsers and would escape the allowlisted prefix.
+    if path_only.split('/').any(is_dot_segment) {
+        return Err(rejected());
+    }
+    Ok(())
+}
+
 /// Verify one proxy target against the allowlist. Chat routes may write;
 /// everything else the chat UI needs is read-only, so the webview cannot drive
 /// unrelated dashboard features (plugins, backups, system updates) through the
@@ -831,25 +908,7 @@ fn validate_proxy_target(method: &str, path: &str, locale: Locale) -> Result<()>
         AppError::network(locale.dashboard_forbidden())
     };
 
-    if !path.starts_with('/') || path.starts_with("//") {
-        return Err(rejected());
-    }
-    // Backslashes are treated as path separators by some HTTP clients and
-    // URL parsers; reject them before the slash-split segment walk so that
-    // `..\..\plugins` cannot escape the allowlisted prefix.
-    if path_only.contains('\\') {
-        return Err(rejected());
-    }
-    // Encoded slashes (%2f) can be decoded by upstream servers before route
-    // resolution, injecting extra path separators that bypass segment checks.
-    if path_only.to_ascii_lowercase().contains("%2f") {
-        return Err(rejected());
-    }
-    // Dot segments — literal or percent-encoded — are normalized away by URL
-    // parsers and would escape the allowlisted prefix.
-    if path_only.split('/').any(is_dot_segment) {
-        return Err(rejected());
-    }
+    validate_request_path_shape(path, path_only, locale)?;
 
     if path_only.starts_with("/api/v1/chat/") {
         return if CHAT_METHODS.contains(&method) {
@@ -881,23 +940,7 @@ fn validate_media_path(path: &str, locale: Locale) -> Result<()> {
         AppError::network(locale.dashboard_forbidden())
     };
 
-    if !path.starts_with('/') || path.starts_with("//") {
-        return Err(rejected());
-    }
-    // Backslashes are treated as path separators by some HTTP clients and
-    // URL parsers; reject them before the slash-split segment walk so that
-    // backslash-encoded traversals cannot escape the allowlisted prefixes.
-    if path_only.contains('\\') {
-        return Err(rejected());
-    }
-    // Encoded slashes (%2f) can be decoded by upstream servers before route
-    // resolution, injecting extra path separators that bypass segment checks.
-    if path_only.to_ascii_lowercase().contains("%2f") {
-        return Err(rejected());
-    }
-    if path_only.split('/').any(is_dot_segment) {
-        return Err(rejected());
-    }
+    validate_request_path_shape(path, path_only, locale)?;
 
     if path_only == "/api/v1/files/content" {
         let has_filename = query.split('&').any(|pair| {
@@ -1022,7 +1065,7 @@ pub async fn chat_fetch_media(
         "{}{path}",
         dashboard_base_url(&endpoint.host, endpoint.port)
     );
-    let resp = authorized_send(&auth, &instance_id, &endpoint, locale, |token| {
+    let mut resp = authorized_send(&auth, &instance_id, &endpoint, locale, |token| {
         client
             .get(&url)
             .bearer_auth(token)
@@ -1046,12 +1089,18 @@ pub async fn chat_fetch_media(
         .and_then(|value| value.to_str().ok())
         .unwrap_or("application/octet-stream")
         .to_string();
-    let bytes = resp
-        .bytes()
+    // Chunked or understated bodies would defeat a length-only check after
+    // the allocation, so the cap is enforced while the body streams in.
+    let mut bytes = Vec::new();
+    while let Some(chunk) = resp
+        .chunk()
         .await
-        .map_err(|_| AppError::network(locale.dashboard_stream_error()))?;
-    if bytes.len() > MAX_MEDIA_BYTES {
-        return Err(AppError::network(locale.dashboard_stream_error()));
+        .map_err(|_| AppError::network(locale.dashboard_stream_error()))?
+    {
+        if bytes.len() + chunk.len() > MAX_MEDIA_BYTES {
+            return Err(AppError::network(locale.dashboard_stream_error()));
+        }
+        bytes.extend_from_slice(&chunk);
     }
     Ok(ChatMediaPayload {
         mime,
@@ -1664,6 +1713,11 @@ mod tests {
             "/api/v1/files/%2e%2e#x/content",
             // Encoded slashes must be rejected since upstream can decode them.
             "/api/v1/files/%2f../content",
+            // Encoded backslashes must be rejected like literal ones; these
+            // would pass the shape check without the `%5c` guard.
+            "/api/v1/files/a%5Cb/content",
+            "/api/v1/files/%5C%5Ccontent",
+            "/api/v1/files/%5c..%5cplugins/content",
         ] {
             assert!(validate_media_path(path, locale).is_err(), "{path}");
         }
@@ -1729,6 +1783,61 @@ mod tests {
         ] {
             assert_eq!(dashboard_base_url(host, 6185), expected, "host: {host}");
         }
+    }
+
+    #[test]
+    fn dashboard_redirects_only_follow_the_same_origin() {
+        let origin = reqwest::Url::parse("http://127.0.0.1:6185/api/auth/login");
+        assert!(origin.is_ok());
+        let Ok(origin) = origin else {
+            return;
+        };
+        // A trailing-slash normalization is the legitimate same-origin hop
+        // the policy must keep working.
+        let trailing_slash = reqwest::Url::parse("http://127.0.0.1:6185/api/auth/login/");
+        assert!(trailing_slash.is_ok());
+        let Ok(trailing_slash) = trailing_slash else {
+            return;
+        };
+        assert!(redirect_allows(
+            std::slice::from_ref(&origin),
+            &trailing_slash
+        ));
+        // The default port equals the scheme default, so it stays same-origin.
+        let default_port = reqwest::Url::parse("https://example.com/a");
+        assert!(default_port.is_ok());
+        let Ok(default_port) = default_port else {
+            return;
+        };
+        let explicit_port = reqwest::Url::parse("https://example.com:443/b");
+        assert!(explicit_port.is_ok());
+        let Ok(explicit_port) = explicit_port else {
+            return;
+        };
+        assert!(redirect_allows(&[default_port], &explicit_port));
+
+        for target in [
+            "http://127.0.0.1:6186/api/auth/login",
+            "http://0.0.0.0:6185/api/auth/login",
+            "https://127.0.0.1:6185/api/auth/login",
+            "http://evil.example/api/auth/login",
+            // Host is `evil.example`; the leading userinfo is not the origin.
+            "http://127.0.0.1:6185@evil.example/api",
+        ] {
+            let url = reqwest::Url::parse(target);
+            assert!(url.is_ok(), "{target}");
+            let Ok(url) = url else {
+                return;
+            };
+            assert!(
+                !redirect_allows(std::slice::from_ref(&origin), &url),
+                "{target}"
+            );
+        }
+
+        // A chain longer than the budget stops even on the same origin.
+        let chain = vec![origin; DASHBOARD_MAX_REDIRECTS + 2];
+        assert!(!redirect_allows(&chain, &trailing_slash));
     }
 
     #[test]
@@ -1887,6 +1996,11 @@ mod tests {
             ("GET", "/api/v1/chat/%2e%2e#fragment"),
             // Encoded slashes must be rejected since upstream can decode them.
             ("GET", "/api/v1/chat/%2f../plugins"),
+            // Encoded backslashes must be rejected like literal ones; these
+            // would pass the route checks without the `%5c` guard.
+            ("GET", "/api/v1/chat/sessions/a%5Cb"),
+            ("GET", "/api/v1/chat/%5C%5Cplugins"),
+            ("GET", "/api/v1/chat/%5c..%5cplugins"),
         ] {
             assert!(
                 validate_proxy_target(method, path, locale).is_err(),

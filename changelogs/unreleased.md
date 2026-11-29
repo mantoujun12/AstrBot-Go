@@ -7,6 +7,7 @@
 ### Security
 
 - Redact secrets, full user paths, and credential URLs from logs, broadcast log entries, and returned error messages.
+- Restricted dashboard chat request redirects to the instance's own origin, and media downloads now enforce their size limit while the body streams.
 
 ## 中文
 
@@ -17,3 +18,4 @@
 ### 安全
 
 - 在日志、广播日志条目与返回的错误信息中隐藏密钥、完整用户路径与含凭据的 URL。
+- 仪表盘聊天请求的重定向仅限实例自身的源，媒体下载改为在流式读取时即强制执行大小限制。
