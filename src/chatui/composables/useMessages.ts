@@ -1329,16 +1329,6 @@ export function reasoningActivityTitle(
   );
 }
 
-export function thinkingParts(content: ChatContent): MessagePart[] {
-  const firstThinkingBlock = messageBlocks(content).find(
-    (block) => block.kind === "thinking",
-  );
-  if (firstThinkingBlock) return firstThinkingBlock.parts;
-
-  const fallbackReasoning = String(content.reasoning || "");
-  return fallbackReasoning ? [{ type: "think", think: fallbackReasoning }] : [];
-}
-
 export function displayParts(content: ChatContent): MessagePart[] {
   return messageBlocks(content)
     .filter((block) => block.kind === "content")

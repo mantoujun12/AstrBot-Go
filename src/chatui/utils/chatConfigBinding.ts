@@ -1,16 +1,6 @@
 // Ported from AstrBot dashboard (MIT, CodedThemes); see src/chatui/LICENSE.
 import { chatPreferences } from "./chatPreferences";
 
-export type ChatMessageType = 'FriendMessage' | 'GroupMessage';
-
-export interface WebchatUmoDetails {
-  platformId: string;
-  messageType: ChatMessageType;
-  username: string;
-  sessionKey: string;
-  umo: string;
-}
-
 function getFromLocalStorage(key: string, fallback: string): string {
   try {
     if (typeof localStorage === 'undefined') {
@@ -33,18 +23,4 @@ export function getStoredSelectedChatConfigId(): string {
 
 export function setStoredSelectedChatConfigId(configId: string): void {
   chatPreferences((preferences) => { preferences.global.configId = configId; });
-}
-
-export function buildWebchatUmoDetails(sessionId: string, isGroup = false): WebchatUmoDetails {
-  const platformId = 'webchat';
-  const username = getStoredDashboardUsername();
-  const messageType: ChatMessageType = isGroup ? 'GroupMessage' : 'FriendMessage';
-  const sessionKey = `${platformId}!${username}!${sessionId}`;
-  return {
-    platformId,
-    messageType,
-    username,
-    sessionKey,
-    umo: `${platformId}:${messageType}:${sessionKey}`
-  };
 }
