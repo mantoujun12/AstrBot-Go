@@ -10,6 +10,10 @@
 - The tray menu and tray panel can now open the chat window directly, the tray icon shows a running-instance badge, portable builds keep their data next to the executable, and the chat window remembers its size and position.
 - Added an opt-in experimental command palette (Ctrl+K) that jumps to pages, settings sections, and instance actions.
 
+## Changed
+
+- Settings → General options are now organized into grouped cards (startup & window, notifications, update checks, instance behavior, experimental).
+
 ## Fixed
 
 - Version and runtime-component downloads now fall back from proxy or mirror sources to the official source on failure, retry transient errors, and verify archive size and checksums before installation.
@@ -30,6 +34,10 @@
 - 版本页现在会提示运行组件的可用更新并支持一键更新，设置中新增一键加速开关，可为所有下载源一键应用推荐镜像。
 - 托盘菜单与托盘面板现在可以直接打开聊天窗口，托盘图标新增运行中实例角标，便携版现在将数据保存在可执行文件旁，聊天窗口会记住其大小与位置。
 - 新增可选开启的实验性命令面板（Ctrl+K），可快速跳转页面、设置分区并执行实例操作。
+
+## 变更
+
+- 设置 → 常规中的选项现在按分组卡片组织（启动与窗口、通知、更新检查、实例行为、实验性）。
 
 ## 修复
 
