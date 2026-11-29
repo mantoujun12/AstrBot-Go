@@ -6,6 +6,7 @@ use std::sync::{Arc, LazyLock, Mutex};
 use serde::{Deserialize, Serialize};
 
 use crate::error::{AppError, Result};
+use crate::utils::fs_ops::{self, JsonPublish, JsonWriteError};
 use crate::utils::log_redact;
 use crate::utils::paths::{config_json_path, ensure_data_dirs, manifest_json_path};
 use crate::utils::secrets;
@@ -229,32 +230,32 @@ pub struct AppManifest {
     pub tracked_instances_snapshot: Vec<String>,
 }
 
-/// Keep a launcher record readable by its owner only. Both records can still
-/// hold plaintext secrets — legacy values that have not migrated to the OS
-/// keychain yet, or the fallback used while no keychain is available — so
-/// group/other read access must be dropped on Unix. Windows keeps the default
-/// ACL: the record already lives in the per-user profile directory.
-#[cfg(unix)]
-fn restrict_record_permissions(path: &Path) -> Result<()> {
-    use std::os::unix::fs::PermissionsExt as _;
-
-    fs::set_permissions(path, fs::Permissions::from_mode(0o600))
-        .map_err(|e| AppError::config(format!("chmod {}: {}", log_redact::path_name(path), e)))
-}
-
-/// Serialize and write a JSON record atomically (temp file + rename).
+/// Serialize and write a JSON record atomically (temp file + rename). The
+/// temp file is restricted to owner-only access on Unix before the rename
+/// publishes it; see `fs_ops::write_json_atomic`.
 fn write_json_atomic<T: Serialize>(path: &Path, value: &T) -> Result<()> {
     ensure_data_dirs()?;
-    let payload = serde_json::to_vec_pretty(value).map_err(|e| AppError::config(e.to_string()))?;
     let temp = path.with_extension("json.tmp");
-    fs::write(&temp, payload)
-        .map_err(|e| AppError::config(format!("write {}: {}", log_redact::path_name(path), e)))?;
-    // Set the mode on the temp file so the rename publishes it already private.
-    #[cfg(unix)]
-    restrict_record_permissions(&temp)?;
-    fs::rename(&temp, path)
-        .map_err(|e| AppError::config(format!("rename {}: {}", log_redact::path_name(path), e)))?;
-    Ok(())
+    match fs_ops::write_json_atomic(path, value, &temp, JsonPublish::Rename, true) {
+        Ok(()) => Ok(()),
+        Err(JsonWriteError::Serialize(error)) => Err(AppError::config(error)),
+        Err(JsonWriteError::WriteTemp(error)) => Err(AppError::config(format!(
+            "write {}: {}",
+            log_redact::path_name(path),
+            error
+        ))),
+        #[cfg(unix)]
+        Err(JsonWriteError::RestrictPermissions(error)) => Err(AppError::config(format!(
+            "chmod {}: {}",
+            log_redact::path_name(&temp),
+            error
+        ))),
+        Err(JsonWriteError::Publish(error)) => Err(AppError::config(format!(
+            "rename {}: {}",
+            log_redact::path_name(path),
+            error
+        ))),
+    }
 }
 
 /// Read a JSON record file, returning `None` when the file does not exist.
@@ -1008,25 +1009,6 @@ version = "v4.0.0"
         assert!(config.python_mirror.is_empty());
         assert!(config.uv_mirror.is_empty());
         assert!(!config.allow_local_dns_probe);
-        Ok(())
-    }
-
-    #[cfg(unix)]
-    #[test]
-    fn launcher_records_are_readable_by_the_owner_only() -> Result<()> {
-        use std::os::unix::fs::PermissionsExt as _;
-
-        let path = std::env::temp_dir().join(format!(
-            "astrbot-launcher-record-{}.json",
-            uuid::Uuid::new_v4()
-        ));
-        fs::write(&path, b"{}")?;
-
-        restrict_record_permissions(&path)?;
-
-        let mode = fs::metadata(&path)?.permissions().mode() & 0o777;
-        let _ = fs::remove_file(&path);
-        assert_eq!(mode, 0o600);
         Ok(())
     }
 

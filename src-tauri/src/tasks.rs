@@ -13,6 +13,7 @@ use tauri::{AppHandle, Emitter as _};
 
 use crate::error::{AppError, ErrorKind, Result};
 use crate::i18n::current_locale;
+use crate::utils::fs_ops::{self, JsonPublish, JsonWriteError};
 use crate::utils::paths::get_data_dir;
 use crate::utils::sync::lock_mutex_recover;
 
@@ -441,30 +442,33 @@ fn load_persisted_records(data_dir: &Path) -> Vec<TaskRecord> {
 
 /// Persist task records into `data_dir`, returning whether the write succeeded.
 fn write_persisted_records(data_dir: &Path, records: &[TaskRecord]) -> bool {
-    let path = tasks_file(data_dir);
-    let content = match serde_json::to_string_pretty(records) {
-        Ok(content) => content,
-        Err(error) => {
-            log::warn!("Failed to serialize task records: {}", error);
-            return false;
-        }
-    };
     if let Err(error) = std::fs::create_dir_all(data_dir) {
         log::warn!("Failed to create data directory: {}", error);
         return false;
     }
+    let path = tasks_file(data_dir);
     let temp_path = data_dir.join(format!(".tasks.json.{}.tmp", uuid::Uuid::new_v4()));
-    if let Err(error) = std::fs::write(&temp_path, content) {
-        log::warn!("Failed to write task records: {}", error);
-        let _ = std::fs::remove_file(temp_path);
-        return false;
+    match fs_ops::write_json_atomic(&path, &records, &temp_path, JsonPublish::Swap, false) {
+        Ok(()) => true,
+        Err(JsonWriteError::Serialize(error)) => {
+            log::warn!("Failed to serialize task records: {}", error);
+            false
+        }
+        Err(JsonWriteError::WriteTemp(error)) => {
+            log::warn!("Failed to write task records: {}", error);
+            let _ = std::fs::remove_file(&temp_path);
+            false
+        }
+        Err(JsonWriteError::Publish(error)) => {
+            log::warn!("Failed to persist task records: {}", error);
+            let _ = std::fs::remove_file(&temp_path);
+            false
+        }
+
+        // Unreachable in practice: task records never restrict permissions.
+        #[cfg(unix)]
+        Err(JsonWriteError::RestrictPermissions(_)) => false,
     }
-    if let Err(error) = crate::utils::fs_ops::replace_file_atomically(&temp_path, &path) {
-        log::warn!("Failed to persist task records: {}", error);
-        let _ = std::fs::remove_file(temp_path);
-        return false;
-    }
-    true
 }
 
 fn emit_record(app_handle: &AppHandle, record: &TaskRecord) {

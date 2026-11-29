@@ -23,7 +23,7 @@ use crate::config::{load_config, AppConfig};
 use crate::error::{AppError, Result};
 use crate::github::fetch_python_releases;
 use crate::network_config;
-use crate::utils::fs_ops::{replace_file_atomically, unique_sibling_path};
+use crate::utils::fs_ops::{self, unique_sibling_path, JsonPublish, JsonWriteError};
 use crate::utils::log_redact;
 use crate::utils::paths::{component_updates_cache_path, ensure_data_dirs};
 use crate::utils::sync::{read_lock_recover, write_lock_recover};
@@ -127,14 +127,6 @@ fn save_cache_to_disk(entries: &HashMap<String, CachedLatest>) {
     }
 
     let path = component_updates_cache_path();
-    let content = match serde_json::to_string_pretty(entries) {
-        Ok(content) => content,
-        Err(e) => {
-            log::warn!("Failed to serialize component updates cache: {}", e);
-            return;
-        }
-    };
-
     let temp_path = match unique_sibling_path(&path, "tmp") {
         Ok(temp) => temp,
         Err(e) => {
@@ -145,22 +137,23 @@ fn save_cache_to_disk(entries: &HashMap<String, CachedLatest>) {
             return;
         }
     };
-    if let Err(e) = fs::write(&temp_path, content) {
-        let _ = fs::remove_file(&temp_path);
-        log::warn!(
-            "Failed to write component updates cache to {}: {}",
-            log_redact::path_name(&path),
-            e
-        );
-        return;
-    }
-    if let Err(e) = replace_file_atomically(&temp_path, &path) {
-        let _ = fs::remove_file(&temp_path);
-        log::warn!(
-            "Failed to write component updates cache to {}: {}",
-            log_redact::path_name(&path),
-            e
-        );
+    match fs_ops::write_json_atomic(&path, entries, &temp_path, JsonPublish::Swap, false) {
+        Ok(()) => {}
+        Err(JsonWriteError::Serialize(e)) => {
+            log::warn!("Failed to serialize component updates cache: {}", e);
+        }
+        Err(JsonWriteError::WriteTemp(e)) | Err(JsonWriteError::Publish(e)) => {
+            let _ = fs::remove_file(&temp_path);
+            log::warn!(
+                "Failed to write component updates cache to {}: {}",
+                log_redact::path_name(&path),
+                e
+            );
+        }
+
+        // Unreachable in practice: the cache never restricts permissions.
+        #[cfg(unix)]
+        Err(JsonWriteError::RestrictPermissions(_)) => {}
     }
 }
 

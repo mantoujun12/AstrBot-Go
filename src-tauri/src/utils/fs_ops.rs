@@ -4,6 +4,8 @@ use std::fs::{self, File, OpenOptions};
 use std::io;
 use std::path::{Path, PathBuf};
 
+use serde::Serialize;
+
 use crate::error::{AppError, Result};
 use crate::i18n::current_locale;
 
@@ -140,6 +142,152 @@ pub(crate) fn replace_file_atomically(temp: &Path, dest: &Path) -> Result<()> {
     }
 }
 
+/// How [`write_json_atomic`] moves the temporary file into place.
+pub(crate) enum JsonPublish {
+    /// One `fs::rename` onto the destination (launcher config records).
+    Rename,
+    /// The backup-preserving swap from [`replace_file_atomically`].
+    Swap,
+}
+
+/// Where an atomic JSON write failed; the payload is the source error text.
+///
+/// Callers keep their own error contract (command errors or warn logs) by
+/// matching on the stage.
+#[derive(Debug)]
+pub(crate) enum JsonWriteError {
+    /// Pretty-printing the value failed.
+    Serialize(String),
+    /// Creating or writing the temporary file failed.
+    WriteTemp(String),
+    /// Moving the temporary file onto the destination failed.
+    Publish(String),
+    /// Restricting the temporary file's permissions failed (Unix only).
+    #[cfg(unix)]
+    RestrictPermissions(String),
+}
+
+/// Serialize `value` as pretty JSON into `temp`, then publish it over `path`.
+///
+/// The caller picks the temporary path and the publish mode and maps failures
+/// itself; the temporary file is never removed here. Set
+/// `restrict_unix_permissions` for records that may still hold plaintext
+/// secrets, so the file is published already restricted to its owner (0600 on
+/// Unix; Windows keeps the default per-user ACL).
+#[cfg_attr(not(unix), allow(unused_variables))]
+pub(crate) fn write_json_atomic<T: Serialize>(
+    path: &Path,
+    value: &T,
+    temp: &Path,
+    publish: JsonPublish,
+    restrict_unix_permissions: bool,
+) -> std::result::Result<(), JsonWriteError> {
+    let payload = serde_json::to_vec_pretty(value)
+        .map_err(|error| JsonWriteError::Serialize(error.to_string()))?;
+    fs::write(temp, payload).map_err(|error| JsonWriteError::WriteTemp(error.to_string()))?;
+
+    #[cfg(unix)]
+    if restrict_unix_permissions {
+        restrict_record_permissions(temp)
+            .map_err(|error| JsonWriteError::RestrictPermissions(error.to_string()))?;
+    }
+
+    match publish {
+        JsonPublish::Rename => {
+            fs::rename(temp, path).map_err(|error| JsonWriteError::Publish(error.to_string()))
+        }
+        JsonPublish::Swap => replace_file_atomically(temp, path)
+            .map_err(|error| JsonWriteError::Publish(error.to_string())),
+    }
+}
+
+/// Keep a record readable by its owner only (Unix).
+#[cfg(unix)]
+fn restrict_record_permissions(path: &Path) -> io::Result<()> {
+    use std::os::unix::fs::PermissionsExt as _;
+
+    fs::set_permissions(path, fs::Permissions::from_mode(0o600))
+}
+
+/// How [`replace_dir_with_backup`] restores the backup when the swap fails.
+pub(crate) enum DirRollback {
+    /// Restore the backup without touching a re-created destination (plugins).
+    Plain,
+    /// Remove a re-created destination before restoring the backup (WebUI dist).
+    ClearDestination,
+}
+
+/// Failure of a directory swap; carries the raw source errors so each caller
+/// keeps its own error contract.
+#[derive(Debug)]
+pub(crate) enum DirReplaceError {
+    /// Moving the existing directory to the backup failed.
+    BackupMove(io::Error),
+    /// Moving the staged directory into place failed; `rollback` is set when
+    /// restoring the backup failed as well.
+    Replace {
+        error: io::Error,
+        rollback: Option<io::Error>,
+    },
+}
+
+/// Replace `dest` with `temp`, first moving an existing `dest` to `backup`.
+///
+/// Returns whether a previous directory was backed up; the caller removes
+/// `backup` once the swap succeeded. On failure the backup is restored when
+/// possible, and the raw errors are reported through [`DirReplaceError`].
+pub(crate) fn replace_dir_with_backup(
+    temp: &Path,
+    dest: &Path,
+    backup: &Path,
+    rollback: DirRollback,
+) -> std::result::Result<bool, DirReplaceError> {
+    let had_previous = dest.exists();
+    if had_previous {
+        fs::rename(dest, backup).map_err(DirReplaceError::BackupMove)?;
+    }
+
+    match fs::rename(temp, dest) {
+        Ok(()) => Ok(had_previous),
+        Err(error) => {
+            let rollback_error = if had_previous {
+                if matches!(rollback, DirRollback::ClearDestination) {
+                    // A failed rename leaves no destination behind, but a
+                    // concurrently re-created one must go before the backup
+                    // can return.
+                    let _ = fs::remove_dir_all(dest);
+                }
+                fs::rename(backup, dest).err()
+            } else {
+                None
+            };
+            Err(DirReplaceError::Replace {
+                error,
+                rollback: rollback_error,
+            })
+        }
+    }
+}
+
+/// Remove a directory if present; a missing directory counts as success.
+pub(crate) fn remove_dir_if_exists(path: &Path) -> io::Result<()> {
+    match fs::remove_dir_all(path) {
+        Ok(()) => Ok(()),
+        Err(error) if error.kind() == io::ErrorKind::NotFound => Ok(()),
+        Err(error) => Err(error),
+    }
+}
+
+/// Remove a directory if present, logging real failures under `label`.
+///
+/// `label` should describe the directory and may include a redacted path.
+/// A missing directory is silent because it was already gone.
+pub(crate) fn remove_dir_logged(path: &Path, label: &str) {
+    if let Err(error) = remove_dir_if_exists(path) {
+        log::warn!("Failed to remove {label}: {error}");
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -235,6 +383,138 @@ mod tests {
 
         assert_eq!(fs::read(&dest)?, b"old");
         assert_eq!(fs::read_dir(dir.path())?.count(), 1);
+        Ok(())
+    }
+
+    #[test]
+    fn json_writes_publish_pretty_records() -> Result<()> {
+        let dir = TestDir::new("json-rename")?;
+        let dest = dir.path().join("record.json");
+        let temp = dest.with_extension("json.tmp");
+
+        write_json_atomic(
+            &dest,
+            &serde_json::json!({"name": "launcher"}),
+            &temp,
+            JsonPublish::Rename,
+            false,
+        )
+        .map_err(|error| AppError::io(format!("{error:?}")))?;
+
+        let written = fs::read_to_string(&dest)?;
+        assert!(written.contains("\"name\": \"launcher\""));
+        assert!(!temp.exists());
+        Ok(())
+    }
+
+    #[test]
+    fn json_writes_swap_over_existing_records() -> Result<()> {
+        let dir = TestDir::new("json-swap")?;
+        let dest = dir.path().join("cache.json");
+        let temp = dir.path().join(".cache.json.tmp-test");
+        write_file(&dest, b"{\"old\": true}")?;
+
+        write_json_atomic(
+            &dest,
+            &serde_json::json!({"fresh": true}),
+            &temp,
+            JsonPublish::Swap,
+            false,
+        )
+        .map_err(|error| AppError::io(format!("{error:?}")))?;
+
+        let written = fs::read_to_string(&dest)?;
+        assert!(written.contains("\"fresh\": true"));
+        assert!(!temp.exists());
+        // The swap's own backup must be cleaned up behind it.
+        assert_eq!(fs::read_dir(dir.path())?.count(), 1);
+        Ok(())
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn restricted_json_writes_are_readable_by_the_owner_only() -> Result<()> {
+        use std::os::unix::fs::PermissionsExt as _;
+
+        let dir = TestDir::new("json-restrict")?;
+        let dest = dir.path().join("record.json");
+        let temp = dest.with_extension("json.tmp");
+
+        write_json_atomic(
+            &dest,
+            &serde_json::json!({}),
+            &temp,
+            JsonPublish::Rename,
+            true,
+        )
+        .map_err(|error| AppError::io(format!("{error:?}")))?;
+
+        let mode = fs::metadata(&dest)?.permissions().mode() & 0o777;
+        assert_eq!(mode, 0o600);
+        Ok(())
+    }
+
+    #[test]
+    fn directory_replacement_installs_the_staged_tree() -> Result<()> {
+        let dir = TestDir::new("dir-replace-ok")?;
+        let dest = dir.path().join("dist");
+        let temp = dir.path().join(".dist-staging-test");
+        let backup = dir.path().join(".dist-backup-test");
+        fs::create_dir_all(&dest)?;
+        write_file(&dest.join("old.txt"), b"old")?;
+        fs::create_dir_all(&temp)?;
+        write_file(&temp.join("new.txt"), b"new")?;
+
+        let had_previous = replace_dir_with_backup(&temp, &dest, &backup, DirRollback::Plain)
+            .map_err(|error| AppError::io(format!("{error:?}")))?;
+
+        assert!(had_previous);
+        assert_eq!(fs::read(dest.join("new.txt"))?, b"new");
+        assert!(!temp.exists());
+        assert_eq!(fs::read(backup.join("old.txt"))?, b"old");
+
+        remove_dir_if_exists(&backup)?;
+        assert!(!backup.exists());
+        Ok(())
+    }
+
+    #[test]
+    fn directory_replacement_restores_the_previous_tree_on_failure() -> Result<()> {
+        let dir = TestDir::new("dir-replace-rollback")?;
+        let dest = dir.path().join("dist");
+        let missing_temp = dir.path().join(".dist-staging-missing");
+        let backup = dir.path().join(".dist-backup-test");
+        fs::create_dir_all(&dest)?;
+        write_file(&dest.join("old.txt"), b"old")?;
+
+        assert!(matches!(
+            replace_dir_with_backup(&missing_temp, &dest, &backup, DirRollback::ClearDestination),
+            Err(DirReplaceError::Replace { rollback: None, .. })
+        ));
+
+        assert_eq!(fs::read(dest.join("old.txt"))?, b"old");
+        assert!(!backup.exists());
+        Ok(())
+    }
+
+    #[test]
+    fn directory_replacement_reports_a_failed_backup_move() -> Result<()> {
+        let dir = TestDir::new("dir-backup-fail")?;
+        let dest = dir.path().join("dist");
+        let backup = dir.path().join("missing-parent").join(".dist-backup-test");
+        fs::create_dir_all(&dest)?;
+
+        assert!(matches!(
+            replace_dir_with_backup(
+                &dir.path().join(".dist-staging-test"),
+                &dest,
+                &backup,
+                DirRollback::Plain
+            ),
+            Err(DirReplaceError::BackupMove(_))
+        ));
+
+        assert!(dest.is_dir());
         Ok(())
     }
 }
