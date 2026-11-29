@@ -456,6 +456,10 @@ impl ProcessManager {
                 will_retry,
                 delay_secs,
                 reason,
+                recent_logs: crate::utils::log_persist::recent_tail(
+                    id,
+                    crate::utils::log_persist::DIAGNOSTIC_TAIL_LINES,
+                ),
             };
             if notify {
                 let _ = app.emit("instance-restart", &payload);

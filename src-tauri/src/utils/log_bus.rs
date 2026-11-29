@@ -37,9 +37,18 @@ pub(crate) fn get_log_sender() -> &'static broadcast::Sender<LogEntry> {
     })
 }
 
+/// Dispatch a log entry: mirror it into the diagnostic ring, then broadcast.
+///
+/// Both `emit_log` and the launcher-log fern target funnel through here so the
+/// recent-line ring stays fresh for every source, including `system`.
+pub(crate) fn dispatch_entry(entry: LogEntry) {
+    crate::utils::log_persist::record_recent(&entry);
+    let _ = get_log_sender().send(entry);
+}
+
 /// Emit a log entry into the global channel.
 pub(crate) fn emit_log(source: &str, level: &str, message: &str) {
-    let _ = get_log_sender().send(LogEntry {
+    dispatch_entry(LogEntry {
         source: source.to_string(),
         level: level.to_string(),
         message: message.to_string(),

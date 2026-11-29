@@ -116,6 +116,9 @@ pub struct InstanceRestartEvent {
     pub delay_secs: u64,
     /// Diagnostic reason for the exit.
     pub reason: String,
+    /// Bounded, pre-redacted tail of the instance's recent output, oldest
+    /// first, so the UI can show what happened last without another roundtrip.
+    pub recent_logs: Vec<String>,
 }
 
 /// Prefix of the exit reason recorded when a scheduled auto-restart fails to

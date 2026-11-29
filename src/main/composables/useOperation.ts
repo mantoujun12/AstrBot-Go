@@ -1,7 +1,6 @@
 import { reactive } from "vue";
 import { runMutation } from "../stores/launcher";
-import { parseBackendError } from "../services/errors";
-import { showToast } from "../stores/toast";
+import { showErrorToast, showToast } from "../stores/toast";
 
 const busyKeys = reactive<Record<string, boolean>>({});
 
@@ -38,7 +37,7 @@ export function useOperation() {
     } catch (cause) {
       const handled = options.onError?.(cause);
       if (!handled) {
-        showToast(parseBackendError(cause).message, "error");
+        showErrorToast(cause);
       }
       return false;
     } finally {

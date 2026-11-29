@@ -992,6 +992,8 @@ const enUS = {
     loadFailed: "Failed to subscribe to logs",
     jumpToLatest: "Jump to Latest",
     jumpToLatestAria: "Jump to latest log",
+    exportDiagnostics: "Export Diagnostics",
+    diagnosticsExported: "Diagnostics bundle exported",
   },
   instanceData: {
     title: "Manage Data",

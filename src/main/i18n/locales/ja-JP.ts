@@ -991,6 +991,8 @@ const jaJP = {
     loadFailed: "ログの購読に失敗しました",
     jumpToLatest: "最新へ移動",
     jumpToLatestAria: "最新のログへ移動",
+    exportDiagnostics: "診断バンドルをエクスポート",
+    diagnosticsExported: "診断バンドルをエクスポートしました",
   },
   instanceData: {
     title: "データ管理",

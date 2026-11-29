@@ -3,6 +3,8 @@ pub(crate) mod fs_ops;
 pub(crate) mod index_url;
 pub(crate) mod lock_check;
 pub(crate) mod log_bus;
+pub(crate) mod log_level;
+pub(crate) mod log_persist;
 pub(crate) mod log_redact;
 pub(crate) mod net;
 pub(crate) mod paths;
