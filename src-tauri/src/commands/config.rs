@@ -278,6 +278,11 @@ define_save_config_command!(
     lock_check_extension_whitelist
 );
 define_save_config_command!(
+    save_command_palette_enabled,
+    command_palette_enabled: bool,
+    command_palette_enabled
+);
+define_save_config_command!(
     save_ignored_launcher_version,
     ignored_launcher_version: String,
     ignored_launcher_version

@@ -18,7 +18,9 @@ export default defineConfig(() => ({
   plugins: [
     vue(),
     vuetify({
-      autoImport: true,
+      // `labs: true` lets the auto-importer resolve labs components (the
+      // command palette) from `vuetify/labs/*` on top of the stable set.
+      autoImport: { labs: true },
     }),
     codecovVitePlugin({
       enableBundleAnalysis: process.env.CODECOV_TOKEN !== undefined,

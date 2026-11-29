@@ -153,6 +153,9 @@ const enUS = {
         useUvForDeps: "Install dependencies with uv",
         useUvForDepsHint:
           "Use uv instead of pip to sync Python dependencies faster during deployment and startup (requires the uv component)",
+        commandPalette: "Command palette",
+        commandPaletteHint:
+          "Enable the experimental command palette (Ctrl+K) for quick navigation and instance actions",
       },
     },
     tray: {
@@ -594,6 +597,22 @@ const enUS = {
     main: {
       openMenu: "Open menu",
       home: "Home",
+    },
+  },
+  commandPalette: {
+    placeholder: "Type a command or search",
+    empty: "No matching commands",
+    groups: {
+      pages: "Pages",
+      settings: "Settings",
+      instances: "Instances",
+    },
+    instances: {
+      open: "Open {name}",
+      start: "Start {name}",
+      stop: "Stop {name}",
+      restart: "Restart {name}",
+      backup: "Back up {name}",
     },
   },
   overview: {

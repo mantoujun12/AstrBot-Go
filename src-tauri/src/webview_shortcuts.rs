@@ -1,8 +1,9 @@
-//! Bridges browser-style tab shortcuts out of embedded iframes.
+//! Bridges launcher shortcuts out of embedded iframes.
 //!
 //! Keydown events that happen inside a cross-origin iframe never reach the
 //! launcher window, so this script is injected into every frame and forwards
-//! matching shortcuts to the parent window, which owns the tab logic.
+//! matching shortcuts (browser-style tab keys plus the command palette key)
+//! to the parent window, which owns the tab and palette logic.
 //! Delivery is restricted to known launcher origins (see
 //! `setup::LAUNCHER_ORIGINS`): a sub-frame cannot read its parent's origin,
 //! so one post per known origin is attempted and the browser delivers only to
@@ -27,7 +28,9 @@ const TAB_SHORTCUT_BRIDGE_SCRIPT: &str = r#"
       event.key === "PageUp" ||
       event.key === "PageDown" ||
       event.key === "w" ||
-      event.key === "W"
+      event.key === "W" ||
+      event.key === "k" ||
+      event.key === "K"
     ) {
       return true;
     }

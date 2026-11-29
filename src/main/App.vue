@@ -8,6 +8,7 @@ import AppSnackbar from "./components/common/AppSnackbar.vue";
 import DefaultCredentialsDialog from "./components/common/DefaultCredentialsDialog.vue";
 import LauncherUpdatePrompt from "./components/common/LauncherUpdatePrompt.vue";
 import AppTitleBar from "./components/AppTitleBar.vue";
+import CommandPalette from "./components/CommandPalette.vue";
 import LauncherMain from "./components/LauncherMain.vue";
 import LauncherSidebar from "./components/LauncherSidebar.vue";
 import { setReduceMotionPreference } from "./composables/useReduceMotion";
@@ -26,6 +27,7 @@ import { isChatWindow } from "./services/chat";
 import { syncWindowTheme } from "./services/nativeWindow";
 import type { TrayPanelAction } from "./services/tray";
 import { useLauncherStore } from "./stores/launcher";
+import { useCommandPaletteStore } from "./stores/commandPalette";
 import { showToast } from "./stores/toast";
 import { useLogStore } from "./stores/logs";
 import { useProgressStore } from "./stores/progress";
@@ -52,6 +54,19 @@ const { activeTab, isHomeActive, activateHome, openInstanceTab, pruneTabs } =
 const { init: initLogs } = useLogStore();
 const { init: initProgress } = useProgressStore();
 const { init: initTasks } = useTaskStore();
+const {
+  mounted: paletteMounted,
+  enabled: paletteEnabled,
+  close: closeCommandPalette,
+} = useCommandPaletteStore();
+
+// Disabling the opt-in palette while it is open closes it; the `v-if` below
+// then unmounts it so a disabled palette leaves no overlay behind.
+watch(paletteEnabled, (isEnabled) => {
+  if (!isEnabled) {
+    closeCommandPalette();
+  }
+});
 
 // The standalone chat window shares this entry and this component tree, but
 // it renders only the chat layout: no launcher shell, tabs, tray listeners or
@@ -347,6 +362,8 @@ onBeforeUnmount(() => {
         :credentials="credentials"
       />
       <LauncherUpdatePrompt />
+      <!-- Lazy-mounted on the first Ctrl+K while the opt-in setting is on. -->
+      <CommandPalette v-if="paletteMounted && paletteEnabled" />
     </div>
     </template>
   </v-app>

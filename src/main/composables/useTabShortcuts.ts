@@ -1,4 +1,5 @@
 import { onBeforeUnmount, onMounted } from "vue";
+import { useCommandPaletteStore } from "../stores/commandPalette";
 import { HOME_TAB, useTabsStore } from "../stores/tabs";
 import { isEmbeddedWebuiSource } from "../utils/webuiFrameRegistry";
 
@@ -57,6 +58,7 @@ export function isTrustedBridgeEvent(event: {
  * - Ctrl+1…8: nth tab, Ctrl+9: last tab
  * - Ctrl+W / Ctrl+F4: close the active tab (the home tab stays open)
  * - Ctrl+Shift+PageUp/PageDown: move the active tab one position
+ * - Ctrl+K: toggle the command palette (only when enabled in Settings)
  */
 export function useTabShortcuts(): void {
   const {
@@ -67,6 +69,11 @@ export function useTabShortcuts(): void {
     activateHome,
     reorderInstanceTabs,
   } = useTabsStore();
+  const {
+    enabled: paletteEnabled,
+    open: paletteOpen,
+    toggle: togglePalette,
+  } = useCommandPaletteStore();
 
   function tabIds(): string[] {
     return [HOME_TAB, ...instanceIds.value];
@@ -132,6 +139,16 @@ export function useTabShortcuts(): void {
       return;
     }
 
+    // While the palette is open its input owns the keyboard: only Ctrl+K
+    // itself is handled here (toggling it closed); tab shortcuts stay inert.
+    if (paletteOpen.value) {
+      if (event.key === "k" || event.key === "K") {
+        event.preventDefault?.();
+        togglePalette();
+      }
+      return;
+    }
+
     switch (event.key) {
       case "Tab":
         event.preventDefault?.();
@@ -160,6 +177,14 @@ export function useTabShortcuts(): void {
         if (activeTab.value !== HOME_TAB) {
           closeInstanceTab(activeTab.value);
         }
+        return;
+      case "k":
+      case "K":
+        if (!paletteEnabled.value) {
+          return;
+        }
+        event.preventDefault?.();
+        togglePalette();
         return;
       default:
         break;

@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed, nextTick, onMounted, reactive, ref, watch } from "vue";
 import { useI18n } from "vue-i18n";
+import { useRoute, useRouter } from "vue-router";
 import { useTheme } from "vuetify";
 import {
   disable as disableAutostart,
@@ -21,6 +22,11 @@ import {
   type NetworkSourceKey,
 } from "../constants/networkSources";
 import {
+  SETTINGS_SECTIONS,
+  settingsSectionFromQuery,
+  type SettingsSection,
+} from "../constants/settingsSections";
+import {
   getAppVersion,
   openExternalUrl,
   pickDirectory,
@@ -34,6 +40,7 @@ import {
   saveCheckComponentUpdate,
   saveCheckInstanceUpdate,
   saveCloseToTray,
+  saveCommandPaletteEnabled,
   saveGithubProxy,
   saveIgnoreExternalPath,
   saveLanguagePreference,
@@ -93,63 +100,41 @@ import { formatLatency, formatSpeed } from "../utils/network";
 import { cacheTheme } from "../utils/themeCache";
 
 const { config, dataDir, loading, error, refresh } = useLauncherStore();
+const route = useRoute();
+const router = useRouter();
 
-type SettingsSection =
-  | "general"
-  | "appearance"
-  | "instances"
-  | "network"
-  | "data"
-  | "about";
-
-interface SettingsNavItem {
-  id: SettingsSection;
-  labelKey: string;
-  icon: string;
-}
-
-const sections: SettingsNavItem[] = [
-  {
-    id: "general",
-    labelKey: "settings.nav.general",
-    icon: "mdi-tune-variant",
-  },
-  {
-    id: "appearance",
-    labelKey: "settings.nav.appearance",
-    icon: "mdi-palette-outline",
-  },
-  {
-    id: "instances",
-    labelKey: "settings.nav.instances",
-    icon: "mdi-monitor-multiple",
-  },
-  {
-    id: "network",
-    labelKey: "settings.nav.network",
-    icon: "mdi-lan-connect",
-  },
-  {
-    id: "data",
-    labelKey: "settings.nav.data",
-    icon: "mdi-tools",
-  },
-  {
-    id: "about",
-    labelKey: "settings.nav.about",
-    icon: "mdi-information-outline",
-  },
-];
+const sections = SETTINGS_SECTIONS;
 
 const activeSection = ref<SettingsSection>("general");
 const bodyRef = ref<HTMLElement | null>(null);
 
 function selectSection(section: SettingsSection): void {
   activeSection.value = section;
+  // Reflect the choice in the URL so sections are deep-linkable
+  // (/settings?section=network); replace keeps history clean.
+  if (route.query.section !== section) {
+    void router.replace({ query: { ...route.query, section } });
+  }
   void nextTick(() => {
     bodyRef.value?.scrollTo({ top: 0 });
   });
 }
+
+// Apply deep links and external query changes; an absent or unknown query
+// keeps the locally selected section (the pre-deep-link behavior).
+watch(
+  () => route.query.section,
+  (value) => {
+    const section = settingsSectionFromQuery(value);
+    if (section !== null && section !== activeSection.value) {
+      activeSection.value = section;
+      void nextTick(() => {
+        bodyRef.value?.scrollTo({ top: 0 });
+      });
+    }
+  },
+  { immediate: true },
+);
 
 /* Theme */
 
@@ -551,7 +536,8 @@ type ToggleKey =
   | "ignore_external_path"
   | "use_short_instance_id"
   | "lock_check_extension_whitelist"
-  | "use_uv_for_deps";
+  | "use_uv_for_deps"
+  | "command_palette_enabled";
 
 interface ToggleDefinition {
   key: ToggleKey;
@@ -637,6 +623,12 @@ const toggleDefinitions: ToggleDefinition[] = [
     subtitleKey: "settings.general.toggles.useUvForDepsHint",
     save: saveUseUvForDeps,
   },
+  {
+    key: "command_palette_enabled",
+    titleKey: "settings.general.toggles.commandPalette",
+    subtitleKey: "settings.general.toggles.commandPaletteHint",
+    save: saveCommandPaletteEnabled,
+  },
 ];
 
 const toggleValues = reactive<Record<ToggleKey, boolean>>({
@@ -652,6 +644,7 @@ const toggleValues = reactive<Record<ToggleKey, boolean>>({
   use_short_instance_id: false,
   lock_check_extension_whitelist: false,
   use_uv_for_deps: false,
+  command_palette_enabled: false,
 });
 
 const toggleSaving = reactive<Record<ToggleKey, boolean>>({
@@ -667,6 +660,7 @@ const toggleSaving = reactive<Record<ToggleKey, boolean>>({
   use_short_instance_id: false,
   lock_check_extension_whitelist: false,
   use_uv_for_deps: false,
+  command_palette_enabled: false,
 });
 
 function toggleDisabled(item: ToggleDefinition): boolean {

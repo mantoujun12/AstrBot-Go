@@ -75,6 +75,7 @@ export interface AppConfig {
   ignore_external_path: boolean;
   use_short_instance_id: boolean;
   lock_check_extension_whitelist: boolean;
+  command_palette_enabled: boolean;
   theme_preference: ThemePreference;
   language_preference: LanguagePreference;
   reduce_motion_preference: ReduceMotionPreference;
