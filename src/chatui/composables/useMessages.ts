@@ -65,8 +65,8 @@ export interface ChatContent {
   message: MessagePart[];
   reasoning?: string;
   isLoading?: boolean;
-  agentStats?: any;
-  refs?: any;
+  agentStats?: Record<string, unknown>;
+  refs?: unknown;
 }
 
 export interface MessageDisplayBlock {
@@ -114,6 +114,62 @@ export interface ChatSessionProject {
   project_id: string;
   title: string;
   emoji?: string;
+}
+
+/** History record content as the dashboard sends it: the normalizer copies
+ * fields without validating them, so each keeps the shape it is read as. */
+export interface HistoryRecordContent {
+  type?: string;
+  message?: unknown;
+  reasoning?: string;
+  agentStats?: Record<string, unknown>;
+  agent_stats?: Record<string, unknown>;
+  refs?: unknown;
+}
+
+/** Raw history record; unknown fields pass through the spread unchanged. */
+export interface HistoryRecord {
+  content?: HistoryRecordContent;
+  [key: string]: unknown;
+}
+
+/** Narrowed view of the session history payload; fields the code coerces
+ * with Number()/Boolean() deliberately stay `unknown`. */
+interface SessionHistoryPayload {
+  history?: unknown[];
+  threads?: ChatThread[];
+  project?: unknown;
+  session?: Session;
+  page?: unknown;
+  page_size?: unknown;
+  total?: unknown;
+  has_more?: unknown;
+  active_runs?: unknown;
+}
+
+/** Stream frame as the accumulator reads it: tag fields are matched against
+ * string constants, and `data` is either an object payload or plain text. */
+export interface StreamFrame {
+  ct?: unknown;
+  type?: string;
+  t?: string;
+  chain_type?: string;
+  streaming?: unknown;
+  data?: unknown;
+}
+
+/** Object payload of the saved-message/run stream frames; fields copied
+ * verbatim into ChatRecord keep their destination types. */
+export interface StreamFrameData {
+  id?: string | number;
+  created_at?: string;
+  turn_id?: string | null;
+  run_id?: string;
+  target_run_id?: unknown;
+  status?: unknown;
+  content?: unknown;
+  refs?: unknown;
+  [key: string]: unknown;
 }
 
 interface ActiveChatRun {
@@ -212,11 +268,12 @@ export function useMessages(options: UseMessagesOptions) {
     };
     let messageSaved = false;
     return streamViewAction(viewId, input, (payload) => {
-      if (payload.type === "run_started") {
-        connection.runId = payload.data?.run_id;
+      const frame = payload as StreamFrame;
+      if (frame.type === "run_started") {
+        connection.runId = (frame.data as StreamFrameData | null | undefined)?.run_id;
         return;
       }
-      if (payload.type === "message_saved") messageSaved = true;
+      if (frame.type === "message_saved") messageSaved = true;
       processStreamPayload(botRecord, payload, undefined, connection);
       if (connection.botVisible) {
         activeConnections[messageId] = connection;
@@ -358,10 +415,10 @@ export function useMessages(options: UseMessagesOptions) {
           response.data?.message || "Failed to load session messages",
         );
       }
-      const payload = response.data?.data || {};
+      const payload = (response.data?.data || {}) as SessionHistoryPayload;
       const history = payload.history || [];
       const records: ChatRecord[] = history.map(
-        (record: any): ChatRecord => normalizeHistoryRecord(record),
+        (record): ChatRecord => normalizeHistoryRecord(record),
       );
       attachThreads(records, payload.threads || []);
       await resolveRecordMedia(records);
@@ -474,7 +531,7 @@ export function useMessages(options: UseMessagesOptions) {
           response.data?.message || "Failed to load earlier messages",
         );
       }
-      const payload = response.data?.data || {};
+      const payload = (response.data?.data || {}) as SessionHistoryPayload;
       const records = (payload.history || []).map(normalizeHistoryRecord);
       attachThreads(records, payload.threads || []);
       await resolveRecordMedia(records);
@@ -621,7 +678,11 @@ export function useMessages(options: UseMessagesOptions) {
     const response = await chatApi.updateMessage(sessionId, record.id, {
       content: content as unknown as Record<string, unknown>,
     });
-    const payload = response.data?.data || {};
+    const payload = (response.data?.data || {}) as {
+      message?: unknown;
+      truncated_after_message?: unknown;
+      needs_regenerate?: unknown;
+    };
     const updated = payload.message
       ? normalizeHistoryRecord(payload.message)
       : null;
@@ -771,14 +832,15 @@ export function useMessages(options: UseMessagesOptions) {
     });
   }
 
-  function normalizeHistoryRecord(record: any): ChatRecord {
-    const content = record.content || {};
+  function normalizeHistoryRecord(record: unknown): ChatRecord {
+    const source = record as HistoryRecord;
+    const content = (source.content || {}) as HistoryRecordContent;
     const normalizedMessage = normalizeMessageParts(
       content.message || [],
       content.reasoning || "",
     );
     const normalizedContent: ChatContent = {
-      type: content.type || (record.sender_id === "bot" ? "bot" : "user"),
+      type: content.type || (source.sender_id === "bot" ? "bot" : "user"),
       message: normalizedMessage,
       reasoning: extractReasoningText(
         normalizedMessage,
@@ -789,7 +851,7 @@ export function useMessages(options: UseMessagesOptions) {
     };
 
     return {
-      ...record,
+      ...source,
       content: normalizedContent,
     };
   }
@@ -1005,22 +1067,24 @@ export function useMessages(options: UseMessagesOptions) {
 
   function processStreamPayload(
     botRecord: ChatRecord,
-    payload: any,
+    payload: unknown,
     userRecord?: ChatRecord,
     connection?: ActiveConnection,
   ) {
+    const frame = payload as StreamFrame | null | undefined;
     const normalized =
-      payload?.ct === "chat"
-        ? { ...payload, type: payload.type || payload.t }
-        : payload;
-    const msgType = normalized?.type || normalized?.t;
+      frame?.ct === "chat"
+        ? { ...frame, type: frame.type || frame.t }
+        : frame;
+    const msgType = (normalized?.type || normalized?.t) as string;
     const chainType = normalized?.chain_type;
     const data = normalized?.data ?? "";
+    const dataRecord = data as StreamFrameData;
 
     if (msgType === "follow_up_captured") {
       if (connection) {
         connection.followUpCaptured = true;
-        connection.followUpTargetRunId = String(data?.target_run_id || "");
+        connection.followUpTargetRunId = String(dataRecord?.target_run_id || "");
         const target = Object.values(activeConnections).find(
           (candidate) =>
             candidate.runId === connection.followUpTargetRunId &&
@@ -1048,7 +1112,7 @@ export function useMessages(options: UseMessagesOptions) {
     }
     if (msgType === "run_started") {
       if (connection) {
-        connection.runId = String(data?.run_id || connection.messageId);
+        connection.runId = String(dataRecord?.run_id || connection.messageId);
         ensureBotRecordVisible(connection);
       }
       return;
@@ -1058,7 +1122,7 @@ export function useMessages(options: UseMessagesOptions) {
       ensureBotRecordVisible(connection);
     }
     if (msgType === "run_snapshot") {
-      const snapshot = data && typeof data === "object" ? data : {};
+      const snapshot = data && typeof data === "object" ? (data as StreamFrameData) : {};
       const snapshotRecord = normalizeHistoryRecord({
         id: `active-run-${snapshot.run_id || "unknown"}`,
         content: snapshot.content || { type: "bot", message: [] },
@@ -1074,27 +1138,27 @@ export function useMessages(options: UseMessagesOptions) {
     }
     if (msgType === "user_message_saved") {
       if (userRecord) {
-        userRecord.id = data?.id || userRecord.id;
-        userRecord.created_at = data?.created_at || userRecord.created_at;
+        userRecord.id = dataRecord?.id || userRecord.id;
+        userRecord.created_at = dataRecord?.created_at || userRecord.created_at;
         userRecord.turn_id =
-          data?.turn_id || userRecord.turn_id;
+          dataRecord?.turn_id || userRecord.turn_id;
       }
       return;
     }
     if (msgType === "message_saved") {
       markMessageStarted(botRecord);
-      botRecord.id = data?.id || botRecord.id;
-      botRecord.created_at = data?.created_at || botRecord.created_at;
+      botRecord.id = dataRecord?.id || botRecord.id;
+      botRecord.created_at = dataRecord?.created_at || botRecord.created_at;
       botRecord.turn_id =
-        data?.turn_id || botRecord.turn_id;
-      if (data?.refs) {
-        messageContent(botRecord).refs = data.refs;
+        dataRecord?.turn_id || botRecord.turn_id;
+      if (dataRecord?.refs) {
+        messageContent(botRecord).refs = dataRecord.refs;
       }
       return;
     }
     if (msgType === "agent_stats" || chainType === "agent_stats") {
       markMessageStarted(botRecord);
-      messageContent(botRecord).agentStats = data;
+      messageContent(botRecord).agentStats = dataRecord;
       return;
     }
     if (msgType === "error") {
@@ -1141,7 +1205,7 @@ export function useMessages(options: UseMessagesOptions) {
         finishToolCall(botRecord, parseJsonSafe(data));
         return;
       }
-      appendPlain(botRecord, payloadText(data), normalized.streaming !== false);
+      appendPlain(botRecord, payloadText(data), (normalized as StreamFrame).streaming !== false);
       return;
     }
 
@@ -1384,18 +1448,19 @@ function normalizePartsInternal(parts: unknown): MessagePart[] {
     return parts ? [{ type: "plain", text: parts }] : [];
   }
   if (!Array.isArray(parts)) return [];
-  return parts.map((part: any) => {
+  return (parts as unknown[]).map((part) => {
     if (!part || typeof part !== "object") {
       return { type: "plain", text: String(part ?? "") };
     }
-    if (part.type === "reasoning") {
+    const item = part as Record<string, unknown>;
+    if (item.type === "reasoning") {
       return {
-        ...part,
+        ...item,
         type: "think",
-        think: String(part.think ?? part.text ?? ""),
+        think: String(item.think ?? item.text ?? ""),
       };
     }
-    return { ...part };
+    return { ...item } as MessagePart;
   });
 }
 
@@ -1444,37 +1509,39 @@ export function appendReasoningPart(record: ChatRecord, text: string) {
   content.reasoning = extractReasoningText(content.message);
 }
 
-export function upsertToolCall(record: ChatRecord, toolCall: any) {
+export function upsertToolCall(record: ChatRecord, toolCall: unknown) {
   markMessageStarted(record);
   if (!toolCall || typeof toolCall !== "object") return;
-  const targetId = toolCall.id;
+  const call = toolCall as ToolCall;
+  const targetId = call.id;
   if (targetId != null) {
     for (const part of record.content.message) {
       if (part.type !== "tool_call" || !Array.isArray(part.tool_calls))
         continue;
       const matched = part.tool_calls.find((item) => item.id === targetId);
       if (matched) {
-        Object.assign(matched, toolCall);
+        Object.assign(matched, call);
         return;
       }
     }
   }
   record.content.message.push({
     type: "tool_call",
-    tool_calls: [{ ...toolCall }],
+    tool_calls: [{ ...call }],
   });
 }
 
-export function finishToolCall(record: ChatRecord, result: any) {
+export function finishToolCall(record: ChatRecord, result: unknown) {
   markMessageStarted(record);
   if (!result || typeof result !== "object") return;
-  const targetId = result.id;
+  const outcome = result as ToolCall;
+  const targetId = outcome.id;
   for (const part of record.content.message) {
     if (part.type !== "tool_call" || !Array.isArray(part.tool_calls)) continue;
     const tool = part.tool_calls.find((item) => item.id === targetId);
     if (tool) {
-      tool.result = result.result;
-      tool.finished_ts = result.ts || Date.now() / 1000;
+      tool.result = outcome.result;
+      tool.finished_ts = outcome.ts || Date.now() / 1000;
       return;
     }
   }
@@ -1483,8 +1550,8 @@ export function finishToolCall(record: ChatRecord, result: any) {
     tool_calls: [
       {
         id: targetId,
-        result: result.result,
-        finished_ts: result.ts || Date.now() / 1000,
+        result: outcome.result,
+        finished_ts: outcome.ts || Date.now() / 1000,
       },
     ],
   });
