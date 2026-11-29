@@ -11,6 +11,7 @@ use tauri::{AppHandle, Emitter as _, Manager as _};
 
 use crate::commands::AppState;
 use crate::error::{AppError, Result};
+use crate::i18n::current_locale;
 use crate::utils::fs_ops::replace_file_atomically;
 use crate::utils::paths::get_data_dir;
 use crate::utils::sync::lock_mutex_recover;
@@ -234,36 +235,37 @@ fn normalize(mut job: ScheduledJob) -> Result<ScheduledJob> {
     }
 
     let now = Local::now();
+    let locale = current_locale();
     match job.mode {
         ScheduleMode::Once => {
             let run_at = job
                 .run_at
                 .as_deref()
-                .ok_or_else(|| AppError::other("请选择执行时间"))?;
-            let parsed =
-                parse_local_datetime(run_at).ok_or_else(|| AppError::other("执行时间格式无效"))?;
+                .ok_or_else(|| AppError::other(locale.schedule_run_at_required()))?;
+            let parsed = parse_local_datetime(run_at)
+                .ok_or_else(|| AppError::other(locale.schedule_time_invalid()))?;
             if parsed <= now {
-                return Err(AppError::other("执行时间必须晚于当前时间"));
+                return Err(AppError::other(locale.schedule_time_in_past()));
             }
         }
         ScheduleMode::Interval => {
             let minutes = job
                 .interval_minutes
-                .ok_or_else(|| AppError::other("请填写执行间隔"))?;
+                .ok_or_else(|| AppError::other(locale.schedule_interval_required()))?;
             if !(1..=MAX_INTERVAL_MINUTES).contains(&minutes) {
-                return Err(AppError::other("执行间隔超出允许范围"));
+                return Err(AppError::other(locale.schedule_interval_out_of_range()));
             }
         }
         ScheduleMode::Daily => {
             parse_local_time(job.time.as_deref().unwrap_or_default())
-                .ok_or_else(|| AppError::other("执行时间格式无效"))?;
+                .ok_or_else(|| AppError::other(locale.schedule_time_invalid()))?;
         }
         ScheduleMode::Weekly => {
             if !job.weekday.is_some_and(|value| value <= 6) {
-                return Err(AppError::other("星期取值无效"));
+                return Err(AppError::other(locale.schedule_weekday_invalid()));
             }
             parse_local_time(job.time.as_deref().unwrap_or_default())
-                .ok_or_else(|| AppError::other("执行时间格式无效"))?;
+                .ok_or_else(|| AppError::other(locale.schedule_time_invalid()))?;
         }
     }
 
@@ -319,7 +321,7 @@ pub fn save_job(app_handle: &AppHandle, job: ScheduledJob) -> Result<Vec<Schedul
             .jobs
             .iter()
             .position(|item| item.id == job.id)
-            .ok_or_else(|| AppError::other("定时任务不存在"))?;
+            .ok_or_else(|| AppError::other(current_locale().schedule_job_not_found()))?;
         // Run statistics belong to the backend; an edit must not rewrite them.
         job.last_run_at = guard.jobs[index].last_run_at.clone();
         job.last_success = guard.jobs[index].last_success;
@@ -339,7 +341,7 @@ pub fn delete_job(app_handle: &AppHandle, id: &str) -> Result<Vec<ScheduledJob>>
         .jobs
         .iter()
         .position(|job| job.id == id)
-        .ok_or_else(|| AppError::other("定时任务不存在"))?;
+        .ok_or_else(|| AppError::other(current_locale().schedule_job_not_found()))?;
     guard.jobs.remove(index);
     guard.persist();
     let jobs = guard.jobs.clone();
@@ -354,7 +356,7 @@ pub fn set_enabled(app_handle: &AppHandle, id: &str, enabled: bool) -> Result<Ve
         .jobs
         .iter()
         .position(|job| job.id == id)
-        .ok_or_else(|| AppError::other("定时任务不存在"))?;
+        .ok_or_else(|| AppError::other(current_locale().schedule_job_not_found()))?;
     let mut job = guard.jobs[index].clone();
     job.enabled = enabled;
     let next = if enabled {
@@ -363,7 +365,7 @@ pub fn set_enabled(app_handle: &AppHandle, id: &str, enabled: bool) -> Result<Ve
         None
     };
     if enabled && next.is_none() {
-        return Err(AppError::other("该任务已没有可执行的下次时间"));
+        return Err(AppError::other(current_locale().schedule_no_next_run()));
     }
     job.next_run_at = next.map(|value| value.to_rfc3339());
     guard.jobs[index] = job;
@@ -405,12 +407,15 @@ fn record_outcome(app_handle: &AppHandle, id: &str, error: Option<&AppError>) {
     let job = &mut guard.jobs[index];
     job.last_run_at = Some(now.to_rfc3339());
     job.last_success = Some(error.is_none());
+    // Persist the user-facing detail (already localized at the error's
+    // creation site) instead of the debug-style Display wrapper.
     job.last_error = error.map(|cause| {
-        cause
-            .to_string()
-            .chars()
-            .take(MAX_ERROR_CHARS)
-            .collect::<String>()
+        let text = if cause.detail().is_empty() {
+            cause.to_string()
+        } else {
+            cause.detail().to_string()
+        };
+        text.chars().take(MAX_ERROR_CHARS).collect::<String>()
     });
     if job.mode == ScheduleMode::Once {
         // A one-time job never fires again, even when the run failed.
@@ -432,7 +437,7 @@ pub async fn run_now(app_handle: &AppHandle, id: &str) -> Result<()> {
         .iter()
         .find(|job| job.id == id)
         .cloned()
-        .ok_or_else(|| AppError::other("定时任务不存在"))?;
+        .ok_or_else(|| AppError::other(current_locale().schedule_job_not_found()))?;
     let outcome = execute(app_handle, &job).await;
     record_outcome(app_handle, id, outcome.as_ref().err());
     outcome

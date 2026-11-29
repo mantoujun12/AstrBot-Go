@@ -7,6 +7,7 @@ use std::sync::RwLock;
 use once_cell::sync::Lazy;
 
 use crate::error::{AppError, Result};
+use crate::i18n::current_locale;
 use crate::utils::fs_ops::{replace_file_atomically, unique_sibling_path};
 use crate::utils::log_redact;
 use crate::utils::sync::{read_lock_recover, write_lock_recover};
@@ -44,15 +45,13 @@ pub(crate) fn default_data_dir() -> PathBuf {
 /// Validate a user-provided data directory path.
 pub(crate) fn validate_data_dir(dir: &Path) -> Result<()> {
     if dir.as_os_str().is_empty() {
-        return Err(AppError::other("数据目录不能为空"));
+        return Err(AppError::other(current_locale().data_dir_empty()));
     }
     if !dir.is_absolute() {
-        return Err(AppError::other("数据目录必须是绝对路径"));
+        return Err(AppError::other(current_locale().data_dir_not_absolute()));
     }
     if dir.is_file() {
-        return Err(AppError::other(
-            "目标路径已存在且是一个文件，请选择一个文件夹",
-        ));
+        return Err(AppError::other(current_locale().data_dir_is_file()));
     }
     Ok(())
 }
@@ -99,7 +98,7 @@ pub(crate) fn get_data_dir() -> PathBuf {
 /// fall back to the default when `new_dir` is `None`.
 fn persist_data_dir_override(new_dir: Option<&Path>) -> Result<()> {
     let config_dir = launcher_config_dir()
-        .ok_or_else(|| AppError::other("无法确定应用配置目录，请检查操作系统环境后重试"))?;
+        .ok_or_else(|| AppError::other(current_locale().config_dir_unknown()))?;
     let override_path = config_dir.join(DATA_DIR_OVERRIDE_FILE);
 
     if let Some(dir) = new_dir {

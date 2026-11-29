@@ -11,6 +11,7 @@ use crate::config::{
     load_manifest, with_manifest_mut, AppManifest, InstanceConfig, DEFAULT_INSTANCE_HOST,
 };
 use crate::error::{AppError, Result};
+use crate::i18n::current_locale;
 use crate::process::{InstanceRuntimeInfo, InstanceState, ProcessManager};
 use crate::utils::log_redact;
 use crate::utils::paths::{get_instance_core_dir, get_instance_dir, get_instance_venv_dir};
@@ -282,10 +283,12 @@ pub async fn update_instance(
         None
     };
     if let Some(pending_auto_backup) = pending_auto_backup {
-        return Err(AppError::backup(format!(
-            "检测到未处理的自动备份 {}（{}）。这通常表示上次升降级的数据还原失败。请先在“备份管理”中手动恢复该备份并确认数据，再继续升降级。",
-            pending_auto_backup.filename, pending_auto_backup.path
-        )));
+        return Err(AppError::backup(
+            current_locale().pending_auto_backup_update(
+                &pending_auto_backup.filename,
+                &pending_auto_backup.path,
+            ),
+        ));
     }
 
     if let Some(ref new_version) = new_version {
@@ -360,10 +363,7 @@ pub async fn update_instance(
                 92,
             )?;
             restore_data_to_instance(bp, instance_id).map_err(|err| {
-                AppError::backup(format!(
-                    "自动备份还原失败，已保留备份 {}。请在“备份管理”中手动恢复该备份并确认数据。原始错误：{}",
-                    bp, err
-                ))
+                AppError::backup(current_locale().auto_backup_restore_failed(bp, &err.to_string()))
             })?;
             emit_progress(
                 app_handle,

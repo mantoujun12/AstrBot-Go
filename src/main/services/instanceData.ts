@@ -94,14 +94,18 @@ export function copyInstanceData(
 }
 
 /**
- * The backend reports a missing data_v4.db only through its error detail,
- * so detect it textually to show the v4-only hint instead.
+ * The backend marks a missing data_v4.db with a structured `reason` field
+ * (mirroring `missing_file`), so detect it without parsing the detail text.
  */
 export function isDataV4Missing(error: unknown): boolean {
+  if (typeof error !== "object" || error === null) {
+    return false;
+  }
+  const payload = (error as { payload?: unknown }).payload;
   return (
-    typeof error === "object" &&
-    error !== null &&
-    JSON.stringify(error).includes("data_v4")
+    typeof payload === "object" &&
+    payload !== null &&
+    (payload as Record<string, unknown>).reason === "data_v4_missing"
   );
 }
 
@@ -115,4 +119,31 @@ export function isConfigFileMissing(error: unknown): boolean {
   }
   const payload = (error as { payload?: unknown }).payload;
   return typeof payload === "object" && payload !== null && "missing_file" in payload;
+}
+
+// In-source tests, stripped from the production bundle by the
+// `import.meta.vitest` define in vite.config.ts.
+if (import.meta.vitest) {
+  const { describe, expect, it } = import.meta.vitest;
+
+  describe("isDataV4Missing", () => {
+    it("detects the structured reason marker", () => {
+      expect(
+        isDataV4Missing({
+          code: 2001,
+          payload: { reason: "data_v4_missing", detail: "data_v4.db was not found" },
+        }),
+      ).toBe(true);
+    });
+
+    it("rejects unrelated errors and plain text matches", () => {
+      expect(isDataV4Missing({ code: 2001, payload: { detail: "data_v4.db" } })).toBe(
+        false,
+      );
+      expect(isDataV4Missing({ code: 2002, payload: { reason: "locked" } })).toBe(false);
+      expect(isDataV4Missing(new Error("data_v4.db"))).toBe(false);
+      expect(isDataV4Missing(null)).toBe(false);
+      expect(isDataV4Missing("data_v4_missing")).toBe(false);
+    });
+  });
 }

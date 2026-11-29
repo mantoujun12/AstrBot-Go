@@ -1,5 +1,6 @@
 use super::AppState;
 use crate::error::{AppError, Result};
+use crate::i18n::current_locale;
 use crate::utils::paths::{
     default_data_dir, ensure_data_dirs, get_data_dir, set_data_dir_override, validate_data_dir,
 };
@@ -26,7 +27,7 @@ pub async fn set_data_dir(
     state: State<'_, AppState>,
 ) -> Result<DataDirChangeResult> {
     if !state.process_manager.get_active_ids().is_empty() {
-        return Err(AppError::other("请先停止所有运行中的实例，再更改数据目录"));
+        return Err(AppError::other(current_locale().data_dir_change_running()));
     }
 
     let old_dir = get_data_dir();
@@ -42,7 +43,7 @@ pub async fn set_data_dir(
     };
 
     if comparable_data_dir(&new_path) == comparable_data_dir(&old_dir) {
-        return Err(AppError::other("新数据目录与当前数据目录相同"));
+        return Err(AppError::other(current_locale().data_dir_unchanged()));
     }
 
     set_data_dir_override(if trimmed.is_empty() {
@@ -62,11 +63,11 @@ pub async fn set_data_dir(
 pub async fn open_folder(path: String) -> Result<()> {
     let dir = std::path::PathBuf::from(path);
     if !dir.is_dir() {
-        return Err(AppError::other("目标文件夹不存在"));
+        return Err(AppError::other(current_locale().folder_not_found()));
     }
     // The webview may only open the data directory itself or a folder inside
     // it; a compromised UI must not drive the file manager anywhere else.
     let scoped_dir = crate::archive::resolve_within_dir(&get_data_dir(), &dir)
-        .map_err(|_| AppError::other("只能打开数据目录内的文件夹"))?;
+        .map_err(|_| AppError::other(current_locale().folder_outside_data_dir()))?;
     open_path(&scoped_dir, None::<&str>).map_err(|e| AppError::io(e.to_string()))
 }

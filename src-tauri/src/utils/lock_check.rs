@@ -6,6 +6,8 @@ use crate::error::Result;
 #[cfg(target_os = "windows")]
 use crate::error::{AppError, ErrorKind};
 #[cfg(target_os = "windows")]
+use crate::i18n::current_locale;
+#[cfg(target_os = "windows")]
 use crate::process::win_api::{
     get_processes_locking_files, LockingProcessInfo, RestartManagerQueryError,
 };
@@ -104,9 +106,9 @@ pub(crate) fn ensure_target_not_locked(target_files: &[PathBuf]) -> Result<()> {
         Err(e) => {
             log::warn!("Failed to query locking processes: {}", e);
             let detail = if matches!(e, RestartManagerQueryError::MaxSessionsReached) {
-                "系统 Restart Manager 会话数已达上限，无法检测占用状态"
+                current_locale().lock_check_max_sessions()
             } else {
-                "目标路径占用状态检测失败"
+                current_locale().lock_check_failed()
             };
 
             let mut payload = HashMap::from([
@@ -139,7 +141,7 @@ pub(crate) fn ensure_target_not_locked(target_files: &[PathBuf]) -> Result<()> {
         HashMap::from([
             (
                 "detail".to_string(),
-                "目标路径被占用，请关闭相关进程后重试".to_string(),
+                current_locale().lock_target_locked().to_string(),
             ),
             ("reason".to_string(), "locked".to_string()),
             ("can_continue".to_string(), "false".to_string()),

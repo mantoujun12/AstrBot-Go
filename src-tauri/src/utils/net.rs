@@ -6,6 +6,7 @@ use reqwest::{Client, NoProxy, Proxy};
 use serde::{de::DeserializeOwned, Deserialize, Serialize};
 
 use crate::error::{AppError, Result};
+use crate::i18n::current_locale;
 use crate::utils::log_redact;
 use crate::utils::proxy::{ProxySettings, ProxySource};
 
@@ -47,19 +48,26 @@ fn redirect_target(current: &reqwest::Url, location: &str) -> Option<reqwest::Ur
 
 /// Parse a probe URL, rejecting non-HTTP schemes, missing hosts, and local host names.
 fn parse_probe_url(url: &str) -> Result<reqwest::Url> {
-    let parsed = reqwest::Url::parse(url)
-        .map_err(|e| AppError::network_with_url(url, format!("探测目标地址无效：{}", e)))?;
+    let parsed = reqwest::Url::parse(url).map_err(|e| {
+        AppError::network_with_url(url, current_locale().probe_target_invalid(&e.to_string()))
+    })?;
     if !matches!(parsed.scheme(), "http" | "https") {
         return Err(AppError::network_with_url(
             url,
-            "仅支持 HTTP 或 HTTPS 探测目标",
+            current_locale().probe_scheme_unsupported(),
         ));
     }
     let Some(host) = parsed.host_str() else {
-        return Err(AppError::network_with_url(url, "探测目标缺少主机名"));
+        return Err(AppError::network_with_url(
+            url,
+            current_locale().probe_host_missing(),
+        ));
     };
     if host.is_empty() || probe_host_is_denied(host) {
-        return Err(AppError::network_with_url(url, "探测目标地址不被允许"));
+        return Err(AppError::network_with_url(
+            url,
+            current_locale().probe_target_denied(),
+        ));
     }
     Ok(parsed)
 }
@@ -142,34 +150,41 @@ async fn validate_probe_url(url: &str, allow_local_dns: bool) -> Result<reqwest:
     let parsed = parse_probe_url(url)?;
     let host = parsed
         .host_str()
-        .ok_or_else(|| AppError::network_with_url(url, "探测目标缺少主机名"))?;
+        .ok_or_else(|| AppError::network_with_url(url, current_locale().probe_host_missing()))?;
     let host = host.trim_start_matches('[').trim_end_matches(']');
     if host.parse::<IpAddr>().is_ok() {
         return Ok(parsed);
     }
 
     let port = parsed.port_or_known_default().unwrap_or(80);
-    let addrs = tokio::net::lookup_host((host, port))
-        .await
-        .map_err(|e| AppError::network_with_url(url, format!("解析探测目标失败：{}", e)))?;
+    let addrs = tokio::net::lookup_host((host, port)).await.map_err(|e| {
+        AppError::network_with_url(url, current_locale().probe_resolve_failed(&e.to_string()))
+    })?;
 
     let mut resolved = false;
     for addr in addrs {
         resolved = true;
         if resolved_probe_ip_is_denied(addr.ip(), allow_local_dns) {
-            return Err(AppError::network_with_url(url, "探测目标地址不被允许"));
+            return Err(AppError::network_with_url(
+                url,
+                current_locale().probe_target_denied(),
+            ));
         }
     }
     if !resolved {
-        return Err(AppError::network_with_url(url, "无法解析探测目标地址"));
+        return Err(AppError::network_with_url(
+            url,
+            current_locale().probe_unresolvable(),
+        ));
     }
     Ok(parsed)
 }
 
 /// Resolve and validate a redirect target before it is requested.
 fn parse_probe_redirect(base: &reqwest::Url, location: &str) -> Result<reqwest::Url> {
-    let target = redirect_target(base, location)
-        .ok_or_else(|| AppError::network_with_url(base.as_str(), "重定向目标无效"))?;
+    let target = redirect_target(base, location).ok_or_else(|| {
+        AppError::network_with_url(base.as_str(), current_locale().probe_redirect_invalid())
+    })?;
     parse_probe_url(target.as_str())
 }
 
@@ -204,7 +219,7 @@ async fn probe_get(
         if redirects >= PROBE_MAX_REDIRECTS {
             return Err(AppError::network_with_url(
                 current.as_str(),
-                "探测目标重定向次数过多",
+                current_locale().probe_too_many_redirects(),
             ));
         }
 
@@ -443,7 +458,7 @@ pub(crate) fn build_http_client_with_proxy(proxy: Option<ProxySettings>) -> Resu
         .redirect(Policy::none())
         .timeout(Duration::from_secs(30))
         .build()
-        .map_err(|e| AppError::network(format!("创建网络客户端失败：{}", e)))
+        .map_err(|e| AppError::network(current_locale().http_client_build_failed(&e.to_string())))
 }
 
 /// Client for large downloads: limits connection setup only.
@@ -454,7 +469,7 @@ pub(crate) fn build_download_client_with_proxy(proxy: Option<ProxySettings>) -> 
     build_client_builder(proxy)?
         .connect_timeout(Duration::from_secs(30))
         .build()
-        .map_err(|e| AppError::network(format!("创建网络客户端失败：{}", e)))
+        .map_err(|e| AppError::network(current_locale().http_client_build_failed(&e.to_string())))
 }
 
 fn build_reqwest_proxy(
@@ -479,10 +494,10 @@ fn build_reqwest_proxy(
             return Ok(None);
         }
         Err(error) => {
-            return Err(AppError::config(format!(
-                "代理地址无效：{}",
-                log_redact::redact_text(&error.to_string())
-            )));
+            return Err(AppError::config(
+                current_locale()
+                    .proxy_address_invalid_with(&log_redact::redact_text(&error.to_string())),
+            ));
         }
     };
 

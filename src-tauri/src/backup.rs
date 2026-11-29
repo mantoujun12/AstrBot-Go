@@ -14,6 +14,7 @@ use walkdir::WalkDir;
 use crate::archive::{extract_tar_gz_mapped, extract_zip_mapped, validate_zip_archive};
 use crate::config::{load_manifest, with_manifest_mut, BackupInfo, BackupMetadata, InstanceConfig};
 use crate::error::{AppError, Result};
+use crate::i18n::{current_locale, Locale};
 use crate::utils::archive_path::parse_entry_rel_path;
 use crate::utils::fs_ops;
 use crate::utils::log_redact;
@@ -339,7 +340,7 @@ pub fn list_backups() -> Result<Vec<BackupInfo>> {
                     path: path_str,
                     metadata: BackupMetadata {
                         created_at: String::new(),
-                        instance_name: "（损坏备份）".to_string(),
+                        instance_name: current_locale().backup_corrupted_placeholder().to_string(),
                         instance_id: String::new(),
                         version: String::new(),
                         includes_venv: false,
@@ -560,13 +561,13 @@ fn restore_safety_backup_needed(data_dir: &Path) -> bool {
     data_dir.is_dir()
 }
 
-fn safety_backup_note(path: Option<&str>) -> String {
+fn safety_backup_note(locale: Locale, path: Option<&str>) -> String {
     match path
         .and_then(|value| Path::new(value).file_name())
         .and_then(|name| name.to_str())
     {
-        Some(name) => format!("恢复前安全备份：{}。", name),
-        None => "实例原本没有数据目录，未创建恢复前安全备份。".to_string(),
+        Some(name) => locale.backup_safety_note(name),
+        None => locale.backup_safety_note_none().to_string(),
     }
 }
 
@@ -622,7 +623,7 @@ impl DataSwap {
             Ok(metadata) if metadata.is_dir() => {}
             Ok(_) => {
                 return Err(AppError::backup(
-                    "备份的 data 根路径不是普通目录，已拒绝恢复",
+                    current_locale().backup_data_root_not_dir(),
                 ));
             }
             Err(error) if error.kind() == io::ErrorKind::NotFound => {
@@ -810,10 +811,10 @@ pub fn restore_backup_with_input(backup_path: PathBuf, metadata: BackupMetadata)
     // A failed safety backup aborts the restore before any instance data is
     // touched. It is a normal backup so startup will not treat it as a pending
     // auto-generated upgrade backup.
+    let locale = current_locale();
     let safety_backup = if restore_safety_backup_needed(&data_dir) {
-        let path = create_backup_archive(&instance, &instance_id, false, "").map_err(|error| {
-            AppError::backup(format!("恢复前安全备份失败，已中止恢复：{}", error))
-        })?;
+        let path = create_backup_archive(&instance, &instance_id, false, "")
+            .map_err(|error| AppError::backup(locale.backup_safety_failed(&error.to_string())))?;
         log::info!(
             "Created pre-restore safety backup {}",
             backup_display_name(&path)
@@ -836,16 +837,18 @@ pub fn restore_backup_with_input(backup_path: PathBuf, metadata: BackupMetadata)
 
     if let Err(error) = update_result {
         let rollback_result = swap.rollback();
-        let safety_note = safety_backup_note(safety_backup.as_deref());
+        let safety_note = safety_backup_note(locale, safety_backup.as_deref());
         return match rollback_result {
-            Ok(()) => Err(AppError::backup(format!(
-                "恢复后更新实例版本失败，已回滚数据：{}。{}",
-                error, safety_note
-            ))),
-            Err(rollback_error) => Err(AppError::backup(format!(
-                "恢复后更新实例版本失败（{}），且回滚数据失败（{}）。{}",
-                error, rollback_error, safety_note
-            ))),
+            Ok(()) => Err(AppError::backup(
+                locale.backup_version_update_failed_rolled_back(&error.to_string(), &safety_note),
+            )),
+            Err(rollback_error) => Err(AppError::backup(
+                locale.backup_version_update_failed_rollback_failed(
+                    &error.to_string(),
+                    &rollback_error.to_string(),
+                    &safety_note,
+                ),
+            )),
         };
     }
 
@@ -879,7 +882,9 @@ pub fn restore_data_to_instance(backup_path: &str, instance_id: &str) -> Result<
     let backup_path = resolve_backup_path(backup_path, true)?;
     let metadata = read_backup_metadata(&backup_path)?;
     if metadata.instance_id != instance_id {
-        return Err(AppError::backup("备份与目标实例不匹配，已中止恢复"));
+        return Err(AppError::backup(
+            current_locale().backup_instance_mismatch(),
+        ));
     }
     let instance_dir = get_instance_dir(instance_id);
     let core_dir = get_instance_core_dir(instance_id);

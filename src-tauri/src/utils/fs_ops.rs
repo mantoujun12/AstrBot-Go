@@ -5,6 +5,7 @@ use std::io;
 use std::path::{Path, PathBuf};
 
 use crate::error::{AppError, Result};
+use crate::i18n::current_locale;
 
 /// Build a unique hidden sibling path such as `.name.part-<uuid>`.
 pub(crate) fn unique_sibling_path(path: &Path, tag: &str) -> Result<PathBuf> {
@@ -50,27 +51,27 @@ pub(crate) fn validate_file_length(
     written: u64,
 ) -> Result<()> {
     let actual = fs::metadata(path)
-        .map_err(|error| AppError::network(format!("无法读取下载文件信息：{}", error)))?
+        .map_err(|error| {
+            AppError::network(current_locale().download_file_info_failed(&error.to_string()))
+        })?
         .len();
 
     if actual != written {
-        return Err(AppError::network(format!(
-            "下载文件写入不完整：记录 {} 字节，实际 {} 字节",
-            written, actual
-        )));
+        return Err(AppError::network(
+            current_locale().download_incomplete(written, actual),
+        ));
     }
 
     if let Some(expected) = expected_total {
         if expected != actual {
-            return Err(AppError::network(format!(
-                "下载文件大小与服务器声明不一致：期望 {} 字节，实际 {} 字节",
-                expected, actual
-            )));
+            return Err(AppError::network(
+                current_locale().download_size_mismatch(expected, actual),
+            ));
         }
     }
 
     if actual == 0 {
-        return Err(AppError::network("下载文件为空"));
+        return Err(AppError::network(current_locale().download_empty()));
     }
 
     Ok(())

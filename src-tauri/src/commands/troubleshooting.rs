@@ -3,6 +3,7 @@ use super::AppState;
 use crate::backup;
 use crate::component;
 use crate::error::{AppError, Result};
+use crate::i18n::current_locale;
 use crate::instance;
 use crate::tasks::{self, TaskKind};
 use crate::utils::lock_check::{collect_files_for_lock_check, ensure_target_not_locked};
@@ -52,14 +53,14 @@ pub async fn check_lock(
         | LockCheckTarget::InstanceUpgrade => {
             let instance_id = instance_id
                 .as_deref()
-                .ok_or_else(|| AppError::other("check_lock 缺少 instance_id"))?;
+                .ok_or_else(|| AppError::other(current_locale().check_lock_missing_instance()))?;
             let _guard = state.process_manager.acquire_guard(instance_id)?;
             run_instance_data_lock_check_off_runtime(instance_id.to_string()).await
         }
         LockCheckTarget::BackupRestore => {
             let backup_path = backup_path
                 .as_deref()
-                .ok_or_else(|| AppError::other("check_lock 缺少 backup_path"))?;
+                .ok_or_else(|| AppError::other(current_locale().check_lock_missing_backup()))?;
             let (_, metadata) = backup::resolve_restore_backup_input(backup_path)?;
             let _guard = state.process_manager.acquire_guard(&metadata.instance_id)?;
             run_instance_data_lock_check_off_runtime(metadata.instance_id.clone()).await

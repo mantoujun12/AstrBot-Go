@@ -10,6 +10,7 @@ use super::version;
 use crate::archive::ArchiveFormat;
 use crate::config::{load_config, AppConfig};
 use crate::error::{AppError, Result};
+use crate::i18n::current_locale;
 use crate::network_config;
 use crate::platform::get_uv_archive_name;
 use crate::utils::log_redact;
@@ -35,13 +36,13 @@ pub fn get_uv_executable() -> Result<PathBuf> {
     if uv_exe.exists() {
         Ok(uv_exe)
     } else {
-        Err(AppError::other("uv 组件未安装"))
+        Err(AppError::other(current_locale().uv_not_installed()))
     }
 }
 
 pub async fn clear_uv_cache() -> Result<()> {
     if !is_uv_installed() {
-        return Err(AppError::other("uv 组件未安装"));
+        return Err(AppError::other(current_locale().uv_not_installed()));
     }
 
     let mut cmd = Command::new(get_uv_executable()?);
@@ -59,12 +60,11 @@ pub async fn clear_uv_cache() -> Result<()> {
     let output = cmd
         .output()
         .await
-        .map_err(|e| AppError::io(format!("无法运行 uv 缓存清理：{}", e)))?;
+        .map_err(|e| AppError::io(current_locale().uv_cache_run_failed(&e.to_string())))?;
     if !output.status.success() {
-        return Err(AppError::io(format!(
-            "uv 缓存清理失败（{}）：{}",
-            output.status,
-            String::from_utf8_lossy(&output.stderr).trim()
+        return Err(AppError::io(current_locale().uv_cache_clean_failed(
+            &output.status.to_string(),
+            String::from_utf8_lossy(&output.stderr).trim(),
         )));
     }
 

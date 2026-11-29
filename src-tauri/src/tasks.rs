@@ -12,6 +12,7 @@ use serde::{Deserialize, Serialize};
 use tauri::{AppHandle, Emitter as _};
 
 use crate::error::{AppError, ErrorKind, Result};
+use crate::i18n::current_locale;
 use crate::utils::paths::get_data_dir;
 use crate::utils::sync::lock_mutex_recover;
 
@@ -127,7 +128,7 @@ impl TaskContext {
 
     pub fn check_cancelled(&self) -> Result<()> {
         if self.is_cancelled() {
-            return Err(AppError::other("任务已取消"));
+            return Err(AppError::other(current_locale().task_cancelled()));
         }
         Ok(())
     }
@@ -231,7 +232,7 @@ impl TaskManager {
         if spec.dedupe_target {
             if let Some(target_id) = &spec.target_id {
                 if self.has_active_task_for_target(spec.kind, target_id) {
-                    return Err(AppError::other("该任务已在进行中"));
+                    return Err(AppError::other(current_locale().task_already_active()));
                 }
             }
         }
@@ -477,10 +478,10 @@ pub fn list_tasks() -> Vec<TaskRecord> {
 pub fn remove_task(app_handle: &AppHandle, id: &str) -> Result<()> {
     let mut store = manager();
     let Some(index) = store.records.iter().position(|item| item.id == id) else {
-        return Err(AppError::other("任务不存在"));
+        return Err(AppError::other(current_locale().task_not_found()));
     };
     if store.records[index].status.is_active() {
-        return Err(AppError::other("任务仍在运行"));
+        return Err(AppError::other(current_locale().task_still_running()));
     }
     let removed = store.records.remove(index);
     store.persist();
@@ -550,12 +551,12 @@ pub fn request_cancel(id: &str) -> Result<()> {
         .runtimes
         .get(id)
         .cloned()
-        .ok_or_else(|| AppError::other("没有正在运行的任务"))?;
+        .ok_or_else(|| AppError::other(current_locale().task_not_running()))?;
     let Some(index) = store.records.iter().position(|item| item.id == id) else {
-        return Err(AppError::other("任务不存在"));
+        return Err(AppError::other(current_locale().task_not_found()));
     };
     if !store.records[index].cancellable {
-        return Err(AppError::other("该任务不支持取消"));
+        return Err(AppError::other(current_locale().task_not_cancellable()));
     }
     runtime.token.cancel();
     if let Some(control_ref) = &runtime.control_ref {
@@ -577,15 +578,15 @@ pub fn request_pause(id: &str) -> Result<()> {
         .runtimes
         .get(id)
         .cloned()
-        .ok_or_else(|| AppError::other("没有正在运行的任务"))?;
+        .ok_or_else(|| AppError::other(current_locale().task_not_running()))?;
     let Some(index) = store.records.iter().position(|item| item.id == id) else {
-        return Err(AppError::other("任务不存在"));
+        return Err(AppError::other(current_locale().task_not_found()));
     };
     if !store.records[index].pausable {
-        return Err(AppError::other("该任务不支持暂停"));
+        return Err(AppError::other(current_locale().task_not_pausable()));
     }
     if store.records[index].status != TaskStatus::Running {
-        return Err(AppError::other("只有运行中的任务可以暂停"));
+        return Err(AppError::other(current_locale().task_pause_not_running()));
     }
     if let Some(control_ref) = &runtime.control_ref {
         crate::download_control::pause(control_ref)?;
@@ -608,12 +609,12 @@ pub fn request_resume(id: &str) -> Result<()> {
         .runtimes
         .get(id)
         .cloned()
-        .ok_or_else(|| AppError::other("没有正在运行的任务"))?;
+        .ok_or_else(|| AppError::other(current_locale().task_not_running()))?;
     let Some(index) = store.records.iter().position(|item| item.id == id) else {
-        return Err(AppError::other("任务不存在"));
+        return Err(AppError::other(current_locale().task_not_found()));
     };
     if store.records[index].status != TaskStatus::Paused {
-        return Err(AppError::other("只有已暂停的任务可以继续"));
+        return Err(AppError::other(current_locale().task_resume_not_paused()));
     }
     if let Some(control_ref) = &runtime.control_ref {
         crate::download_control::resume(control_ref)?;
@@ -640,7 +641,7 @@ fn update_status(
 ) -> Result<()> {
     let mut store = manager();
     let Some(index) = store.records.iter().position(|item| item.id == id) else {
-        return Err(AppError::other("任务不存在"));
+        return Err(AppError::other(current_locale().task_not_found()));
     };
     let app_handle = store
         .runtimes
@@ -675,18 +676,18 @@ fn update_progress(
     let mut store = manager();
     let runtime = store.runtimes.get(id).cloned();
     let Some(index) = store.records.iter().position(|item| item.id == id) else {
-        return Err(AppError::other("任务不存在"));
+        return Err(AppError::other(current_locale().task_not_found()));
     };
     let app_handle = runtime
         .as_ref()
         .map(|runtime| runtime.app_handle.clone())
-        .ok_or_else(|| AppError::other("没有正在运行的任务"))?;
+        .ok_or_else(|| AppError::other(current_locale().task_not_running()))?;
     if check_cancellation
         && runtime
             .as_ref()
             .is_some_and(|runtime| runtime.token.is_cancelled())
     {
-        return Err(AppError::other("任务已取消"));
+        return Err(AppError::other(current_locale().task_cancelled()));
     }
     let record = &mut store.records[index];
     if !record.status.is_active() {
