@@ -65,14 +65,36 @@ pub struct SkillZipInstall {
 }
 
 /// Upstream accepts `[\w.-]+` skill names; the launcher additionally rejects
-/// leading dots so traversal names (`..`) and staging dirs stay out.
+/// leading dots so traversal names (`..`) and staging dirs stay out, plus
+/// Windows-hostile forms that alias or fail unpredictably (trailing dots or
+/// spaces, reserved device names).
 fn skill_name_is_valid(name: &str) -> bool {
     let mut chars = name.chars();
     match chars.next() {
         Some(first) if first.is_alphanumeric() || first == '_' => (),
         _ => return false,
     }
-    chars.all(|c| c.is_alphanumeric() || c == '_' || c == '.' || c == '-')
+    if !chars.all(|c| c.is_alphanumeric() || c == '_' || c == '.' || c == '-') {
+        return false;
+    }
+    if name.ends_with(['.', ' ']) || is_windows_reserved_name(name) {
+        return false;
+    }
+    true
+}
+
+/// Whether the name collides with a Windows device name (`CON`, `NUL`,
+/// `COM1`, ...), which aliases real files instead of creating a directory.
+fn is_windows_reserved_name(name: &str) -> bool {
+    const RESERVED: &[&str] = &[
+        "CON", "PRN", "AUX", "NUL", "COM1", "COM2", "COM3", "COM4", "COM5", "COM6", "COM7", "COM8",
+        "COM9", "LPT1", "LPT2", "LPT3", "LPT4", "LPT5", "LPT6", "LPT7", "LPT8", "LPT9",
+    ];
+    name.split('.').next().is_some_and(|stem| {
+        RESERVED
+            .iter()
+            .any(|reserved| stem.eq_ignore_ascii_case(reserved))
+    })
 }
 
 /// Upstream replaces whitespace with underscores to derive a skill name.
@@ -401,7 +423,11 @@ pub fn set_skill_active(data_dir: &Path, name: &str, active: bool) -> Result<()>
 
 pub fn delete_skill(data_dir: &Path, name: &str) -> Result<()> {
     let dir = find_skill_dir(data_dir, name)?;
-    fs::remove_dir_all(&dir)
+    // Defense in depth: canonicalize before deleting so a validated name
+    // cannot point the removal outside the `skills` root.
+    let resolved = resolve_within_dir(&skills_root(data_dir), &dir)
+        .map_err(|e| AppError::io(current_locale().skill_delete_failed(&e.to_string())))?;
+    fs::remove_dir_all(&resolved)
         .map_err(|e| AppError::io(current_locale().skill_delete_failed(&e.to_string())))?;
     let mut config = load_skills_config(data_dir);
     if config.skills.remove(name).is_some() {
@@ -415,14 +441,24 @@ pub fn delete_skill(data_dir: &Path, name: &str) -> Result<()> {
 /// folder per skill. Existing skills are never overwritten.
 pub fn install_skill_zip(data_dir: &Path, request: &SkillZipInstall) -> Result<Vec<String>> {
     let zip_path = Path::new(&request.zip_path);
+    validate_imported_zip_path(zip_path)?;
     validate_zip_archive(zip_path)?;
-
     let staging = skills_root(data_dir).join(format!("{STAGING_PREFIX}{}", uuid::Uuid::new_v4()));
     fs::create_dir_all(&staging)
         .map_err(|e| AppError::io(current_locale().staging_create_failed(&e.to_string())))?;
     let result = install_zip_staged(data_dir, zip_path, &staging, request.name_hint.as_deref());
     let _ = fs::remove_dir_all(&staging);
     result
+}
+
+/// An imported ZIP must be a real local file. UNC or device paths (`\\...`)
+/// would make the backend open an outbound SMB share, and anything that is
+/// not a regular file cannot be a picked archive.
+fn validate_imported_zip_path(zip_path: &Path) -> Result<()> {
+    if zip_path.to_string_lossy().starts_with(r"\\") || !zip_path.is_file() {
+        return Err(AppError::io(current_locale().skill_zip_path_invalid()));
+    }
+    Ok(())
 }
 
 fn install_zip_staged(
@@ -616,6 +652,13 @@ mod tests {
             ".hidden",
             ".skill-install-x",
             "a\\b",
+            "trailing.",
+            "trailing ",
+            "CON",
+            "con.md",
+            "NUL.5",
+            "com9",
+            "lpt1.backup",
         ] {
             assert!(!skill_name_is_valid(name), "{name}");
         }
@@ -796,6 +839,26 @@ mod tests {
             )?,
             "---\ndescription: d\n---\nbody"
         );
+        Ok(())
+    }
+
+    #[test]
+    fn zip_import_rejects_unc_and_non_file_paths() -> Result<()> {
+        let dir = TempDir::new("zip-path")?;
+        let request = SkillZipInstall {
+            zip_path: r"\\share\skill.zip".to_string(),
+            name_hint: None,
+        };
+        // Rejected before any filesystem touch, so no outbound SMB attempt.
+        assert!(install_skill_zip(dir.path(), &request).is_err());
+
+        let missing = dir.path().join("missing.zip");
+        let request = SkillZipInstall {
+            zip_path: missing.to_string_lossy().into_owned(),
+            name_hint: None,
+        };
+        assert!(install_skill_zip(dir.path(), &request).is_err());
+        assert!(list_skills(dir.path()).is_empty());
         Ok(())
     }
 

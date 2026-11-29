@@ -12,7 +12,8 @@ use tauri::{AppHandle, Emitter as _, Manager as _};
 use crate::commands::AppState;
 use crate::error::{AppError, Result};
 use crate::i18n::current_locale;
-use crate::utils::fs_ops::replace_file_atomically;
+use crate::utils::fs_ops::{self, JsonPublish, JsonWriteError};
+use crate::utils::log_redact;
 use crate::utils::paths::get_data_dir;
 use crate::utils::sync::lock_mutex_recover;
 
@@ -114,30 +115,33 @@ fn load_jobs(data_dir: &Path) -> Vec<ScheduledJob> {
 }
 
 fn write_jobs(data_dir: &Path, jobs: &[ScheduledJob]) -> bool {
-    let path = jobs_file(data_dir);
-    let content = match serde_json::to_string_pretty(jobs) {
-        Ok(content) => content,
-        Err(error) => {
-            log::warn!("Failed to serialize scheduled jobs: {}", error);
-            return false;
-        }
-    };
     if let Err(error) = std::fs::create_dir_all(data_dir) {
         log::warn!("Failed to create data directory: {}", error);
         return false;
     }
+    let path = jobs_file(data_dir);
     let temp_path = data_dir.join(format!(".{}.{}.tmp", JOBS_FILE, uuid::Uuid::new_v4()));
-    if let Err(error) = std::fs::write(&temp_path, content) {
-        log::warn!("Failed to write scheduled jobs: {}", error);
-        let _ = std::fs::remove_file(temp_path);
-        return false;
+    match fs_ops::write_json_atomic(&path, &jobs, &temp_path, JsonPublish::Swap, false) {
+        Ok(()) => true,
+        Err(JsonWriteError::Serialize(error)) => {
+            log::warn!("Failed to serialize scheduled jobs: {}", error);
+            false
+        }
+        Err(JsonWriteError::WriteTemp(error)) => {
+            log::warn!("Failed to write scheduled jobs: {}", error);
+            let _ = std::fs::remove_file(&temp_path);
+            false
+        }
+        Err(JsonWriteError::Publish(error)) => {
+            log::warn!("Failed to persist scheduled jobs: {}", error);
+            let _ = std::fs::remove_file(&temp_path);
+            false
+        }
+
+        // Unreachable in practice: scheduled jobs never restrict permissions.
+        #[cfg(unix)]
+        Err(JsonWriteError::RestrictPermissions(_)) => false,
     }
-    if let Err(error) = replace_file_atomically(&temp_path, &path) {
-        log::warn!("Failed to persist scheduled jobs: {}", error);
-        let _ = std::fs::remove_file(temp_path);
-        return false;
-    }
-    true
 }
 
 fn emit_jobs(app_handle: &AppHandle, jobs: &[ScheduledJob]) {
@@ -417,14 +421,18 @@ fn record_outcome(app_handle: &AppHandle, id: &str, error: Option<&AppError>) {
     job.last_run_at = Some(now.to_rfc3339());
     job.last_success = Some(error.is_none());
     // Persist the user-facing detail (already localized at the error's
-    // creation site) instead of the debug-style Display wrapper.
+    // creation site) instead of the debug-style Display wrapper. Redact so a
+    // credential URL echoed by a failure never lands in scheduled_jobs.json.
     job.last_error = error.map(|cause| {
         let text = if cause.detail().is_empty() {
             cause.to_string()
         } else {
             cause.detail().to_string()
         };
-        text.chars().take(MAX_ERROR_CHARS).collect::<String>()
+        log_redact::redact_text(&text)
+            .chars()
+            .take(MAX_ERROR_CHARS)
+            .collect::<String>()
     });
     if job.mode == ScheduleMode::Once {
         // A one-time job never fires again, even when the run failed.

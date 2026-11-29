@@ -42,22 +42,26 @@ pub(super) async fn install_from_archive_with_progress(
 ) -> Result<()> {
     let parent = target_dir.parent().ok_or_else(|| {
         AppError::io(format!(
-            "Failed to resolve parent directory of {:?}",
-            target_dir
+            "Failed to resolve parent directory of {}",
+            log_redact::path_name(target_dir)
         ))
     })?;
     fs::create_dir_all(parent).map_err(|e| {
         AppError::io(format!(
-            "Failed to create component parent dir {:?}: {}",
-            parent, e
+            "Failed to create component parent dir {}: {}",
+            log_redact::path_name(parent),
+            e
         ))
     })?;
 
     let staging_dir = unique_sibling_path(target_dir, "staging")?;
     let backup_dir = unique_sibling_path(target_dir, "backup")?;
-    let archive_file_name = archive_path
-        .file_name()
-        .ok_or_else(|| AppError::io(format!("Archive path {:?} has no file name", archive_path)))?;
+    let archive_file_name = archive_path.file_name().ok_or_else(|| {
+        AppError::io(format!(
+            "Archive path {} has no file name",
+            log_redact::path_name(archive_path)
+        ))
+    })?;
     let staged_archive = staging_dir.join(archive_file_name);
 
     // Clean staging and backup leftovers from an interrupted previous run
@@ -178,8 +182,10 @@ fn replace_component_dir(target_dir: &Path, staging_dir: &Path, backup_dir: &Pat
     let backup_created = if target_dir.exists() {
         fs::rename(target_dir, backup_dir).map_err(|e| {
             AppError::io(format!(
-                "Failed to move existing component dir {:?} to backup {:?}: {}",
-                target_dir, backup_dir, e
+                "Failed to move existing component dir {} to backup {}: {}",
+                log_redact::path_name(target_dir),
+                log_redact::path_name(backup_dir),
+                e
             ))
         })?;
         true
@@ -209,15 +215,21 @@ fn replace_component_dir(target_dir: &Path, staging_dir: &Path, backup_dir: &Pat
                 }
                 if let Err(rollback_error) = fs::rename(backup_dir, target_dir) {
                     return Err(AppError::io(format!(
-                        "Failed to replace component dir {:?} with {:?}: {}. Rollback from {:?} also failed: {}",
-                        target_dir, staging_dir, replace_error, backup_dir, rollback_error
+                        "Failed to replace component dir {} with {}: {}. Rollback from {} also failed: {}",
+                        log_redact::path_name(target_dir),
+                        log_redact::path_name(staging_dir),
+                        replace_error,
+                        log_redact::path_name(backup_dir),
+                        rollback_error
                     )));
                 }
             }
 
             Err(AppError::io(format!(
-                "Failed to replace component dir {:?} with {:?}: {}",
-                target_dir, staging_dir, replace_error
+                "Failed to replace component dir {} with {}: {}",
+                log_redact::path_name(target_dir),
+                log_redact::path_name(staging_dir),
+                replace_error
             )))
         }
     }

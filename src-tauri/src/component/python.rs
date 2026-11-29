@@ -216,7 +216,7 @@ pub async fn pip_install_requirements(
         let stderr = String::from_utf8_lossy(&output.stderr);
         return Err(AppError::python(format!(
             "Failed to install requirements: {}",
-            stderr
+            log_redact::redact_text(&stderr)
         )));
     }
 
@@ -267,7 +267,7 @@ pub async fn create_venv(venv_dir: &Path, version: &str) -> Result<()> {
         let stderr = String::from_utf8_lossy(&output.stderr);
         return Err(AppError::python(format!(
             "Failed to create venv: {}",
-            stderr
+            log_redact::redact_text(&stderr)
         )));
     }
 
@@ -335,8 +335,8 @@ async fn install_python_version(
     let python_exe = get_python_exe_path(target_dir);
     if !python_exe.exists() {
         return Err(AppError::python(format!(
-            "Python runtime extracted but executable not found: {:?}",
-            python_exe
+            "Python runtime extracted but executable not found: {}",
+            log_redact::path_name(&python_exe)
         )));
     }
 

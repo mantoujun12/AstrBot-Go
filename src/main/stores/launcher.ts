@@ -65,7 +65,7 @@ function scheduleRefresh(): void {
   }, 120);
 }
 
-export function initLauncherStore(): Promise<void> {
+function initLauncherStore(): Promise<void> {
   if (initPromise) {
     return initPromise;
   }

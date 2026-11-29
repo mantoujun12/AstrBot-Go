@@ -7,37 +7,38 @@ import { apiV1Client } from "./http";
 import { getChatInstance } from "./adapter";
 import { fetchChatMedia } from "../../main/services/chat";
 
-export interface ApiEnvelope<T> {
-  status: "ok" | "error";
+/** Raw dashboard envelope as the Rust proxy returns it. `data` stays
+ * `unknown` here; each endpoint's single consumer narrows it on read. */
+export interface ApiEnvelope {
+  status: string;
   message?: string | null;
-  data: T;
+  data: unknown;
 }
 
-type AnyResponse = { data: { status: string; message?: string | null; data: any } };
 
 export const chatApi = {
   listSessions(params?: { page?: number; page_size?: number; username?: string }) {
-    return apiV1Client.get<AnyResponse["data"]>("/chat/sessions", { params });
+    return apiV1Client.get<ApiEnvelope>("/chat/sessions", { params });
   },
   getSession(sessionId: string, params?: { page?: number; page_size?: number }) {
-    return apiV1Client.get<AnyResponse["data"]>(
+    return apiV1Client.get<ApiEnvelope>(
       `/chat/sessions/${encodeURIComponent(sessionId)}`,
       { params },
     );
   },
   updateSession(sessionId: string, payload: Record<string, unknown>) {
-    return apiV1Client.patch<AnyResponse["data"]>(
+    return apiV1Client.patch<ApiEnvelope>(
       `/chat/sessions/${encodeURIComponent(sessionId)}`,
       payload,
     );
   },
   deleteSession(sessionId: string) {
-    return apiV1Client.delete<AnyResponse["data"]>(
+    return apiV1Client.delete<ApiEnvelope>(
       `/chat/sessions/${encodeURIComponent(sessionId)}`,
     );
   },
   stopSession(sessionId: string) {
-    return apiV1Client.post<AnyResponse["data"]>(
+    return apiV1Client.post<ApiEnvelope>(
       `/chat/sessions/${encodeURIComponent(sessionId)}/stop`,
     );
   },
@@ -46,16 +47,16 @@ export const chatApi = {
     messageId: string | number,
     payload: Record<string, unknown>,
   ) {
-    return apiV1Client.patch<AnyResponse["data"]>(
+    return apiV1Client.patch<ApiEnvelope>(
       `/chat/sessions/${encodeURIComponent(sessionId)}/messages/${encodeURIComponent(String(messageId))}`,
       payload,
     );
   },
   createThread(payload: Record<string, unknown>) {
-    return apiV1Client.post<AnyResponse["data"]>("/chat/threads", payload);
+    return apiV1Client.post<ApiEnvelope>("/chat/threads", payload);
   },
   getThread(threadId: string) {
-    return apiV1Client.get<AnyResponse["data"]>(
+    return apiV1Client.get<ApiEnvelope>(
       `/chat/threads/${encodeURIComponent(threadId)}`,
     );
   },
@@ -66,7 +67,7 @@ export const chatApi = {
     return `/api/v1/chat/threads/${encodeURIComponent(threadId)}/messages`;
   },
   deleteThread(threadId: string) {
-    return apiV1Client.delete<AnyResponse["data"]>(
+    return apiV1Client.delete<ApiEnvelope>(
       `/chat/threads/${encodeURIComponent(threadId)}`,
     );
   },
@@ -74,25 +75,29 @@ export const chatApi = {
 
 export const providerApi = {
   list(params?: Record<string, unknown>) {
-    return apiV1Client.get<AnyResponse["data"]>("/providers", { params });
+    return apiV1Client.get<ApiEnvelope>("/providers", { params });
   },
   async listByProviderType(providerType: string) {
     const response = await providerApi.list({ capability: "chat", type: providerType });
+    const payload = response.data.data as {
+      providers?: unknown[];
+      model_metadata?: Record<string, unknown>;
+    } | null;
     return {
       ...response,
       data: {
         ...response.data,
         // Upstream flattens provider rows into `data` with metadata alongside.
-        data: response.data.data?.providers || [],
-        model_metadata: response.data.data?.model_metadata || {},
+        data: payload?.providers || [],
+        model_metadata: payload?.model_metadata || {},
       },
     };
   },
   schema() {
-    return apiV1Client.get<AnyResponse["data"]>("/providers/schema");
+    return apiV1Client.get<ApiEnvelope>("/providers/schema");
   },
   test(providerId: string) {
-    return apiV1Client.post<AnyResponse["data"]>("/providers/test", {
+    return apiV1Client.post<ApiEnvelope>("/providers/test", {
       provider_id: providerId,
     });
   },
@@ -100,7 +105,7 @@ export const providerApi = {
 
 export const commandApi = {
   list(configId?: string) {
-    return apiV1Client.get<AnyResponse["data"]>("/commands", {
+    return apiV1Client.get<ApiEnvelope>("/commands", {
       params: configId ? { config_id: configId } : undefined,
     });
   },
@@ -108,10 +113,10 @@ export const commandApi = {
 
 export const configProfileApi = {
   list() {
-    return apiV1Client.get<AnyResponse["data"]>("/config-profiles");
+    return apiV1Client.get<ApiEnvelope>("/config-profiles");
   },
   get(configId: string) {
-    return apiV1Client.get<AnyResponse["data"]>(
+    return apiV1Client.get<ApiEnvelope>(
       `/config-profiles/${encodeURIComponent(configId)}`,
     );
   },
@@ -119,10 +124,10 @@ export const configProfileApi = {
 
 export const configRouteApi = {
   list() {
-    return apiV1Client.get<AnyResponse["data"]>("/config-routes");
+    return apiV1Client.get<ApiEnvelope>("/config-routes");
   },
   upsert(umo: string, payload: Record<string, unknown>) {
-    return apiV1Client.post<AnyResponse["data"]>(
+    return apiV1Client.post<ApiEnvelope>(
       `/config-routes/${encodeURIComponent(umo)}`,
       payload,
     );

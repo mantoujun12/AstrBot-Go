@@ -19,15 +19,8 @@ import {
 import { listenPreferencesChanged } from "../main/services/events";
 import type { LanguagePreference, ThemePreference } from "../main/types/launcher";
 import { readCachedLanguage } from "../main/utils/languageCache";
-import {
-  closeWindow,
-  isWindowMaximized,
-  minimizeWindow,
-  onWindowResize,
-  setWindowTitle,
-  showSnapOverlay,
-  toggleMaximizeWindow,
-} from "../main/services/windowControls";
+import { setWindowTitle } from "../main/services/windowControls";
+import { useWindowControls } from "../main/composables/useWindowControls";
 import { setChatInstance } from "./api/adapter";
 import Chat from "./components/chat/Chat.vue";
 import ConfirmDialog from "./components/ConfirmDialog.vue";
@@ -62,6 +55,20 @@ const { tm } = useModuleI18n("features/chat");
 const { config, instances } = useLauncherStore();
 const chatHeader = useChatHeaderStore();
 
+// Window controls are shared with the launcher's AppTitleBar through a single
+// composable; macOS keeps its native traffic lights, so the custom cluster is
+// hidden there and the composable skips its native setup.
+const {
+  isMac,
+  isMaximized,
+  minimize,
+  toggleMaximize,
+  close,
+  cancelSnapOverlay,
+  scheduleSnapOverlay,
+  runWindowAction,
+} = useWindowControls();
+
 // Session title in the title-bar band: the island's Chat view pushes the
 // current session name into the chatHeader store on load, switch and rename.
 const sidebarWidth = computed(() =>
@@ -77,89 +84,8 @@ watch(
   { immediate: true },
 );
 
-// Window controls mirror the launcher's AppTitleBar; macOS keeps its native
-// traffic lights, so the custom cluster is hidden there.
-const isMac = navigator.userAgent.includes("Mac");
-
-const isMaximized = ref(false);
-let snapOverlayTimer: ReturnType<typeof setTimeout> | undefined;
-let unlistenResize: (() => void) | undefined;
-let isMounted = true;
-
-async function updateMaximizedState() {
-  try {
-    isMaximized.value = await isWindowMaximized();
-  } catch (error: unknown) {
-    console.error("读取窗口状态失败", toUserMessage(error));
-  }
-}
-
-async function runWindowAction(action: () => Promise<void>) {
-  try {
-    await action();
-  } catch (error: unknown) {
-    console.error("窗口操作失败", toUserMessage(error));
-  }
-}
-
-function minimize() {
-  cancelSnapOverlay();
-  void runWindowAction(minimizeWindow);
-}
-
-function toggleMaximize() {
-  cancelSnapOverlay();
-  void runWindowAction(async () => {
-    await toggleMaximizeWindow();
-    await updateMaximizedState();
-  });
-}
-
-function close() {
-  cancelSnapOverlay();
-  void runWindowAction(closeWindow);
-}
-
-function cancelSnapOverlay() {
-  if (snapOverlayTimer !== undefined) {
-    clearTimeout(snapOverlayTimer);
-    snapOverlayTimer = undefined;
-  }
-}
-
-function scheduleSnapOverlay() {
-  cancelSnapOverlay();
-  snapOverlayTimer = setTimeout(() => {
-    snapOverlayTimer = undefined;
-    void runWindowAction(showSnapOverlay);
-  }, 620);
-}
-
-onMounted(async () => {
-  if (isMac) {
-    return;
-  }
-  await updateMaximizedState();
-
-  try {
-    const unlisten = await onWindowResize(() => {
-      void updateMaximizedState();
-    });
-
-    if (isMounted) {
-      unlistenResize = unlisten;
-    } else {
-      unlisten();
-    }
-  } catch (error: unknown) {
-    console.error("监听窗口状态失败", toUserMessage(error));
-  }
-});
-
 onBeforeUnmount(() => {
-  isMounted = false;
-  cancelSnapOverlay();
-  unlistenResize?.();
+  isPreferencesMounted = false;
   unlistenPreferences?.();
   unlistenPreferences = null;
   if (onSystemThemeChange) {
@@ -224,6 +150,7 @@ const systemTheme = window.matchMedia("(prefers-color-scheme: dark)");
 const languagePreference = ref<LanguagePreference>(readCachedLanguage());
 let unlistenPreferences: UnlistenFn | null = null;
 let onSystemThemeChange: (() => void) | null = null;
+let isPreferencesMounted = true;
 
 function applyThemePreference(preference: ThemePreference) {
   setThemePreference(preference);
@@ -266,7 +193,7 @@ onMounted(async () => {
       applyThemePreference(preferences.theme_preference);
       applyHostLanguage(preferences.language_preference);
     });
-    if (isMounted) {
+    if (isPreferencesMounted) {
       unlistenPreferences = unlisten;
     } else {
       unlisten();

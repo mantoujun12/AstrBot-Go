@@ -8,7 +8,7 @@ use serde::{Deserialize, Serialize};
 use crate::config::load_config;
 use crate::error::Result;
 use crate::network_config;
-use crate::utils::fs_ops::{replace_file_atomically, unique_sibling_path};
+use crate::utils::fs_ops::{self, unique_sibling_path, JsonPublish, JsonWriteError};
 use crate::utils::index_url::wrap_with_proxy;
 use crate::utils::log_redact;
 use crate::utils::net::fetch_json;
@@ -101,14 +101,6 @@ fn save_releases_cache_to_disk(cache: &ReleasesCache) {
     }
 
     let path = version_list_cache_path();
-    let content = match serde_json::to_string_pretty(cache) {
-        Ok(content) => content,
-        Err(e) => {
-            log::warn!("Failed to serialize releases cache: {}", e);
-            return;
-        }
-    };
-
     let temp_path = match unique_sibling_path(&path, "tmp") {
         Ok(temp) => temp,
         Err(e) => {
@@ -116,22 +108,23 @@ fn save_releases_cache_to_disk(cache: &ReleasesCache) {
             return;
         }
     };
-    if let Err(e) = fs::write(&temp_path, content) {
-        let _ = fs::remove_file(&temp_path);
-        log::warn!(
-            "Failed to write releases cache to {}: {}",
-            log_redact::path_name(&path),
-            e
-        );
-        return;
-    }
-    if let Err(e) = replace_file_atomically(&temp_path, &path) {
-        let _ = fs::remove_file(&temp_path);
-        log::warn!(
-            "Failed to write releases cache to {}: {}",
-            log_redact::path_name(&path),
-            e
-        );
+    match fs_ops::write_json_atomic(&path, cache, &temp_path, JsonPublish::Swap, false) {
+        Ok(()) => {}
+        Err(JsonWriteError::Serialize(e)) => {
+            log::warn!("Failed to serialize releases cache: {}", e);
+        }
+        Err(JsonWriteError::WriteTemp(e)) | Err(JsonWriteError::Publish(e)) => {
+            let _ = fs::remove_file(&temp_path);
+            log::warn!(
+                "Failed to write releases cache to {}: {}",
+                log_redact::path_name(&path),
+                e
+            );
+        }
+
+        // Unreachable in practice: the cache never restricts permissions.
+        #[cfg(unix)]
+        Err(JsonWriteError::RestrictPermissions(_)) => {}
     }
 }
 
@@ -157,14 +150,9 @@ pub fn build_api_url(proxy: &str) -> String {
     wrap_with_proxy(proxy, &raw)
 }
 
-/// Build a raw download URL, optionally using a GitHub proxy.
-pub fn build_download_url(proxy: &str, tag: &str) -> String {
-    let raw = format!(
-        "https://github.com/{}/archive/{}.zip",
-        network_config::ASTRBOT_REPO,
-        tag
-    );
-    wrap_with_proxy(proxy, &raw)
+/// Build the direct GitHub source archive download URL for `tag`.
+pub fn build_download_url(tag: &str) -> String {
+    format!("https://github.com/{}/archive/{}.zip", network_config::ASTRBOT_REPO, tag)
 }
 
 pub async fn fetch_releases(client: &Client, force_refresh: bool) -> Result<Vec<GitHubRelease>> {
@@ -215,10 +203,17 @@ pub async fn fetch_python_releases(client: &Client) -> Result<Vec<GitHubRelease>
 pub fn get_source_archive_urls(tag: &str) -> Vec<String> {
     match load_config() {
         Ok(config) => network_config::astrbot_source_archive_urls(config.as_ref(), tag),
-        Err(_) => vec![format!(
-            "https://github.com/{}/archive/{}.zip",
-            network_config::ASTRBOT_REPO,
-            tag
-        )],
+        Err(error) => {
+            // The configured GitHub proxy is silently dropped when the
+            // config cannot be read; at least make the fallback visible.
+            log::warn!(
+                "Falling back to the direct GitHub archive URL because the config could not be read: {}",
+                log_redact::redact_text(&error.to_string())
+            );
+            vec![format!(
+                "https://github.com/{}/archive/{}.zip",
+                network_config::ASTRBOT_REPO, tag
+            )]
+        }
     }
 }

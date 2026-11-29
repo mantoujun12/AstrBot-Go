@@ -2,17 +2,10 @@ use std::io;
 use std::path::{Component, Path, PathBuf};
 
 use crate::error::{AppError, Result};
-use crate::utils::archive_path::parse_entry_rel_path;
+use crate::utils::archive_path::{
+    has_windows_drive_prefix, normalize_entry_path, parse_entry_rel_path,
+};
 use crate::utils::log_redact;
-
-pub(super) fn normalize_entry_path(path: &str) -> String {
-    path.replace('\\', "/")
-}
-
-fn has_windows_drive_prefix(path: &str) -> bool {
-    let bytes = path.as_bytes();
-    bytes.len() >= 2 && bytes[1] == b':' && bytes[0].is_ascii_alphabetic()
-}
 
 fn first_segment(path: &str) -> Option<&str> {
     path.split('/').next()
