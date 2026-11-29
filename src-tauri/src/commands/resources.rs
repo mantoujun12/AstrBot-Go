@@ -91,7 +91,9 @@ pub async fn get_resource_alert_threshold(
             .get(&instance_id)
             .ok_or_else(|| AppError::instance_not_found(&instance_id))?;
 
-        Ok(crate::process::ResourceAlertThreshold::from_instance(instance))
+        Ok(crate::process::ResourceAlertThreshold::from_instance(
+            instance,
+        ))
     })
     .await
     .map_err(|e| AppError::process(format!("Read resource threshold task panicked: {e}")))?

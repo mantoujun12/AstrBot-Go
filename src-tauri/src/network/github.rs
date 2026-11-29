@@ -152,7 +152,11 @@ pub fn build_api_url(proxy: &str) -> String {
 
 /// Build the direct GitHub source archive download URL for `tag`.
 pub fn build_download_url(tag: &str) -> String {
-    format!("https://github.com/{}/archive/{}.zip", network_config::ASTRBOT_REPO, tag)
+    format!(
+        "https://github.com/{}/archive/{}.zip",
+        network_config::ASTRBOT_REPO,
+        tag
+    )
 }
 
 pub async fn fetch_releases(client: &Client, force_refresh: bool) -> Result<Vec<GitHubRelease>> {
@@ -212,7 +216,8 @@ pub fn get_source_archive_urls(tag: &str) -> Vec<String> {
             );
             vec![format!(
                 "https://github.com/{}/archive/{}.zip",
-                network_config::ASTRBOT_REPO, tag
+                network_config::ASTRBOT_REPO,
+                tag
             )]
         }
     }
