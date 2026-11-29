@@ -52,7 +52,11 @@ export function useSessions(chatboxMode: boolean = false) {
                 if (response.data.status !== 'ok') {
                     throw new Error(response.data.message || 'Failed to load sessions');
                 }
-                const payload = response.data.data;
+                const payload = response.data.data as {
+                    sessions: Session[];
+                    page_size: number;
+                    total: number;
+                };
                 loaded.push(...payload.sessions);
                 const hasMore = page * payload.page_size < payload.total;
                 if (page === lastPage || !hasMore) {
@@ -62,7 +66,7 @@ export function useSessions(chatboxMode: boolean = false) {
                     break;
                 }
             }
-        } catch (err: any) {
+        } catch (err) {
             if (requestId !== sessionsRequestId) return;
             sessionsPagination.error = true;
             console.error(err);
