@@ -1,6 +1,10 @@
 // Ported from AstrBot dashboard (MIT, CodedThemes); see src/chatui/LICENSE.
 import { ref, computed, reactive } from 'vue';
+import { isAxiosError } from 'axios';
 import { chatApi } from '@/api/v1';
+import { useToast } from '@/utils/toast';
+import { useModuleI18n } from '../i18n/composables';
+import { toUserMessage } from '../../main/services/errors';
 
 export interface Session {
     session_id: string;
@@ -30,6 +34,21 @@ export function useSessions(chatboxMode: boolean = false) {
     const editTitleDialog = ref(false);
     const editingTitle = ref('');
     const editingSessionId = ref('');
+
+    const toast = useToast();
+    const { tm } = useModuleI18n('features/chat');
+
+    // The instance API reports failures as `{ status, message }`; surface the
+    // server's own reason when present and fall back to a locale message.
+    function failureMessage(error: unknown, fallbackKey: string): string {
+        if (isAxiosError(error)) {
+            const message = error.response?.data?.message;
+            if (typeof message === 'string' && message.trim() !== '') {
+                return message;
+            }
+        }
+        return tm(fallbackKey);
+    }
 
     const getCurrentSession = computed(() => {
         if (!currSessionId.value) return null;
@@ -66,10 +85,10 @@ export function useSessions(chatboxMode: boolean = false) {
                     break;
                 }
             }
-        } catch (err) {
+        } catch (error: unknown) {
             if (requestId !== sessionsRequestId) return;
             sessionsPagination.error = true;
-            console.error(err);
+            console.error('加载会话列表失败', toUserMessage(error));
         } finally {
             if (requestId === sessionsRequestId) sessionsPagination.loading = false;
         }
@@ -81,8 +100,9 @@ export function useSessions(chatboxMode: boolean = false) {
             await getSessions();
             currSessionId.value = '';
             selectedSessions.value = [];
-        } catch (err) {
-            console.error(err);
+        } catch (error: unknown) {
+            console.error('删除会话失败', toUserMessage(error));
+            toast.error(failureMessage(error, 'conversation.deleteFailed'));
         }
     }
 
@@ -107,8 +127,9 @@ export function useSessions(chatboxMode: boolean = false) {
                 session.display_name = trimmedTitle;
             }
             editTitleDialog.value = false;
-        } catch (err) {
-            console.error('重命名会话失败：', err);
+        } catch (error: unknown) {
+            console.error('重命名会话失败', toUserMessage(error));
+            toast.error(failureMessage(error, 'conversation.displayNameUpdateFailed'));
         }
     }
 
