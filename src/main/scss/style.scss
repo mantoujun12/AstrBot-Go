@@ -1,5 +1,6 @@
 @use './variables' as *;
 @use './override';
+@use './overlays';
 @use './layout/container';
 @use './motion';
 

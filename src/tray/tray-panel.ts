@@ -6,6 +6,7 @@ import "@fontsource-variable/outfit";
 import "@mdi/font/css/materialdesignicons.css";
 import "vuetify/styles";
 import "../main/scss/_radius-tokens.scss";
+import "../main/scss/_overlays.scss";
 import TrayPanel from "../main/components/tray/TrayPanel.vue";
 import { i18n, initialLocale } from "../main/i18n";
 import { applyThemeColors, readStoredThemeColors } from "../main/theme/customColors";

@@ -1,0 +1,18 @@
+// Overlay rules shared by the main window and the standalone tray panel,
+// whose entry loads neither style.scss nor _override.scss. Keep this partial
+// limited to overlay finishes both windows need; window-specific overrides
+// stay in _override.scss. Unlayered like the rest of the project styles, so
+// these rules beat Vuetify's @layer defaults.
+
+// Tooltips: Vuetify defaults use surface-variant, which clashes with the app's
+// custom on-surface-variant and renders low-contrast text in both themes.
+.v-tooltip > .v-overlay__content {
+  max-width: min(360px, calc(100vw - 24px));
+  padding: 8px 12px;
+  border: 1px solid rgba(var(--v-theme-on-surface), 0.12);
+  border-radius: var(--astrbot-radius-control);
+  background: rgb(var(--v-theme-surface));
+  color: rgb(var(--v-theme-on-surface));
+  box-shadow: 0 8px 20px rgba(0, 0, 0, 0.16);
+  white-space: pre-line;
+}
