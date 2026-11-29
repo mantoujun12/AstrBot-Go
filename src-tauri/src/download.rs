@@ -776,12 +776,13 @@ pub fn remove_version(version: &str) -> Result<()> {
     })?;
 
     if zip_path.exists() {
+        // The version is already unregistered; a leftover archive must
+        // surface instead of silently occupying disk space.
         if let Err(e) = std::fs::remove_file(&zip_path) {
-            log::warn!(
-                "Failed to remove version zip {}: {}",
-                log_redact::path_name(&zip_path),
-                e
-            );
+            return Err(AppError::io(format!(
+                "Failed to remove the version archive {}: {e}",
+                log_redact::path_name(&zip_path)
+            )));
         }
     }
 

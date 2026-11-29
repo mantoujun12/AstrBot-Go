@@ -860,8 +860,12 @@ fn replace_webui_dist(dist_dir: &Path, temp_dist_dir: &Path) -> Result<()> {
 
     match fs::rename(temp_dist_dir, dist_dir) {
         Ok(()) => {
+            // The new WebUI is in place; a leftover old backup only wastes
+            // disk and must not fail the finished update.
             if backup_created {
-                clear_dir_if_exists(&backup_dist_dir)?;
+                if let Err(error) = clear_dir_if_exists(&backup_dist_dir) {
+                    log::warn!("WebUI update finished but cleaning the old backup failed: {error}");
+                }
             }
             Ok(())
         }

@@ -215,9 +215,17 @@ pub async fn fetch_python_releases(client: &Client) -> Result<Vec<GitHubRelease>
 pub fn get_source_archive_urls(tag: &str) -> Vec<String> {
     match load_config() {
         Ok(config) => network_config::astrbot_source_archive_urls(config.as_ref(), tag),
-        Err(_) => vec![format!(
-            "https://github.com/{}/archive/{}.zip",
-            ASTRBOT_REPO, tag
-        )],
+        Err(error) => {
+            // The configured GitHub proxy is silently dropped when the
+            // config cannot be read; at least make the fallback visible.
+            log::warn!(
+                "Falling back to the direct GitHub archive URL because the config could not be read: {}",
+                log_redact::redact_text(&error.to_string())
+            );
+            vec![format!(
+                "https://github.com/{}/archive/{}.zip",
+                ASTRBOT_REPO, tag
+            )]
+        }
     }
 }
