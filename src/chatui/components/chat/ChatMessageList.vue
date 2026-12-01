@@ -578,6 +578,7 @@ import type {
 import { useI18n, useModuleI18n } from "@/i18n/composables";
 import { CHATUI_FEATURES } from "@/features";
 import { copyToClipboard } from "@/utils/clipboard";
+import { useToast } from "@/utils/toast";
 
 const props = withDefaults(
   defineProps<{
@@ -628,6 +629,7 @@ registerChatMarkdownComponents();
 
 const { t } = useI18n();
 const { tm } = useModuleI18n("features/chat");
+const toast = useToast();
 const customMarkdownTags = CHAT_MARKDOWN_CUSTOM_TAGS;
 const downloadingFiles = ref(new Set<string>());
 const imagePreview = reactive({ visible: false, url: "" });
@@ -881,7 +883,9 @@ function toolCallStatusText(tool: Record<string, unknown>) {
 async function copyMessage(message: ChatRecord) {
   const text = plainTextFromMessage(message);
   if (!text) return;
-  await copyToClipboard(text);
+  if (!(await copyToClipboard(text))) {
+    toast.error(t("core.common.copyFailed"));
+  }
 }
 
 async function downloadPart(part: MessagePart) {
@@ -900,6 +904,8 @@ async function downloadPart(part: MessagePart) {
     anchor.download = part.filename || "file";
     anchor.click();
     URL.revokeObjectURL(url);
+  } catch {
+    toast.error(tm("workspaceFiles.downloadFailed"));
   } finally {
     const next = new Set(downloadingFiles.value);
     next.delete(key);
