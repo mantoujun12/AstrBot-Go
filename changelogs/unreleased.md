@@ -7,6 +7,7 @@
 ### Security
 
 - Restrict reference links to HTTP(S) and open them with the system opener.
+- Remove full local paths from archive validation errors.
 
 ## 中文
 
@@ -17,3 +18,4 @@
 ### 安全
 
 - 引用链接仅允许 HTTP(S)，并改用系统打开方式。
+- 归档校验错误不再暴露完整本地路径。
