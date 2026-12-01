@@ -54,6 +54,8 @@
 <script>
 import "@/components/chat/chatPanelTransition.css";
 import { useModuleI18n } from "@/i18n/composables";
+import { openExternalUrl } from "../../../../main/services/app";
+import { showErrorToast } from "../../../../main/stores/toast";
 
 export default {
   name: "RefsSidebar",
@@ -120,9 +122,12 @@ export default {
       }
     },
 
-    openLink(url) {
-      if (url) {
-        window.open(url, "_blank");
+    async openLink(url) {
+      if (!url) return;
+      try {
+        await openExternalUrl(url);
+      } catch (error) {
+        showErrorToast(error);
       }
     },
   },
