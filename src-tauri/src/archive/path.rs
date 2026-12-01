@@ -48,19 +48,22 @@ fn canonicalize_longest_prefix(path: &Path) -> Result<PathBuf> {
                     suffix_parts.push(name.to_owned());
                     if !current.pop() {
                         return Err(AppError::io(format!(
-                            "failed to canonicalize path {normalized:?}: reached filesystem root",
+                            "failed to canonicalize path {}: reached filesystem root",
+                            log_redact::path_name(&normalized)
                         )));
                     }
                 }
                 None => {
                     return Err(AppError::io(format!(
-                        "failed to canonicalize path {normalized:?}: reached filesystem root",
+                        "failed to canonicalize path {}: reached filesystem root",
+                        log_redact::path_name(&normalized)
                     )));
                 }
             },
             Err(error) => {
                 return Err(AppError::io(format!(
-                    "failed to canonicalize path {current:?}: {error}",
+                    "failed to canonicalize path {}: {error}",
+                    log_redact::path_name(&current)
                 )));
             }
         }
