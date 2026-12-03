@@ -1104,7 +1104,7 @@ defineExpose({
   padding: 0 16px;
   background-color: transparent;
   position: relative;
-  border-top: 1px solid var(--v-theme-border);
+  border-top: 1px solid rgb(var(--v-theme-border));
   flex-shrink: 0;
 }
 
@@ -1351,13 +1351,13 @@ defineExpose({
 }
 
 .reply-icon {
-  color: var(--v-theme-secondary);
+  color: rgb(var(--v-theme-secondary));
   flex-shrink: 0;
 }
 
 .reply-text {
   font-size: 13px;
-  color: var(--v-theme-secondaryText);
+  color: rgb(var(--v-theme-secondaryText));
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;

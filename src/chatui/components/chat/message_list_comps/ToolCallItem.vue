@@ -72,7 +72,7 @@ const toggleExpanded = () => {
 .tool-call-inline-details {
   margin-top: 6px;
   padding: 8px 10px;
-  border-left: 2px solid var(--v-theme-border);
+  border-left: 2px solid rgb(var(--v-theme-border));
   border-radius: 6px;
   background-color: rgba(0, 0, 0, 0.02);
   font-size: inherit;
