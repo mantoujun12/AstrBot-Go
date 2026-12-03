@@ -277,7 +277,7 @@ watch(
             v-model="name"
             :label="t('instances.form.fields.name')"
             variant="outlined"
-            density="comfortable"
+            density="compact"
             autofocus
             :rules="nameRules"
             :disabled="loading"
@@ -288,7 +288,7 @@ watch(
             v-model="version"
             :label="t('instances.form.fields.version')"
             variant="outlined"
-            density="comfortable"
+            density="compact"
             :items="versionOptions"
             :rules="versionRules"
             :disabled="loading"
@@ -312,7 +312,7 @@ watch(
             :label="t('instances.form.fields.host')"
             placeholder="127.0.0.1"
             variant="outlined"
-            density="comfortable"
+            density="compact"
             :disabled="loading"
           />
 
@@ -323,7 +323,7 @@ watch(
             min="1"
             max="65535"
             variant="outlined"
-            density="comfortable"
+            density="compact"
             :rules="portRules"
             :disabled="loading"
           />
@@ -334,6 +334,7 @@ watch(
             :label="t('instances.form.fields.checkUpdate')"
             color="primary"
             inset
+            density="compact"
             hide-details
             :disabled="loading"
           />
@@ -344,6 +345,7 @@ watch(
             :label="t('instances.form.fields.autoRestart')"
             color="primary"
             inset
+            density="compact"
             hide-details
             :disabled="loading"
           />
@@ -356,7 +358,7 @@ watch(
             min="1"
             max="20"
             variant="outlined"
-            density="comfortable"
+            density="compact"
             :disabled="loading"
           />
 
@@ -366,6 +368,7 @@ watch(
             :label="t('instances.form.fields.autoRestartNotify')"
             color="primary"
             inset
+            density="compact"
             hide-details
             :disabled="loading"
           />

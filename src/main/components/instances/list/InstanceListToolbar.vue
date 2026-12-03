@@ -149,7 +149,7 @@ function toggleColumn(column: InstanceColumnName, visible: boolean | null): void
         {{ t("instances.list.view.cards") }}
       </v-tooltip>
     </v-btn-toggle>
-    <v-menu location="bottom end">
+    <v-menu v-if="viewMode === 'table'" location="bottom end">
       <template #activator="{ props: menuProps }">
         <v-tooltip location="bottom">
           <template #activator="{ props: tooltipProps }">
