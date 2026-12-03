@@ -17,6 +17,7 @@ import type {
   ResourceSample,
 } from "../../types/launcher";
 import { formatFileSize } from "../../utils/format";
+import { withAlpha } from "../../utils/color";
 import CanvasChart from "../common/CanvasChart.vue";
 
 const props = defineProps<{
@@ -77,14 +78,15 @@ const isRunning = computed(
 
 const palette = computed(() => {
   const colors = theme.global.current.value.colors as Record<string, string>;
+  const text = colors["on-surface"] ?? "#1b1c1d";
   return {
     primary: colors.primary ?? "#3c96ca",
     info: colors.info ?? "#03c9d7",
     warning: colors.warning ?? "#ffc107",
     error: colors.error ?? "#f44336",
-    text: colors["on-surface"] ?? "#1b1c1d",
-    muted: `rgba(${colors["on-surface"] ?? "27, 28, 29"}, 0.58)`,
-    grid: `rgba(${colors["on-surface"] ?? "27, 28, 29"}, 0.1)`,
+    text,
+    muted: withAlpha(text, 0.58),
+    grid: withAlpha(text, 0.1),
   };
 });
 
@@ -117,7 +119,7 @@ const cpuConfig = computed<ChartConfiguration<"line">>(() => ({
         label: t("resources.metrics.cpu"),
         data: cpuValues.value,
         borderColor: palette.value.primary,
-        backgroundColor: "rgba(60, 150, 202, 0.14)",
+        backgroundColor: withAlpha(palette.value.primary, 0.14),
         pointRadius: 0,
         pointHoverRadius: 3,
         borderWidth: 2,
@@ -172,7 +174,7 @@ const storageConfig = computed<ChartConfiguration<"line">>(() => ({
         label: t("resources.metrics.memory"),
         data: memoryValues.value,
         borderColor: palette.value.info,
-        backgroundColor: "rgba(3, 201, 215, 0.08)",
+        backgroundColor: withAlpha(palette.value.info, 0.08),
         pointRadius: 0,
         pointHoverRadius: 3,
         borderWidth: 2,
@@ -184,7 +186,7 @@ const storageConfig = computed<ChartConfiguration<"line">>(() => ({
         label: t("resources.metrics.disk"),
         data: diskValues.value,
         borderColor: palette.value.warning,
-        backgroundColor: "rgba(255, 193, 7, 0.08)",
+        backgroundColor: withAlpha(palette.value.warning, 0.08),
         pointRadius: 0,
         pointHoverRadius: 3,
         borderWidth: 2,
