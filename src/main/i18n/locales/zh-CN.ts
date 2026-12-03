@@ -982,6 +982,7 @@ const zhCN = {
   "logs": {
     "title": "日志",
     "empty": "暂无日志",
+    "loading": "正在加载历史日志…",
     "sources": {
       "all": "全部来源",
       "system": "系统"

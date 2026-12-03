@@ -50,6 +50,8 @@ const route = useRoute();
 const {
   entries,
   error: logError,
+  backfillLoading,
+  backfillError,
   clearLogs,
   backfillLogs,
   init: initLogs,
@@ -158,6 +160,10 @@ watch(
   },
   { immediate: true },
 );
+
+function retryBackfill(): void {
+  void backfillLogs(backfillSources.value);
+}
 
 const selectedLevels = ref<LogLevel[]>(
   LEVEL_OPTIONS.value.map((option) => option.value),
@@ -486,6 +492,9 @@ async function handleExportDiagnostics(): Promise<void> {
       :auto-scroll="autoScroll"
       :font-size="fontSize"
       :filter-key="filterKey"
+      :loading="backfillLoading"
+      :error="backfillError"
+      @retry="retryBackfill"
     />
   </section>
 </template>

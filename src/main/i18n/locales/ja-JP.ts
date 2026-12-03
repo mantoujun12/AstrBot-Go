@@ -1004,6 +1004,7 @@ const jaJP = {
   logs: {
     title: "ログ",
     empty: "ログはありません",
+    loading: "ログ履歴を読み込んでいます…",
     sources: {
       all: "すべてのソース",
       system: "システム",

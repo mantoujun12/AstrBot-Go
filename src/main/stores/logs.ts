@@ -11,11 +11,15 @@ const BACKFILL_TAIL_LINES = 500;
 
 const entries = shallowRef<LogEntry[]>([]);
 const error = ref<string | null>(null);
+const backfillLoading = ref(false);
+const backfillError = ref<string | null>(null);
 
 let pending: LogEntry[] = [];
 let flushTimer: number | null = null;
 let initPromise: Promise<void> | null = null;
+let backfillGeneration = 0;
 const backfilledSources = new Set<string>();
+const backfillRequests = new Map<string, Promise<LogEntry[]>>();
 
 function flush(): void {
   flushTimer = null;
@@ -52,26 +56,43 @@ function initLogStore(): Promise<void> {
   return initPromise;
 }
 
+function fetchBackfill(source: string): Promise<LogEntry[]> {
+  const existing = backfillRequests.get(source);
+  if (existing) {
+    return existing;
+  }
+
+  const request = getInstanceLogs(source, BACKFILL_TAIL_LINES)
+    .then((history) => {
+      backfilledSources.add(source);
+      return history;
+    })
+    .finally(() => {
+      backfillRequests.delete(source);
+    });
+  backfillRequests.set(source, request);
+  return request;
+}
+
 /**
  * Backfill persisted history for the given sources (`system` or instance
- * ids). Each source is fetched at most once per app run; failures stay
- * silent and are retried on the next view entry.
+ * ids). Each source is fetched at most once per app run; failures remain
+ * retryable on the next view entry.
  */
 export async function backfillLogs(sources: string[]): Promise<void> {
+  const generation = ++backfillGeneration;
   const targets = sources.filter(
     (source) => source !== "" && !backfilledSources.has(source),
   );
+  backfillError.value = null;
   if (targets.length === 0) {
+    backfillLoading.value = false;
     return;
   }
-  for (const source of targets) {
-    backfilledSources.add(source);
-  }
+  backfillLoading.value = true;
 
   try {
-    const results = await Promise.all(
-      targets.map((source) => getInstanceLogs(source, BACKFILL_TAIL_LINES)),
-    );
+    const results = await Promise.all(targets.map(fetchBackfill));
     const history = results.flat();
     if (history.length === 0) {
       return;
@@ -84,9 +105,13 @@ export async function backfillLogs(sources: string[]): Promise<void> {
     }
     flush();
     entries.value = mergeLogHistory(entries.value, history, MAX_ENTRIES);
-  } catch {
-    for (const source of targets) {
-      backfilledSources.delete(source);
+  } catch (cause) {
+    if (generation === backfillGeneration) {
+      backfillError.value = toUserMessage(cause);
+    }
+  } finally {
+    if (generation === backfillGeneration) {
+      backfillLoading.value = false;
     }
   }
 }
@@ -100,6 +125,8 @@ export function useLogStore() {
   return {
     entries,
     error,
+    backfillLoading,
+    backfillError,
     clearLogs,
     backfillLogs,
     init: initLogStore,

@@ -391,6 +391,7 @@ async function runTest(event: MouseEvent): Promise<void> {
         </v-tooltip>
         <v-btn
           color="primary"
+          variant="flat"
           size="small"
           :disabled="!dirty || saving"
           :loading="saving"

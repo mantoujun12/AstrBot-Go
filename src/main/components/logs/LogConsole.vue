@@ -25,6 +25,12 @@ const props = defineProps<{
   autoScroll: boolean;
   fontSize: number;
   filterKey: string;
+  loading: boolean;
+  error: string | null;
+}>();
+
+const emit = defineEmits<{
+  retry: [];
 }>();
 
 const { t } = useI18n();
@@ -229,7 +235,36 @@ onBeforeUnmount(() => {
       :style="{ fontSize: `${fontSize}px` }"
       @scroll.passive="handleScroll"
     >
-      <div v-if="rows.length === 0" class="log-console__empty">
+      <div
+        v-if="rows.length === 0 && loading"
+        class="log-console__empty"
+        role="status"
+      >
+        <v-progress-circular
+          indeterminate
+          color="primary"
+          size="20"
+          width="2"
+          aria-hidden="true"
+        />
+        <span>{{ t("logs.loading") }}</span>
+      </div>
+      <div
+        v-else-if="rows.length === 0 && error"
+        class="log-console__empty"
+        role="alert"
+      >
+        <span>{{ error }}</span>
+        <v-btn
+          color="primary"
+          variant="text"
+          size="small"
+          @click="emit('retry')"
+        >
+          {{ t("common.actions.retry") }}
+        </v-btn>
+      </div>
+      <div v-else-if="rows.length === 0" class="log-console__empty">
         {{ t("logs.empty") }}
       </div>
       <div v-else class="log-console__rows">
@@ -320,12 +355,15 @@ onBeforeUnmount(() => {
 
 .log-console__empty {
   display: flex;
+  flex-direction: column;
   align-items: center;
   justify-content: center;
+  gap: 12px;
   min-height: 100%;
   padding: 32px 12px;
   color: rgba(255, 255, 255, 0.38);
   font-size: 0.85rem;
+  text-align: center;
 }
 
 .log-line {
