@@ -213,6 +213,12 @@ async function handleOpenChat(): Promise<void> {
   background: rgba(var(--v-theme-on-surface), 0.05);
 }
 
+.launcher-sidebar__nav :deep(.v-list-item:focus-visible),
+.launcher-sidebar__toggle:focus-visible {
+  outline: 2px solid rgb(var(--v-theme-primary));
+  outline-offset: -2px;
+}
+
 .launcher-sidebar__nav :deep(.v-list-item--active) {
   color: rgb(var(--v-theme-primary));
   background: rgba(var(--v-theme-primary), 0.08);
@@ -318,5 +324,14 @@ async function handleOpenChat(): Promise<void> {
   justify-content: center;
   gap: 4px;
   padding-inline: 8px;
+}
+
+.launcher-sidebar.v-navigation-drawer--rail .launcher-sidebar__toggle {
+  flex: 0 0 40px;
+  width: 40px;
+  min-width: 40px;
+  height: 40px;
+  min-height: 40px;
+  padding: 0;
 }
 </style>
