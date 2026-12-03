@@ -19,22 +19,10 @@ html {
   }
 }
 
-.page-wrapper {
-  min-height: calc(100vh - 100px);
-  padding: 8px;
-  // border-radius: $border-radius-root;
-  background: rgb(var(--v-theme-containerBg));
-}
 $sizes: (
   'display-1': 44px,
   'display-2': 40px,
   'display-3': 30px,
-  'h1': 36px,
-  'h2': 30px,
-  'h3': 21px,
-  'h4': 18px,
-  'h5': 16px,
-  'h6': 14px,
   'text-8': 8px,
   'text-10': 10px,
   'text-13': 13px,

@@ -10,14 +10,10 @@
 @use './components/VField';
 @use './components/VInput';
 @use './components/VNavigationDrawer';
-@use './components/VShadow';
 @use './components/VTextField';
-@use './components/VTabs';
 @use './components/VRipple';
 @use './components/VScrollbar';
 @use './components/CodeBlockDark';
-
-@use './pages/dashboards';
 
 html, body {
   overscroll-behavior-y: none;
