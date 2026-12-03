@@ -1,5 +1,11 @@
 <script setup lang="ts">
-import { computed, nextTick, ref, type ComponentPublicInstance } from "vue";
+import {
+  computed,
+  nextTick,
+  ref,
+  watch,
+  type ComponentPublicInstance,
+} from "vue";
 import { useI18n } from "vue-i18n";
 import logoUrl from "../assets/favicon.svg";
 import { useLauncherStore } from "../stores/launcher";
@@ -65,6 +71,19 @@ function focusAndActivate(id: string): void {
   });
 }
 
+watch(
+  activeTab,
+  (id) => {
+    void nextTick(() => {
+      tabButtons.get(id)?.scrollIntoView({
+        block: "nearest",
+        inline: "nearest",
+      });
+    });
+  },
+  { immediate: true },
+);
+
 function onTabKeydown(event: KeyboardEvent, id: string): void {
   const ids = orderedTabIds.value;
   const index = ids.indexOf(id);
@@ -100,8 +119,10 @@ function onTabKeydown(event: KeyboardEvent, id: string): void {
 
 function closeTab(id: string): void {
   const wasActive = activeTab.value === id;
+  const tabElement = tabButtons.get(id)?.parentElement;
+  const focusWasInTab = tabElement?.contains(document.activeElement) ?? false;
   closeInstanceTab(id);
-  if (wasActive) {
+  if (wasActive || focusWasInTab) {
     void nextTick(() => {
       tabButtons.get(activeTab.value)?.focus();
     });
@@ -397,23 +418,21 @@ function onDragEnd(): void {
 
 .titlebar-tabs__close {
   display: flex;
-  flex: 0 0 22px;
+  flex: 0 0 24px;
   align-items: center;
   justify-content: center;
-  width: 22px;
-  height: 22px;
+  width: 24px;
+  height: 24px;
   margin-inline-end: 4px;
   padding: 0;
   border: 0;
   border-radius: 6px;
   background: transparent;
   color: inherit;
-  opacity: 0.6;
   cursor: default;
 }
 
 .titlebar-tabs__close:hover {
   background: rgba(var(--v-theme-on-surface), 0.1);
-  opacity: 1;
 }
 </style>
