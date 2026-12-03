@@ -6,6 +6,7 @@ import BackupNoteField from "../components/backups/BackupNoteField.vue";
 import ConfirmDialog from "../components/common/ConfirmDialog.vue";
 import EmptyState from "../components/common/EmptyState.vue";
 import LockCheckDialog from "../components/common/LockCheckDialog.vue";
+import PageHeader from "../components/common/PageHeader.vue";
 import TaskProgressDialog from "../components/common/TaskProgressDialog.vue";
 import InstanceFormDialog from "../components/instances/InstanceFormDialog.vue";
 import HealthCheckDialog from "../components/instances/HealthCheckDialog.vue";
@@ -1323,6 +1324,40 @@ const rowContext = computed<InstanceRowContext>(() => ({
 
 <template>
   <div class="page-shell">
+    <PageHeader :title="t('instances.title')">
+      <template #actions>
+        <v-btn
+          variant="text"
+          prepend-icon="mdi-refresh"
+          :loading="loading || updatesLoading || discoveryLoading || refreshing"
+          :disabled="batchUpgradeRunning"
+          @click="handleRefresh"
+        >
+          {{ t("common.actions.refresh") }}
+        </v-btn>
+        <v-btn
+          v-if="batchUpgradeRunning || batchUpgradeTargets.length > 0"
+          color="primary"
+          variant="text"
+          prepend-icon="mdi-update"
+          :loading="batchUpgradeRunning"
+          :disabled="batchUpgradeRunning || updatesLoading"
+          @click="askUpgradeAll"
+        >
+          {{ t("instances.actions.upgradeAll") }}
+        </v-btn>
+        <v-btn
+          color="primary"
+          variant="flat"
+          prepend-icon="mdi-plus"
+          :disabled="snapshot === null || batchUpgradeRunning"
+          @click="openCreate"
+        >
+          {{ t("instances.actions.create") }}
+        </v-btn>
+      </template>
+    </PageHeader>
+
     <InstanceListToolbar
       v-model:search="search"
       v-model:state-filter="stateFilter"
@@ -1330,15 +1365,6 @@ const rowContext = computed<InstanceRowContext>(() => ({
       v-model:sort-key="sortKey"
       v-model:view-mode="viewMode"
       v-model:hidden-columns="hiddenColumns"
-      :refresh-loading="loading || updatesLoading || discoveryLoading || refreshing"
-      :refresh-disabled="batchUpgradeRunning"
-      :show-upgrade-all="batchUpgradeRunning || batchUpgradeTargets.length > 0"
-      :upgrade-all-loading="batchUpgradeRunning"
-      :upgrade-all-disabled="batchUpgradeRunning || updatesLoading"
-      :create-disabled="snapshot === null || batchUpgradeRunning"
-      @refresh="handleRefresh"
-      @upgrade-all="askUpgradeAll"
-      @create="openCreate"
     />
 
     <v-alert

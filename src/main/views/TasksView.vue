@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { ref } from "vue";
 import { useI18n } from "vue-i18n";
+import PageHeader from "../components/common/PageHeader.vue";
 import ScheduledTaskPanel from "../components/tasks/ScheduledTaskPanel.vue";
 import TaskHistoryPanel from "../components/tasks/TaskHistoryPanel.vue";
 import { useTaskStore } from "../stores/tasks";
@@ -21,6 +22,29 @@ const scheduledPanel = ref<InstanceType<typeof ScheduledTaskPanel> | null>(null)
 
 <template>
   <div class="page-shell tasks-view">
+    <PageHeader :title="t('shell.nav.tasks')">
+      <template #actions>
+        <v-btn
+          v-if="activeTab === 'history'"
+          variant="tonal"
+          prepend-icon="mdi-broom"
+          :disabled="!loaded || activeCount === tasks.length"
+          @click="clearFinishedTasks"
+        >
+          {{ t("tasks.actions.clearFinished") }}
+        </v-btn>
+        <v-btn
+          v-else
+          color="primary"
+          variant="flat"
+          prepend-icon="mdi-plus"
+          @click="scheduledPanel?.openCreate()"
+        >
+          {{ t("tasks.scheduled.actions.create") }}
+        </v-btn>
+      </template>
+    </PageHeader>
+
     <div class="tasks-view__toolbar">
       <div class="tasks-view__tabs-scroll">
         <nav
@@ -42,27 +66,6 @@ const scheduledPanel = ref<InstanceType<typeof ScheduledTaskPanel> | null>(null)
             <span>{{ t(tab.label) }}</span>
           </button>
         </nav>
-      </div>
-
-      <div class="page-actions">
-        <v-btn
-          v-if="activeTab === 'history'"
-          variant="tonal"
-          prepend-icon="mdi-broom"
-          :disabled="!loaded || activeCount === tasks.length"
-          @click="clearFinishedTasks"
-        >
-          {{ t("tasks.actions.clearFinished") }}
-        </v-btn>
-        <v-btn
-          v-else
-          color="primary"
-          variant="flat"
-          prepend-icon="mdi-plus"
-          @click="scheduledPanel?.openCreate()"
-        >
-          {{ t("tasks.scheduled.actions.create") }}
-        </v-btn>
       </div>
     </div>
 
