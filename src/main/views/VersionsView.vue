@@ -558,8 +558,7 @@ function openReleaseNotes(release: GitHubRelease): void {
     <PageHeader :title="t('versions.title')">
       <template #actions>
         <v-btn
-          variant="tonal"
-          color="primary"
+          variant="text"
           prepend-icon="mdi-refresh"
           :loading="releasesLoading"
           @click="handleRefresh"

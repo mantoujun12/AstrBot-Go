@@ -3,6 +3,7 @@ import { computed, onBeforeUnmount, ref, watch } from "vue";
 import { useI18n } from "vue-i18n";
 import { useRoute } from "vue-router";
 import LogConsole from "../components/logs/LogConsole.vue";
+import PageHeader from "../components/common/PageHeader.vue";
 import { exportDiagnosticsBundle } from "../services/logs";
 import { useLauncherStore } from "../stores/launcher";
 import { useLogStore } from "../stores/logs";
@@ -330,6 +331,22 @@ async function handleExportDiagnostics(): Promise<void> {
 
 <template>
   <section class="page-shell logs-page" :aria-label="t('logs.title')">
+    <PageHeader :title="t('logs.title')">
+      <template #actions>
+        <v-btn
+          color="primary"
+          variant="flat"
+          prepend-icon="mdi-zip-box-outline"
+          :loading="exporting"
+          :disabled="exporting"
+          :aria-label="t('logs.exportDiagnostics')"
+          @click="handleExportDiagnostics"
+        >
+          {{ t("logs.exportDiagnostics") }}
+        </v-btn>
+      </template>
+    </PageHeader>
+
     <div class="logs-toolbar">
       <v-select
         v-model="selectedSource"
@@ -445,18 +462,6 @@ async function handleExportDiagnostics(): Promise<void> {
           @click="handleClear"
         >
           {{ t("logs.clear") }}
-        </v-btn>
-
-        <v-btn
-          size="small"
-          variant="text"
-          prepend-icon="mdi-zip-box-outline"
-          :loading="exporting"
-          :disabled="exporting"
-          :aria-label="t('logs.exportDiagnostics')"
-          @click="handleExportDiagnostics"
-        >
-          {{ t("logs.exportDiagnostics") }}
         </v-btn>
       </div>
     </div>

@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { ref } from "vue";
 import { useI18n } from "vue-i18n";
+import PageHeader from "../components/common/PageHeader.vue";
 import InstalledPluginsPanel from "../components/extensions/InstalledPluginsPanel.vue";
 import PluginMarketPanel from "../components/extensions/PluginMarketPanel.vue";
 import SkillsPanel from "../components/extensions/SkillsPanel.vue";
@@ -22,6 +23,20 @@ const skillsPanel = ref<InstanceType<typeof SkillsPanel> | null>(null);
 
 <template>
   <div class="page-shell extensions-view">
+    <PageHeader :title="t('shell.nav.extensions')">
+      <template #actions>
+        <v-btn
+          v-if="activeTab === 'skills'"
+          color="primary"
+          variant="flat"
+          prepend-icon="mdi-upload"
+          @click="skillsPanel?.openUpload()"
+        >
+          {{ t("skills.upload") }}
+        </v-btn>
+      </template>
+    </PageHeader>
+
     <div class="extensions-view__toolbar">
       <div class="extensions-view__tabs-scroll">
         <nav
@@ -43,18 +58,6 @@ const skillsPanel = ref<InstanceType<typeof SkillsPanel> | null>(null);
             <span>{{ t(tab.label) }}</span>
           </button>
         </nav>
-      </div>
-
-      <div class="page-actions">
-        <v-btn
-          v-if="activeTab === 'skills'"
-          color="primary"
-          variant="flat"
-          prepend-icon="mdi-upload"
-          @click="skillsPanel?.openUpload()"
-        >
-          {{ t("skills.upload") }}
-        </v-btn>
       </div>
     </div>
 

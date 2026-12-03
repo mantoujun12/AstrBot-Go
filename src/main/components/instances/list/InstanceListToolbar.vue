@@ -22,21 +22,6 @@ const hiddenColumns = defineModel<InstanceColumnName[]>("hiddenColumns", {
   required: true,
 });
 
-defineProps<{
-  refreshLoading: boolean;
-  refreshDisabled: boolean;
-  showUpgradeAll: boolean;
-  upgradeAllLoading: boolean;
-  upgradeAllDisabled: boolean;
-  createDisabled: boolean;
-}>();
-
-const emit = defineEmits<{
-  refresh: [];
-  upgradeAll: [];
-  create: [];
-}>();
-
 const { t } = useI18n();
 
 const stateItems = computed(() => [
@@ -185,37 +170,6 @@ function toggleColumn(column: InstanceColumnName, visible: boolean | null): void
         </v-list-item>
       </v-list>
     </v-menu>
-    <div class="instance-list-toolbar__actions">
-      <v-btn
-        variant="text"
-        prepend-icon="mdi-refresh"
-        :loading="refreshLoading"
-        :disabled="refreshDisabled"
-        @click="emit('refresh')"
-      >
-        {{ t("common.actions.refresh") }}
-      </v-btn>
-      <v-btn
-        v-if="showUpgradeAll"
-        color="primary"
-        variant="text"
-        prepend-icon="mdi-update"
-        :loading="upgradeAllLoading"
-        :disabled="upgradeAllDisabled"
-        @click="emit('upgradeAll')"
-      >
-        {{ t("instances.actions.upgradeAll") }}
-      </v-btn>
-      <v-btn
-        color="primary"
-        variant="flat"
-        prepend-icon="mdi-plus"
-        :disabled="createDisabled"
-        @click="emit('create')"
-      >
-        {{ t("instances.actions.create") }}
-      </v-btn>
-    </div>
   </div>
 </template>
 
@@ -256,14 +210,6 @@ function toggleColumn(column: InstanceColumnName, visible: boolean | null): void
 .instance-list-toolbar__sort {
   flex: 1 1 190px;
   min-width: 0;
-}
-
-.instance-list-toolbar__actions {
-  display: flex;
-  align-items: center;
-  flex-wrap: wrap;
-  gap: 8px;
-  margin-left: auto;
 }
 
 .instance-columns-menu {
