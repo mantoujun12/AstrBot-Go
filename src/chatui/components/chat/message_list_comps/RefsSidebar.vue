@@ -178,7 +178,7 @@ export default {
   padding: 12px;
   margin-bottom: 8px;
   border-radius: 8px;
-  border: 1px solid var(--v-theme-border);
+  border: 1px solid rgb(var(--v-theme-border));
   cursor: pointer;
   transition: all 0.2s ease;
 }
@@ -219,7 +219,7 @@ export default {
 .ref-item-title {
   font-size: 14px;
   font-weight: 500;
-  color: var(--v-theme-primaryText);
+  color: rgb(var(--v-theme-primaryText));
   margin-bottom: 4px;
   overflow: hidden;
   text-overflow: ellipsis;
@@ -230,7 +230,7 @@ export default {
 
 .ref-item-url {
   font-size: 12px;
-  color: var(--v-theme-secondaryText);
+  color: rgb(var(--v-theme-secondaryText));
   opacity: 0.7;
   margin-bottom: 6px;
   overflow: hidden;
@@ -240,7 +240,7 @@ export default {
 
 .ref-item-snippet {
   font-size: 12px;
-  color: var(--v-theme-secondaryText);
+  color: rgb(var(--v-theme-secondaryText));
   opacity: 0.8;
   line-height: 1.5;
   overflow: hidden;
@@ -253,7 +253,7 @@ export default {
 .ref-item-arrow {
   flex-shrink: 0;
   margin-top: 4px;
-  color: var(--v-theme-secondaryText);
+  color: rgb(var(--v-theme-secondaryText));
   opacity: 0.5;
   transition: opacity 0.2s ease;
 }
