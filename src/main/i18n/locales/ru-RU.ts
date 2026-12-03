@@ -1035,6 +1035,7 @@ const ruRU = {
   logs: {
     title: "Журналы",
     empty: "Записей нет",
+    loading: "Загрузка истории журнала…",
     sources: {
       all: "Все источники",
       system: "Система",

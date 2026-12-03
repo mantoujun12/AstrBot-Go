@@ -515,9 +515,9 @@ defineExpose({ openUpload });
             </div>
           </div>
           <EmptyState
-            v-if="skills.length === 0"
-            :text="t('skills.empty')"
-            icon="mdi-lightning-bolt-outline"
+            v-if="filteredSkills.length === 0"
+            :text="t(search.trim() ? 'skills.searchEmpty' : 'skills.empty')"
+            :icon="search.trim() ? 'mdi-magnify' : 'mdi-lightning-bolt-outline'"
           />
           <div v-else class="page-table-card">
             <v-data-table
@@ -603,7 +603,9 @@ defineExpose({ openUpload });
               :items-per-page="-1"
               disable-sort
               hover
-              :no-data-text="t('skills.pluginSkills.empty')"
+              :no-data-text="
+                t(search.trim() ? 'skills.searchEmpty' : 'skills.pluginSkills.empty')
+              "
             >
               <template #item.name="{ item }">
                 <span class="page-anywhere">{{ item.name }}</span>

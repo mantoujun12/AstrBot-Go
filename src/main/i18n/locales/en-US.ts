@@ -1005,6 +1005,7 @@ const enUS = {
   logs: {
     title: "Logs",
     empty: "No logs",
+    loading: "Loading log history…",
     sources: {
       all: "All sources",
       system: "System",

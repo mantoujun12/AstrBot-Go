@@ -523,7 +523,7 @@ function retry(): void {
     </v-alert>
 
     <div
-      v-if="snapshot === null"
+      v-if="snapshot === null && !error"
       class="overview-loading"
       role="status"
       :aria-label="t('overview.loading')"
