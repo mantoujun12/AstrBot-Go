@@ -41,8 +41,20 @@ pub struct TrayPanelState {
     /// panel opens and kept until it hides, so a taskbar that auto-hides,
     /// restarts, or re-lays out its icons cannot drag the open panel to a new
     /// position when its height changes.
-    anchor: Mutex<Option<Anchor>>,
+    session: Mutex<Option<SessionAnchor>>,
     gate: Mutex<Gate>,
+}
+
+impl TrayPanelState {
+    /// Copies the anchor without holding the lock any longer: never call this
+    /// while holding `gate`, and never take `gate` while holding `session`.
+    fn session_anchor(&self) -> Option<SessionAnchor> {
+        *self.session.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+
+    fn set_session_anchor(&self, anchor: Option<SessionAnchor>) {
+        *self.session.lock().unwrap_or_else(PoisonError::into_inner) = anchor;
+    }
 }
 
 impl Default for TrayPanelState {
@@ -50,7 +62,7 @@ impl Default for TrayPanelState {
         Self {
             visible: AtomicBool::new(false),
             height: AtomicU32::new(PANEL_DEFAULT_HEIGHT as u32),
-            anchor: Mutex::new(None),
+            session: Mutex::new(None),
             gate: Mutex::new(Gate {
                 ready: false,
                 pending_toggles: 0,
@@ -61,6 +73,28 @@ impl Default for TrayPanelState {
 }
 
 /// Where the panel is anchored for one visible session, in physical pixels.
+#[derive(Clone, Copy)]
+enum SessionAnchor {
+    /// The tray icon rectangle, work area, and scale read when the panel
+    /// opened.
+    Tray(Anchor),
+    /// No tray rectangle was available, so the panel uses the primary work
+    /// area read when it opened. Freezing it keeps later height reports from
+    /// following a work area that changed in the meantime.
+    WorkArea { work: Span, scale: f64 },
+}
+
+impl SessionAnchor {
+    fn placement(self, requested_height: f64) -> Placement {
+        match self {
+            Self::Tray(anchor) => {
+                placement_for(anchor.tray, anchor.work, anchor.scale, requested_height)
+            }
+            Self::WorkArea { work, scale } => placement_in_work_area(work, scale, requested_height),
+        }
+    }
+}
+
 #[derive(Clone, Copy)]
 struct Anchor {
     tray: Span,
@@ -223,7 +257,7 @@ pub fn mark_ready(app: &AppHandle) {
 
 pub fn hide_panel(app: &AppHandle) {
     let state = app.state::<TrayPanelState>();
-    *state.anchor.lock().unwrap_or_else(PoisonError::into_inner) = None;
+    state.set_session_anchor(None);
     let mut gate = state.gate.lock().unwrap_or_else(PoisonError::into_inner);
     gate.pending_toggles = 0;
     state.visible.store(false, Ordering::Release);
@@ -253,7 +287,7 @@ pub fn handle_blur(window: &tauri::Window) {
     if let Err(error) = window.hide() {
         log::warn!("Failed to hide the tray panel: {}", error);
     }
-    *state.anchor.lock().unwrap_or_else(PoisonError::into_inner) = None;
+    state.set_session_anchor(None);
     let mut gate = state.gate.lock().unwrap_or_else(PoisonError::into_inner);
     gate.pending_toggles = 0;
     gate.last_blur_hide = Some(Instant::now());
@@ -283,13 +317,9 @@ pub fn set_height(app: &AppHandle, height: f64) {
     }
     // Reuse the anchor captured when the panel opened: the resize must not
     // follow a tray icon or work area that changed in the meantime.
-    let anchor = *state.anchor.lock().unwrap_or_else(PoisonError::into_inner);
-    let placement = match anchor {
-        Some(anchor) => Some(placement_for_anchor(anchor, clamped)),
-        None => fallback_placement(app, clamped),
-    };
-    if let Some(placement) = placement {
-        apply_placement(&window, placement);
+    let session = state.session_anchor();
+    if let Some(session) = session {
+        apply_placement(&window, session.placement(clamped));
     }
 }
 
@@ -307,15 +337,10 @@ fn show_panel(app: &AppHandle, window: &WebviewWindow) {
     let height = state.height.load(Ordering::Relaxed) as f64;
 
     // Freeze the anchor for this visible session before the first placement.
-    let anchor = anchor_for(app);
-    *state.anchor.lock().unwrap_or_else(PoisonError::into_inner) = anchor;
-
-    let placement = match anchor {
-        Some(anchor) => Some(placement_for_anchor(anchor, height)),
-        None => fallback_placement(app, height),
-    };
-    if let Some(placement) = placement {
-        apply_placement(window, placement);
+    let session = session_anchor_for(app);
+    state.set_session_anchor(session);
+    if let Some(session) = session {
+        apply_placement(window, session.placement(height));
     }
 
     if let Err(error) = window.show() {
@@ -349,8 +374,21 @@ fn clamp_panel_height(
         .max(PANEL_MIN_HEIGHT)
 }
 
-/// Reads the tray icon rectangle, its monitor, and the work area once. The
-/// result is frozen into the panel state for the whole visible session.
+/// Resolves the anchor of a visible session exactly once, when the panel
+/// opens. The tray icon wins; without a rectangle the primary work area is
+/// frozen instead of being re-read on every height report.
+fn session_anchor_for(app: &AppHandle) -> Option<SessionAnchor> {
+    if let Some(anchor) = anchor_for(app) {
+        return Some(SessionAnchor::Tray(anchor));
+    }
+    let monitor = app.primary_monitor().ok().flatten()?;
+    Some(SessionAnchor::WorkArea {
+        work: Span::from_monitor(&monitor),
+        scale: monitor.scale_factor(),
+    })
+}
+
+/// Reads the tray icon rectangle, its monitor, and the work area once.
 fn anchor_for(app: &AppHandle) -> Option<Anchor> {
     let tray = app.tray_by_id(crate::tray::TRAY_ID)?;
     let rect = tray.rect().ok().flatten()?;
@@ -360,10 +398,6 @@ fn anchor_for(app: &AppHandle) -> Option<Anchor> {
         work: Span::from_monitor(&monitor),
         scale: monitor.scale_factor(),
     })
-}
-
-fn placement_for_anchor(anchor: Anchor, requested_height: f64) -> Placement {
-    placement_for(anchor.tray, anchor.work, anchor.scale, requested_height)
 }
 
 /// Axis-aligned rectangle in physical pixels.
@@ -451,29 +485,22 @@ fn placement_for(tray: Span, work: Span, scale: f64, requested_height: f64) -> P
     }
 }
 
-/// Used when the tray icon has no rectangle yet: anchor to the bottom-right
-/// corner of the primary work area instead of leaving the window unplaced.
-fn fallback_placement(app: &AppHandle, requested_height: f64) -> Option<Placement> {
-    let monitor = app.primary_monitor().ok().flatten()?;
-    let scale = monitor.scale_factor();
-    let work = monitor.work_area();
-    let left = work.position.x as f64;
-    let top = work.position.y as f64;
-    let right = left + work.size.width as f64;
-    let bottom = top + work.size.height as f64;
-
+/// Places the panel in the bottom-right corner of a frozen work area. Used when
+/// no tray rectangle is available, so a work area that changes while the panel
+/// is open cannot move it.
+fn placement_in_work_area(work: Span, scale: f64, requested_height: f64) -> Placement {
     let width_px = PANEL_WIDTH * scale;
     let margin_px = PANEL_MARGIN * scale;
-    let height = clamp_panel_height(requested_height, top, bottom, margin_px, scale);
+    let height = clamp_panel_height(requested_height, work.top, work.bottom, margin_px, scale);
     let height_px = height * scale;
 
-    let x = (right - width_px - margin_px).max(left + margin_px);
-    let y = (bottom - height_px - margin_px).max(top + margin_px);
-    Some(Placement {
+    let x = (work.right - width_px - margin_px).max(work.left + margin_px);
+    let y = (work.bottom - height_px - margin_px).max(work.top + margin_px);
+    Placement {
         x: x.round() as i32,
         y: y.round() as i32,
         height,
-    })
+    }
 }
 
 /// Locates the monitor whose work area contains the tray rectangle center when
@@ -595,6 +622,20 @@ mod tests {
             f64::from(placement.y) + placement.height,
             400.0 - PANEL_MARGIN
         );
+    }
+
+    #[test]
+    fn the_work_area_anchor_keeps_its_corner_margins() {
+        let work = span(0.0, 0.0, 1600.0, 952.0);
+
+        for requested in [200.0, 500.0] {
+            let placement = placement_in_work_area(work, 1.0, requested);
+            assert_eq!(f64::from(placement.x) + PANEL_WIDTH + PANEL_MARGIN, 1600.0);
+            assert_eq!(
+                f64::from(placement.y) + placement.height + PANEL_MARGIN,
+                952.0
+            );
+        }
     }
 
     #[test]
