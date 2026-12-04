@@ -37,6 +37,11 @@ struct Gate {
 pub struct TrayPanelState {
     visible: AtomicBool,
     height: AtomicU32,
+    /// Placement anchor of the current visible session. Captured when the
+    /// panel opens and kept until it hides, so a taskbar that auto-hides,
+    /// restarts, or re-lays out its icons cannot drag the open panel to a new
+    /// position when its height changes.
+    anchor: Mutex<Option<Anchor>>,
     gate: Mutex<Gate>,
 }
 
@@ -45,6 +50,7 @@ impl Default for TrayPanelState {
         Self {
             visible: AtomicBool::new(false),
             height: AtomicU32::new(PANEL_DEFAULT_HEIGHT as u32),
+            anchor: Mutex::new(None),
             gate: Mutex::new(Gate {
                 ready: false,
                 pending_toggles: 0,
@@ -52,6 +58,14 @@ impl Default for TrayPanelState {
             }),
         }
     }
+}
+
+/// Where the panel is anchored for one visible session, in physical pixels.
+#[derive(Clone, Copy)]
+struct Anchor {
+    tray: Span,
+    work: Span,
+    scale: f64,
 }
 
 #[derive(Clone, Copy)]
@@ -209,6 +223,7 @@ pub fn mark_ready(app: &AppHandle) {
 
 pub fn hide_panel(app: &AppHandle) {
     let state = app.state::<TrayPanelState>();
+    *state.anchor.lock().unwrap_or_else(PoisonError::into_inner) = None;
     let mut gate = state.gate.lock().unwrap_or_else(PoisonError::into_inner);
     gate.pending_toggles = 0;
     state.visible.store(false, Ordering::Release);
@@ -238,6 +253,7 @@ pub fn handle_blur(window: &tauri::Window) {
     if let Err(error) = window.hide() {
         log::warn!("Failed to hide the tray panel: {}", error);
     }
+    *state.anchor.lock().unwrap_or_else(PoisonError::into_inner) = None;
     let mut gate = state.gate.lock().unwrap_or_else(PoisonError::into_inner);
     gate.pending_toggles = 0;
     gate.last_blur_hide = Some(Instant::now());
@@ -265,9 +281,14 @@ pub fn set_height(app: &AppHandle, height: f64) {
     if !window.is_visible().unwrap_or(false) {
         return;
     }
-    if let Some(placement) =
-        compute_placement(app, clamped).or_else(|| fallback_placement(app, clamped))
-    {
+    // Reuse the anchor captured when the panel opened: the resize must not
+    // follow a tray icon or work area that changed in the meantime.
+    let anchor = *state.anchor.lock().unwrap_or_else(PoisonError::into_inner);
+    let placement = match anchor {
+        Some(anchor) => Some(placement_for_anchor(anchor, clamped)),
+        None => fallback_placement(app, clamped),
+    };
+    if let Some(placement) = placement {
         apply_placement(&window, placement);
     }
 }
@@ -285,9 +306,15 @@ fn show_panel(app: &AppHandle, window: &WebviewWindow) {
     let state = app.state::<TrayPanelState>();
     let height = state.height.load(Ordering::Relaxed) as f64;
 
-    if let Some(placement) =
-        compute_placement(app, height).or_else(|| fallback_placement(app, height))
-    {
+    // Freeze the anchor for this visible session before the first placement.
+    let anchor = anchor_for(app);
+    *state.anchor.lock().unwrap_or_else(PoisonError::into_inner) = anchor;
+
+    let placement = match anchor {
+        Some(anchor) => Some(placement_for_anchor(anchor, height)),
+        None => fallback_placement(app, height),
+    };
+    if let Some(placement) = placement {
         apply_placement(window, placement);
     }
 
@@ -322,33 +349,72 @@ fn clamp_panel_height(
         .max(PANEL_MIN_HEIGHT)
 }
 
-fn compute_placement(app: &AppHandle, requested_height: f64) -> Option<Placement> {
+/// Reads the tray icon rectangle, its monitor, and the work area once. The
+/// result is frozen into the panel state for the whole visible session.
+fn anchor_for(app: &AppHandle) -> Option<Anchor> {
     let tray = app.tray_by_id(crate::tray::TRAY_ID)?;
     let rect = tray.rect().ok().flatten()?;
     let (monitor, position, size) = monitor_and_rect(app, &rect)?;
-    let scale = monitor.scale_factor();
+    Some(Anchor {
+        tray: Span::tray(position, size),
+        work: Span::from_monitor(&monitor),
+        scale: monitor.scale_factor(),
+    })
+}
 
-    let work = monitor.work_area();
-    let left = work.position.x as f64;
-    let top = work.position.y as f64;
-    let right = left + work.size.width as f64;
-    let bottom = top + work.size.height as f64;
+fn placement_for_anchor(anchor: Anchor, requested_height: f64) -> Placement {
+    placement_for(anchor.tray, anchor.work, anchor.scale, requested_height)
+}
 
+/// Axis-aligned rectangle in physical pixels.
+#[derive(Clone, Copy)]
+struct Span {
+    left: f64,
+    top: f64,
+    right: f64,
+    bottom: f64,
+}
+
+impl Span {
+    fn from_monitor(monitor: &tauri::Monitor) -> Self {
+        let work = monitor.work_area();
+        let left = f64::from(work.position.x);
+        let top = f64::from(work.position.y);
+        Self {
+            left,
+            top,
+            right: left + f64::from(work.size.width),
+            bottom: top + f64::from(work.size.height),
+        }
+    }
+
+    fn tray(position: PhysicalPosition<f64>, size: PhysicalSize<f64>) -> Self {
+        Self {
+            left: position.x,
+            top: position.y,
+            right: position.x + size.width,
+            bottom: position.y + size.height,
+        }
+    }
+}
+
+/// Places the panel on the side of the tray icon that faces the nearest work
+/// area edge and centers it on the icon along the other axis.
+///
+/// The anchored side keeps `PANEL_GAP` to the icon rectangle, so changing only
+/// the requested height grows or shrinks the panel away from the icon instead
+/// of moving it.
+fn placement_for(tray: Span, work: Span, scale: f64, requested_height: f64) -> Placement {
     let width_px = PANEL_WIDTH * scale;
     let gap_px = PANEL_GAP * scale;
     let margin_px = PANEL_MARGIN * scale;
-    let height = clamp_panel_height(requested_height, top, bottom, margin_px, scale);
+    let height = clamp_panel_height(requested_height, work.top, work.bottom, margin_px, scale);
     let height_px = height * scale;
 
-    let tray_left = position.x;
-    let tray_top = position.y;
-    let tray_right = tray_left + size.width;
-    let tray_bottom = tray_top + size.height;
-
-    let distance_top = (tray_top - top).max(0.0);
-    let distance_bottom = (bottom - tray_bottom).max(0.0);
-    let distance_left = (tray_left - left).max(0.0);
-    let distance_right = (right - tray_right).max(0.0);
+    let distance_top = (tray.top - work.top).max(0.0);
+    let distance_bottom = (work.bottom - tray.bottom).max(0.0);
+    let distance_left = (tray.left - work.left).max(0.0);
+    let distance_right = (work.right - tray.right).max(0.0);
 
     let (x, y) = if distance_bottom <= distance_top
         && distance_bottom <= distance_left
@@ -356,33 +422,33 @@ fn compute_placement(app: &AppHandle, requested_height: f64) -> Option<Placement
     {
         // Taskbar at the bottom: open above the tray icon.
         (
-            tray_left + size.width / 2.0 - width_px / 2.0,
-            tray_top - height_px - gap_px,
+            tray.left + (tray.right - tray.left) / 2.0 - width_px / 2.0,
+            tray.top - height_px - gap_px,
         )
     } else if distance_top <= distance_left && distance_top <= distance_right {
         (
-            tray_left + size.width / 2.0 - width_px / 2.0,
-            tray_bottom + gap_px,
+            tray.left + (tray.right - tray.left) / 2.0 - width_px / 2.0,
+            tray.bottom + gap_px,
         )
     } else if distance_left <= distance_right {
         (
-            tray_right + gap_px,
-            tray_top + size.height / 2.0 - height_px / 2.0,
+            tray.right + gap_px,
+            tray.top + (tray.bottom - tray.top) / 2.0 - height_px / 2.0,
         )
     } else {
         (
-            tray_left - width_px - gap_px,
-            tray_top + size.height / 2.0 - height_px / 2.0,
+            tray.left - width_px - gap_px,
+            tray.top + (tray.bottom - tray.top) / 2.0 - height_px / 2.0,
         )
     };
 
-    let max_x = (right - width_px - margin_px).max(left + margin_px);
-    let max_y = (bottom - height_px - margin_px).max(top + margin_px);
-    Some(Placement {
-        x: x.clamp(left + margin_px, max_x).round() as i32,
-        y: y.clamp(top + margin_px, max_y).round() as i32,
+    let max_x = (work.right - width_px - margin_px).max(work.left + margin_px);
+    let max_y = (work.bottom - height_px - margin_px).max(work.top + margin_px);
+    Placement {
+        x: x.clamp(work.left + margin_px, max_x).round() as i32,
+        y: y.clamp(work.top + margin_px, max_y).round() as i32,
         height,
-    })
+    }
 }
 
 /// Used when the tray icon has no rectangle yet: anchor to the bottom-right
@@ -460,4 +526,88 @@ fn monitor_and_rect(
     let position = rect.position.to_physical::<f64>(scale);
     let size = rect.size.to_physical::<f64>(scale);
     Some((monitor, position, size))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn span(left: f64, top: f64, right: f64, bottom: f64) -> Span {
+        Span {
+            left,
+            top,
+            right,
+            bottom,
+        }
+    }
+
+    fn tray_at(x: f64, y: f64, width: f64, height: f64) -> Span {
+        span(x, y, x + width, y + height)
+    }
+
+    #[test]
+    fn height_changes_keep_the_gap_to_the_tray_icon() {
+        // Measured on a 200% display: the tray icon sits at the bottom edge.
+        let scale = 2.0;
+        let tray = tray_at(2700.0, 1904.0, 64.0, 96.0);
+        let work = span(0.0, 0.0, 3200.0, 1904.0);
+        let icon_center = 2700.0 + 32.0;
+
+        for requested in [200.0, 300.0, 480.0] {
+            let placement = placement_for(tray, work, scale, requested);
+            assert_eq!(placement.height, requested);
+            assert_eq!(
+                f64::from(placement.y) + placement.height * scale,
+                1904.0 - PANEL_GAP * scale
+            );
+            assert_eq!(
+                f64::from(placement.x) + PANEL_WIDTH * scale / 2.0,
+                icon_center
+            );
+        }
+    }
+
+    #[test]
+    fn a_taller_panel_grows_away_from_a_bottom_taskbar() {
+        let work = span(0.0, 0.0, 1600.0, 952.0);
+        let tray = tray_at(1390.0, 952.0, 32.0, 32.0);
+
+        let short = placement_for(tray, work, 1.0, 160.0);
+        let tall = placement_for(tray, work, 1.0, 458.0);
+
+        assert_eq!(f64::from(short.y) + short.height, 952.0 - PANEL_GAP);
+        assert_eq!(f64::from(tall.y) + tall.height, 952.0 - PANEL_GAP);
+        assert!(tall.y < short.y);
+        assert_eq!(short.x, tall.x);
+    }
+
+    #[test]
+    fn a_panel_too_tall_for_the_work_area_is_clamped_inside_it() {
+        let work = span(0.0, 0.0, 1600.0, 400.0);
+        let tray = tray_at(100.0, 380.0, 32.0, 20.0);
+
+        let placement = placement_for(tray, work, 1.0, 600.0);
+
+        // The available height keeps one margin above and below the panel.
+        assert_eq!(placement.height, 400.0 - PANEL_MARGIN * 2.0);
+        assert_eq!(f64::from(placement.y), PANEL_MARGIN);
+        assert_eq!(
+            f64::from(placement.y) + placement.height,
+            400.0 - PANEL_MARGIN
+        );
+    }
+
+    #[test]
+    fn a_side_taskbar_keeps_the_gap_to_the_icon_on_the_facing_edge() {
+        let work = span(0.0, 0.0, 1600.0, 1000.0);
+        let tray = tray_at(1570.0, 500.0, 20.0, 20.0);
+
+        let placement = placement_for(tray, work, 1.0, 320.0);
+
+        assert_eq!(f64::from(placement.x) + PANEL_WIDTH + PANEL_GAP, tray.left);
+        assert_eq!(
+            f64::from(placement.y) + placement.height / 2.0,
+            tray.top + 10.0
+        );
+    }
 }
