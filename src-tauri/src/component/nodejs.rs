@@ -12,6 +12,7 @@ use crate::config::load_config;
 use crate::error::{AppError, Result};
 use crate::network_config;
 use crate::platform::get_nodejs_os_arch;
+use crate::utils::index_url::join_url;
 use crate::utils::log_redact;
 use crate::utils::net::fetch_json;
 use crate::utils::paths::{
@@ -53,7 +54,7 @@ pub(super) fn select_latest_lts(entries: &[NodeVersionEntry]) -> Option<String> 
 pub(super) async fn fetch_latest_lts_version(client: &Client, roots: &[String]) -> Result<String> {
     let mut last_error = None;
     for root in roots {
-        let index_url = format!("{}/index.json", root.trim_end_matches('/'));
+        let index_url = join_url(root, "index.json");
         match fetch_json::<Vec<NodeVersionEntry>>(client, &index_url).await {
             Ok(entries) => match select_latest_lts(&entries) {
                 Some(version) => return Ok(version),
@@ -246,13 +247,13 @@ async fn do_install_nodejs(client: &Client, app_handle: Option<&AppHandle>) -> R
     let archive = super::common::ComponentArchive {
         urls: roots
             .iter()
-            .map(|root| format!("{}/{}/{}", root, version, filename))
+            .map(|root| join_url(root, &format!("{version}/{filename}")))
             .collect(),
         file_name: filename.clone(),
         // Node.js publishes SHASUMS256.txt next to the archives.
         checksum_urls: roots
             .iter()
-            .map(|root| format!("{}/{}/SHASUMS256.txt", root, version))
+            .map(|root| join_url(root, &format!("{version}/SHASUMS256.txt")))
             .collect(),
     };
 
