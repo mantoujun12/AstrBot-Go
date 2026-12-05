@@ -19,6 +19,7 @@
     "send": "发送",
     "clear": "清空",
     "upload": "上传文件",
+    "uploadTooLarge": "文件不能超过 32 MiB",
     "voice": "语音输入",
     "recordingPrompt": "录音中，请说话...",
     "chatPrompt": "聊天吧！",
@@ -250,6 +251,7 @@
     "yesterday": "昨天"
   },
   "stats": {
+    "title": "消息统计",
     "tokens": "Token",
     "inputTokens": "输入（其他）",
     "outputTokens": "输出 Token",

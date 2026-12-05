@@ -109,18 +109,16 @@
               }}</span>
             </div>
             <span class="attachment-name">{{ active.name }}</span>
-            <span class="attachment-progress-text">{{ active.percent }}%</span>
-            <v-btn
-              @click="$emit('cancelActiveUpload', index)"
-              class="cancel-active-btn"
-              icon="mdi-close"
-              size="x-small"
-              color="grey-darken-1"
-              variant="text"
+            <v-progress-circular
+              indeterminate
+              color="primary"
+              size="16"
+              width="2"
+              :aria-label="tm('input.upload')"
             />
             <div class="attachment-progress-track">
               <v-progress-linear
-                :model-value="active.percent"
+                indeterminate
                 color="primary"
                 height="3"
                 rounded
@@ -557,7 +555,6 @@ const emit = defineEmits<{
   removeFile: [index: number];
   retryFailedUpload: [index: number];
   discardFailedUpload: [index: number];
-  cancelActiveUpload: [index: number];
   startRecording: [mode: "transcribe" | "audio"];
   cancelRecording: [];
   stopRecording: [];

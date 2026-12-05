@@ -350,6 +350,8 @@ pub fn run() {
             commands::check_instance_updates,
             // AstrBot dashboard chat
             dashboard_chat::chat_send_message,
+            dashboard_chat::chat_resume_run,
+            dashboard_chat::chat_upload_file,
             dashboard_chat::chat_fetch_media,
             dashboard_chat::dashboard_api_request,
             dashboard_chat::get_webui_session,

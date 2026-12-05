@@ -1,9 +1,14 @@
 // Ported from AstrBot dashboard (MIT, CodedThemes); see src/chatui/LICENSE.
-// v1 stub of composables/useMediaHandling.ts: attachments are disabled, so
-// every staged-file view stays empty and every handler is a no-op that keeps
-// the upstream call sites compiling unchanged.
+import { computed, ref, shallowRef } from "vue";
+import { getChatInstance } from "@/api/adapter";
+import { useModuleI18n } from "@/i18n/composables";
+import {
+  uploadChatFile,
+  type ChatUploadedFile,
+} from "../../main/services/chat";
+import { toUserMessage } from "../../main/services/errors";
 
-import { ref } from "vue";
+const MAX_UPLOAD_BYTES = 32 * 1024 * 1024;
 
 export interface FailedUploadView {
   name: string;
@@ -12,7 +17,6 @@ export interface FailedUploadView {
 
 export interface ActiveUploadView {
   name: string;
-  percent: number;
 }
 
 export interface StagedFileInfo {
@@ -21,15 +25,189 @@ export interface StagedFileInfo {
   original_name: string;
   url: string;
   type: string;
+  signature?: string;
+}
+
+interface ActiveUploadEntry {
+  file: File;
+  signature: string;
+}
+
+interface FailedUploadEntry extends ActiveUploadEntry {
+  error: string;
+}
+
+function fileSignature(file: File): string {
+  return `${file.name}:${file.size}:${file.type}:${file.lastModified}`;
+}
+
+async function fileToBase64(file: File): Promise<string> {
+  const bytes = new Uint8Array(await file.arrayBuffer());
+  let binary = "";
+  for (let offset = 0; offset < bytes.length; offset += 0x8000) {
+    binary += String.fromCharCode(...bytes.subarray(offset, offset + 0x8000));
+  }
+  return btoa(binary);
 }
 
 export function useMediaHandling() {
+  const { tm } = useModuleI18n("features/chat");
   const stagedFiles = ref<StagedFileInfo[]>([]);
-  const stagedImagesUrl = ref<string[]>([]);
-  const stagedAudioUrl = ref("");
-  const stagedNonImageFiles = ref<StagedFileInfo[]>([]);
-  const failedUploadViews = ref<FailedUploadView[]>([]);
-  const activeUploadViews = ref<ActiveUploadView[]>([]);
+  const failedUploads = shallowRef<FailedUploadEntry[]>([]);
+  const activeUploads = shallowRef<ActiveUploadEntry[]>([]);
+
+  const failedUploadViews = computed<FailedUploadView[]>(() =>
+    failedUploads.value.map((entry) => ({
+      name: entry.file.name,
+      error: entry.error,
+    })),
+  );
+  const activeUploadViews = computed<ActiveUploadView[]>(() =>
+    activeUploads.value.map((entry) => ({ name: entry.file.name })),
+  );
+
+  function isDuplicate(signature: string): boolean {
+    return (
+      activeUploads.value.some((entry) => entry.signature === signature) ||
+      failedUploads.value.some((entry) => entry.signature === signature) ||
+      stagedFiles.value.some((file) => file.signature === signature)
+    );
+  }
+
+  function stageUploaded(
+    file: File,
+    uploaded: ChatUploadedFile,
+    signature: string,
+  ): StagedFileInfo {
+    const staged = {
+      attachment_id: uploaded.attachment_id,
+      filename: uploaded.filename,
+      original_name: file.name,
+      url: URL.createObjectURL(file),
+      type: uploaded.type,
+      signature,
+    };
+    stagedFiles.value.push(staged);
+    return staged;
+  }
+
+  async function uploadStagedFile(
+    file: File,
+  ): Promise<StagedFileInfo | undefined> {
+    const signature = fileSignature(file);
+    if (isDuplicate(signature)) return undefined;
+    if (file.size > MAX_UPLOAD_BYTES) {
+      failedUploads.value = [
+        ...failedUploads.value,
+        { file, signature, error: tm("input.uploadTooLarge") },
+      ];
+      return undefined;
+    }
+
+    const entry: ActiveUploadEntry = { file, signature };
+    activeUploads.value = [...activeUploads.value, entry];
+    try {
+      const base64 = await fileToBase64(file);
+      const uploaded = await uploadChatFile(getChatInstance(), {
+        filename: file.name,
+        contentType: file.type || "application/octet-stream",
+        base64,
+      });
+      return stageUploaded(file, uploaded, signature);
+    } catch (error) {
+      failedUploads.value = [
+        ...failedUploads.value,
+        { file, signature, error: toUserMessage(error) },
+      ];
+      return undefined;
+    } finally {
+      activeUploads.value = activeUploads.value.filter((item) => item !== entry);
+    }
+  }
+
+  async function handlePaste(event: ClipboardEvent): Promise<void> {
+    const items = event.clipboardData?.items;
+    if (!items) return;
+    for (const item of items) {
+      if (!item.type.startsWith("image/")) continue;
+      const file = item.getAsFile();
+      if (file) await uploadStagedFile(file);
+    }
+  }
+
+  function revokePreview(file: StagedFileInfo): void {
+    if (file.url.startsWith("blob:")) URL.revokeObjectURL(file.url);
+  }
+
+  function removeImage(index: number): void {
+    let imageIndex = 0;
+    const target = stagedFiles.value.findIndex((file) => {
+      if (file.type !== "image") return false;
+      return imageIndex++ === index;
+    });
+    if (target < 0) return;
+    revokePreview(stagedFiles.value[target]);
+    stagedFiles.value.splice(target, 1);
+  }
+
+  function removeAudio(): void {
+    for (let index = stagedFiles.value.length - 1; index >= 0; index -= 1) {
+      if (stagedFiles.value[index].type !== "record") continue;
+      revokePreview(stagedFiles.value[index]);
+      stagedFiles.value.splice(index, 1);
+    }
+  }
+
+  function removeFile(index: number): void {
+    let fileIndex = 0;
+    const target = stagedFiles.value.findIndex((file) => {
+      if (file.type === "image" || file.type === "record") return false;
+      return fileIndex++ === index;
+    });
+    if (target < 0) return;
+    revokePreview(stagedFiles.value[target]);
+    stagedFiles.value.splice(target, 1);
+  }
+
+  async function retryFailedUpload(
+    index: number,
+  ): Promise<StagedFileInfo | undefined> {
+    const entry = failedUploads.value[index];
+    if (!entry) return undefined;
+    failedUploads.value = failedUploads.value.filter((item) => item !== entry);
+    return uploadStagedFile(entry.file);
+  }
+
+  function discardFailedUpload(index: number): void {
+    const entry = failedUploads.value[index];
+    if (!entry) return;
+    failedUploads.value = failedUploads.value.filter((item) => item !== entry);
+  }
+
+  function clearStaged(options: { revokeUrls?: boolean } = {}): void {
+    if (options.revokeUrls !== false) {
+      stagedFiles.value.forEach(revokePreview);
+    }
+    stagedFiles.value = [];
+  }
+
+  function cleanupMediaCache(): void {
+    clearStaged();
+  }
+
+  const stagedImagesUrl = computed(() =>
+    stagedFiles.value
+      .filter((file) => file.type === "image")
+      .map((file) => file.url),
+  );
+  const stagedAudioUrl = computed(
+    () => stagedFiles.value.find((file) => file.type === "record")?.url || "",
+  );
+  const stagedNonImageFiles = computed(() =>
+    stagedFiles.value.filter(
+      (file) => file.type !== "image" && file.type !== "record",
+    ),
+  );
 
   return {
     stagedFiles,
@@ -38,16 +216,15 @@ export function useMediaHandling() {
     stagedNonImageFiles,
     failedUploadViews,
     activeUploadViews,
-    processAndUploadImage: async (_file: File) => {},
-    processAndUploadFile: async (_file: File) => {},
-    handlePaste: () => {},
-    removeImage: () => {},
-    removeAudio: () => {},
-    removeFile: () => {},
-    retryFailedUpload: () => {},
-    discardFailedUpload: () => {},
-    cancelActiveUpload: () => {},
-    clearStaged: (_options?: { revokeUrls?: boolean }) => {},
-    cleanupMediaCache: () => {},
+    processAndUploadImage: uploadStagedFile,
+    processAndUploadFile: uploadStagedFile,
+    handlePaste,
+    removeImage,
+    removeAudio,
+    removeFile,
+    retryFailedUpload,
+    discardFailedUpload,
+    clearStaged,
+    cleanupMediaCache,
   };
 }

@@ -90,6 +90,18 @@ impl JobStore {
     }
 }
 
+fn commit_jobs(
+    store: &mut JobStore,
+    jobs: Vec<ScheduledJob>,
+    data_dir: &Path,
+) -> Result<Vec<ScheduledJob>> {
+    if !write_jobs(data_dir, &jobs) {
+        return Err(AppError::config(""));
+    }
+    store.jobs = jobs;
+    Ok(store.jobs.clone())
+}
+
 static JOB_STORE: Lazy<Mutex<JobStore>> = Lazy::new(|| Mutex::new(JobStore::load()));
 
 fn store() -> std::sync::MutexGuard<'static, JobStore> {
@@ -315,26 +327,25 @@ pub fn list_jobs() -> Vec<ScheduledJob> {
 pub fn save_job(app_handle: &AppHandle, job: ScheduledJob) -> Result<Vec<ScheduledJob>> {
     let mut job = normalize(job)?;
     let mut guard = store();
+    let mut next_jobs = guard.jobs.clone();
     if job.id.is_empty() {
         job.id = uuid::Uuid::new_v4().to_string();
         job.last_run_at = None;
         job.last_success = None;
         job.last_error = None;
-        guard.jobs.push(job);
+        next_jobs.push(job);
     } else {
-        let index = guard
-            .jobs
+        let index = next_jobs
             .iter()
             .position(|item| item.id == job.id)
             .ok_or_else(|| AppError::other(current_locale().schedule_job_not_found()))?;
         // Run statistics belong to the backend; an edit must not rewrite them.
-        job.last_run_at = guard.jobs[index].last_run_at.clone();
-        job.last_success = guard.jobs[index].last_success;
-        job.last_error = guard.jobs[index].last_error.clone();
-        guard.jobs[index] = job;
+        job.last_run_at = next_jobs[index].last_run_at.clone();
+        job.last_success = next_jobs[index].last_success;
+        job.last_error = next_jobs[index].last_error.clone();
+        next_jobs[index] = job;
     }
-    guard.persist();
-    let jobs = guard.jobs.clone();
+    let jobs = commit_jobs(&mut guard, next_jobs, &get_data_dir())?;
     drop(guard);
     emit_jobs(app_handle, &jobs);
     Ok(jobs)
@@ -342,14 +353,13 @@ pub fn save_job(app_handle: &AppHandle, job: ScheduledJob) -> Result<Vec<Schedul
 
 pub fn delete_job(app_handle: &AppHandle, id: &str) -> Result<Vec<ScheduledJob>> {
     let mut guard = store();
-    let index = guard
-        .jobs
+    let mut next_jobs = guard.jobs.clone();
+    let index = next_jobs
         .iter()
         .position(|job| job.id == id)
         .ok_or_else(|| AppError::other(current_locale().schedule_job_not_found()))?;
-    guard.jobs.remove(index);
-    guard.persist();
-    let jobs = guard.jobs.clone();
+    next_jobs.remove(index);
+    let jobs = commit_jobs(&mut guard, next_jobs, &get_data_dir())?;
     drop(guard);
     emit_jobs(app_handle, &jobs);
     Ok(jobs)
@@ -357,12 +367,12 @@ pub fn delete_job(app_handle: &AppHandle, id: &str) -> Result<Vec<ScheduledJob>>
 
 pub fn set_enabled(app_handle: &AppHandle, id: &str, enabled: bool) -> Result<Vec<ScheduledJob>> {
     let mut guard = store();
-    let index = guard
-        .jobs
+    let mut next_jobs = guard.jobs.clone();
+    let index = next_jobs
         .iter()
         .position(|job| job.id == id)
         .ok_or_else(|| AppError::other(current_locale().schedule_job_not_found()))?;
-    let mut job = guard.jobs[index].clone();
+    let mut job = next_jobs[index].clone();
     job.enabled = enabled;
     let next = if enabled {
         next_run(&job, Local::now())
@@ -373,9 +383,8 @@ pub fn set_enabled(app_handle: &AppHandle, id: &str, enabled: bool) -> Result<Ve
         return Err(AppError::other(current_locale().schedule_no_next_run()));
     }
     job.next_run_at = next.map(|value| value.to_rfc3339());
-    guard.jobs[index] = job;
-    guard.persist();
-    let jobs = guard.jobs.clone();
+    next_jobs[index] = job;
+    let jobs = commit_jobs(&mut guard, next_jobs, &get_data_dir())?;
     drop(guard);
     emit_jobs(app_handle, &jobs);
     Ok(jobs)
@@ -662,6 +671,30 @@ mod tests {
         tomorrow_job.time = Some("00:00".to_string());
         let next = next_run(&tomorrow_job, now).expect("weekly run");
         assert_eq!(next.date_naive(), tomorrow);
+    }
+
+    #[test]
+    fn failed_persistence_keeps_the_committed_jobs() {
+        let original = job(ScheduleMode::Daily);
+        let mut store = JobStore {
+            jobs: vec![original],
+        };
+        let mut next_jobs = store.jobs.clone();
+        next_jobs[0].name = "changed".to_string();
+
+        let blocked_dir =
+            std::env::temp_dir().join(format!("astrbot-go-scheduler-{}.tmp", uuid::Uuid::new_v4()));
+        std::fs::write(&blocked_dir, b"not a directory").expect("create blocking file");
+        let result = commit_jobs(&mut store, next_jobs, &blocked_dir);
+        let cleanup = std::fs::remove_file(&blocked_dir);
+
+        assert_eq!(
+            result.expect_err("persistence must fail").kind(),
+            crate::ErrorKind::Config
+        );
+        assert_eq!(store.jobs.len(), 1);
+        assert_eq!(store.jobs[0].name, "job");
+        cleanup.expect("remove blocking file");
     }
 
     #[test]

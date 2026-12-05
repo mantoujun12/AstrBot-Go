@@ -169,6 +169,8 @@ const enUS = {
         port: "Port",
         username: "Username",
         password: "Password",
+        passwordSaved: "Saved; leave blank to keep",
+        clearPassword: "Clear saved password",
       },
       saveHttpProxy: "Save HTTP proxy",
       pypiMirror: "PyPI mirror",

@@ -29,6 +29,7 @@ import {
   type ExternalInstanceRow,
   type InstanceRow,
 } from "../composables/useInstanceList";
+import { useInstanceUpdateChecks } from "../composables/useInstanceUpdateChecks";
 import { translateDynamicKey } from "../i18n/dynamic";
 import { openExternalUrl } from "../services/app";
 import { createBackup } from "../services/backups";
@@ -54,7 +55,6 @@ import {
   updateInstance,
   type LockCheckInput,
 } from "../services/instances";
-import { checkInstanceUpdates } from "../services/updates";
 import { installVersion } from "../services/versions";
 import { useLauncherStore } from "../stores/launcher";
 import { useInstanceActionsStore } from "../stores/instanceActions";
@@ -67,8 +67,6 @@ import type {
   GitHubRelease,
   InstanceStatus,
   InstanceHealthReport,
-  InstanceUpdateCheckResult,
-  InstanceUpdateInfo,
   RepairPreserveScope,
   UpdateInstanceRequest,
 } from "../types/launcher";
@@ -99,15 +97,20 @@ const {
 } = useTabsStore();
 const { t } = useI18n();
 
-const updateCheck = ref<InstanceUpdateCheckResult | null>(null);
-const updatesLoading = ref(false);
-const updatesError = ref<string | null>(null);
+const {
+  updatesLoading,
+  updatesError,
+  latestRelease,
+  updateAvailableInstances,
+  updateInfoFor,
+  loadUpdateCheck,
+  retryUpdateCheck,
+} = useInstanceUpdateChecks();
 const upgradeDownloadId = ref<string | null>(null);
 const batchUpgradeRunning = ref(false);
 const upgradeAllOpen = ref(false);
 const upgradeAllTargets = ref<InstanceStatus[]>([]);
 const upgradeAllRelease = ref<GitHubRelease | null>(null);
-let updatesRequest = 0;
 
 /* Batch start/restart/stop selection (launcher instances only). */
 
@@ -206,14 +209,6 @@ function portConflictOf(instance: InstanceStatus): number | null {
     : null;
 }
 
-const updatesById = computed(() => {
-  const byId = new Map<string, InstanceUpdateInfo>();
-  for (const update of updateCheck.value?.instances ?? []) {
-    byId.set(update.instance_id, update);
-  }
-  return byId;
-});
-
 const {
   search,
   stateFilter,
@@ -309,20 +304,6 @@ onMounted(() => {
   void loadDiscovery();
 });
 
-function updateInfoFor(instanceId: string): InstanceUpdateInfo | null {
-  return updatesById.value.get(instanceId) ?? null;
-}
-
-const latestRelease = computed(
-  () => updateCheck.value?.latest_release ?? null,
-);
-
-const updateAvailableInstances = computed(() =>
-  instances.value.filter(
-    (instance) => updateInfoFor(instance.id)?.state === "available",
-  ),
-);
-
 const batchUpgradeTargets = computed(() =>
   updateAvailableInstances.value.filter(
     (instance) => instance.state === "stopped" && !isInstanceBusy(instance.id),
@@ -331,49 +312,6 @@ const batchUpgradeTargets = computed(() =>
 
 const skippedUpgradeCount = computed(
   () => updateAvailableInstances.value.length - batchUpgradeTargets.value.length,
-);
-
-async function loadUpdateCheck(forceRefresh = false): Promise<void> {
-  const request = ++updatesRequest;
-  updatesLoading.value = true;
-  updatesError.value = null;
-
-  try {
-    const result = await checkInstanceUpdates(forceRefresh);
-    if (request === updatesRequest) {
-      updateCheck.value = result;
-    }
-  } catch (cause) {
-    if (request === updatesRequest) {
-      updateCheck.value = null;
-      updatesError.value = toUserMessage(cause);
-    }
-  } finally {
-    if (request === updatesRequest) {
-      updatesLoading.value = false;
-    }
-  }
-}
-
-const updateFingerprint = computed(() => {
-  const enabled = snapshot.value?.config.check_instance_update ? "1" : "0";
-  const instanceState = instances.value
-    .map(
-      (instance) =>
-        `${instance.id}:${instance.version}:${instance.check_update_enabled ? "1" : "0"}`,
-    )
-    .join("|");
-  return `${enabled}|${instanceState}`;
-});
-
-watch(
-  updateFingerprint,
-  () => {
-    if (snapshot.value !== null) {
-      void loadUpdateCheck();
-    }
-  },
-  { immediate: true },
 );
 
 async function handleRefresh(): Promise<void> {
@@ -391,10 +329,6 @@ async function handleRefresh(): Promise<void> {
   } finally {
     refreshing.value = false;
   }
-}
-
-function retryUpdateCheck(): void {
-  void loadUpdateCheck(true);
 }
 
 const formOpen = ref(false);

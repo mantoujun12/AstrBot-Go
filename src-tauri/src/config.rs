@@ -103,7 +103,7 @@ pub struct AppConfig {
     /// Proxy password. At rest it lives in the OS keychain (see
     /// `utils::secrets`); this field only carries legacy plaintext that has
     /// not been migrated yet, or the fallback while no keychain is usable.
-    #[serde(default)]
+    #[serde(default, skip_serializing_if = "String::is_empty")]
     pub proxy_password: String,
     #[serde(default)]
     pub pypi_mirror: String,

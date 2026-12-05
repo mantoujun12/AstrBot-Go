@@ -2,7 +2,6 @@
 import { computed, nextTick, onMounted, reactive, ref, watch } from "vue";
 import { useI18n } from "vue-i18n";
 import { useRoute, useRouter } from "vue-router";
-import { useTheme } from "vuetify";
 import {
   disable as disableAutostart,
   enable as enableAutostart,
@@ -14,13 +13,7 @@ import PageHeader from "../components/common/PageHeader.vue";
 import SettingsItem from "../components/settings/SettingsItem.vue";
 import LauncherUpdateSection from "../components/settings/LauncherUpdateSection.vue";
 import NetworkSourceList from "../components/settings/NetworkSourceList.vue";
-import {
-  NETWORK_SOURCES,
-  defaultNetworkSourceValues,
-  isAccelerationApplied,
-  recommendedNetworkSourceValues,
-  type NetworkSourceKey,
-} from "../constants/networkSources";
+import { NETWORK_SOURCES } from "../constants/networkSources";
 import {
   SETTINGS_SECTIONS,
   settingsSectionFromQuery,
@@ -35,37 +28,22 @@ import {
 import { clearUvCache } from "../services/components";
 import {
   isLinux,
-  saveAllowLocalDnsProbe,
   saveAutostartMinimizeToTray,
   saveCheckComponentUpdate,
   saveCheckInstanceUpdate,
   saveCloseToTray,
   saveCommandPaletteEnabled,
-  saveGithubProxy,
   saveIgnoreExternalPath,
-  saveLanguagePreference,
   saveLockCheckExtensionWhitelist,
-  saveNodejsMirror,
   saveNotificationAlertsEnabled,
   saveNotificationCompletionsEnabled,
   saveNotificationsEnabled,
-  saveNpmRegistry,
   savePersistInstanceState,
-  saveProxy,
-  savePypiMirror,
-  savePythonMirror,
-  saveReduceMotionPreference,
-  saveThemePreference,
   saveUseShortInstanceId,
   saveUseUvForDeps,
-  saveUvMirror,
 } from "../services/config";
 import { saveTrayStyle } from "../services/tray";
 import { toUserMessage } from "../services/errors";
-import {
-  testHttpProxy,
-  type NetworkProbeResult,
-} from "../services/network";
 import {
   discoverInstances,
   rebuildInstanceManifest,
@@ -74,32 +52,23 @@ import {
 } from "../services/instances";
 import { useLauncherStore } from "../stores/launcher";
 import { showErrorToast, showToast } from "../stores/toast";
-import {
-  applyThemeColors,
-  clearStoredThemeColors,
-  DEFAULT_THEME_COLORS,
-  isHexColor,
-  readStoredThemeColors,
-  restoreThemeColors,
-  storeThemeColors,
-} from "../theme/customColors";
-import { useLanguage } from "../composables/useLanguage";
-import { setReduceMotionPreference } from "../composables/useReduceMotion";
-import { isLanguagePreference } from "../i18n/locale";
+import { useAppearanceSettings } from "../composables/useAppearanceSettings";
+import { useNetworkSettings } from "../composables/useNetworkSettings";
 import type {
-  AppConfig,
   DiscoveredInstancesSnapshot,
   InstanceSourceInfo,
-  LanguagePreference,
-  ReduceMotionPreference,
-  ThemePreference,
   TrayStyle,
 } from "../types/launcher";
-import { readCachedLanguage } from "../utils/languageCache";
 import { formatLatency, formatSpeed } from "../utils/network";
-import { cacheTheme } from "../utils/themeCache";
 
-const { config, dataDir, loading, error, refresh } = useLauncherStore();
+const {
+  config,
+  proxyPasswordConfigured,
+  dataDir,
+  loading,
+  error,
+  refresh,
+} = useLauncherStore();
 const route = useRoute();
 const router = useRouter();
 
@@ -136,106 +105,26 @@ watch(
   { immediate: true },
 );
 
-/* Theme */
-
-const themePreference = ref<ThemePreference>("system");
-const themeSaving = ref(false);
-
-async function changeTheme(value: unknown): Promise<void> {
-  if (themeSaving.value) {
-    return;
-  }
-  if (value !== "system" && value !== "light" && value !== "dark") {
-    return;
-  }
-  if (value === themePreference.value) {
-    return;
-  }
-
-  const previous = themePreference.value;
-  themePreference.value = value;
-  themeSaving.value = true;
-  try {
-    await saveThemePreference(value);
-    cacheTheme(value);
-    await refresh();
-  } catch (cause) {
-    themePreference.value = previous;
-    showErrorToast(cause);
-  } finally {
-    themeSaving.value = false;
-  }
-}
-
-/* Reduce motion */
-
-const reduceMotionPreference = ref<ReduceMotionPreference>("system");
-const reduceMotionSaving = ref(false);
-
-async function changeReduceMotion(value: unknown): Promise<void> {
-  if (reduceMotionSaving.value) {
-    return;
-  }
-  if (value !== "system" && value !== "on" && value !== "off") {
-    return;
-  }
-  if (value === reduceMotionPreference.value) {
-    return;
-  }
-
-  const previous = reduceMotionPreference.value;
-  reduceMotionPreference.value = value;
-  setReduceMotionPreference(value);
-  reduceMotionSaving.value = true;
-  try {
-    await saveReduceMotionPreference(value);
-    await refresh();
-  } catch (cause) {
-    reduceMotionPreference.value = previous;
-    setReduceMotionPreference(previous);
-    showErrorToast(cause);
-  } finally {
-    reduceMotionSaving.value = false;
-  }
-}
-
-/* Language */
-
-const { t, locale } = useI18n();
-const { apply: applyLanguage } = useLanguage();
-const languagePreference = ref<LanguagePreference>(readCachedLanguage());
-const languageSaving = ref(false);
-const languageOptions = computed(() => [
-  { value: "system", title: t("settings.appearance.followSystem") },
-  { value: "zh-CN", title: "简体中文" },
-  { value: "en-US", title: "English" },
-  { value: "ru-RU", title: "Русский" },
-  { value: "ja-JP", title: "日本語" },
-]);
-
-async function changeLanguage(value: unknown): Promise<void> {
-  if (languageSaving.value || !isLanguagePreference(value)) {
-    return;
-  }
-  if (value === languagePreference.value) {
-    return;
-  }
-
-  const previous = languagePreference.value;
-  languagePreference.value = value;
-  languageSaving.value = true;
-  try {
-    await saveLanguagePreference(value);
-    applyLanguage(value);
-    await refresh();
-  } catch (cause) {
-    languagePreference.value = previous;
-    applyLanguage(previous);
-    showErrorToast(cause);
-  } finally {
-    languageSaving.value = false;
-  }
-}
+const { t } = useI18n();
+const {
+  themePreference,
+  themeSaving,
+  reduceMotionPreference,
+  reduceMotionSaving,
+  languagePreference,
+  languageSaving,
+  languageOptions,
+  customPrimary,
+  customSecondary,
+  customColorsActive,
+  changeTheme,
+  changeReduceMotion,
+  changeLanguage,
+  setCustomPrimary,
+  setCustomSecondary,
+  resetCustomColors,
+  syncAppearance,
+} = useAppearanceSettings();
 
 /* Tray style */
 
@@ -421,54 +310,6 @@ async function saveScanPaths(previous: string[]): Promise<void> {
   } finally {
     scanPathsSaving.value = false;
   }
-}
-
-/* Custom theme colors */
-
-const theme = useTheme();
-const storedCustomColors = readStoredThemeColors();
-const customPrimary = ref(
-  storedCustomColors?.primary ?? DEFAULT_THEME_COLORS.primary,
-);
-const customSecondary = ref(
-  storedCustomColors?.secondary ?? DEFAULT_THEME_COLORS.secondary,
-);
-const customColorsActive = ref(storedCustomColors !== null);
-
-function persistCustomColors(): void {
-  const primary = customPrimary.value.trim();
-  const secondary = customSecondary.value.trim();
-  if (!isHexColor(primary) || !isHexColor(secondary)) {
-    return;
-  }
-
-  applyThemeColors(theme, { primary, secondary });
-  storeThemeColors({ primary, secondary });
-  customColorsActive.value = true;
-}
-
-function setCustomPrimary(value: unknown): void {
-  if (typeof value !== "string") {
-    return;
-  }
-  customPrimary.value = value;
-  persistCustomColors();
-}
-
-function setCustomSecondary(value: unknown): void {
-  if (typeof value !== "string") {
-    return;
-  }
-  customSecondary.value = value;
-  persistCustomColors();
-}
-
-function resetCustomColors(): void {
-  restoreThemeColors(theme);
-  clearStoredThemeColors();
-  customPrimary.value = DEFAULT_THEME_COLORS.primary;
-  customSecondary.value = DEFAULT_THEME_COLORS.secondary;
-  customColorsActive.value = false;
 }
 
 /* Autostart */
@@ -729,262 +570,31 @@ async function changeToggle(key: ToggleKey, value: unknown): Promise<void> {
   }
 }
 
-/* Network */
-
-const proxyForm = reactive({
-  url: "",
-  port: "",
-  username: "",
-  password: "",
-});
-const proxyDirty = ref(false);
-const proxySaving = ref(false);
-const proxyTesting = ref(false);
-const proxyTestResult = ref<NetworkProbeResult | null>(null);
-const proxyTestError = ref("");
-const allowLocalDnsProbe = ref(false);
-const allowLocalDnsProbeSaving = ref(false);
-
-const networkDrafts = reactive<Record<NetworkSourceKey, string>>({
-  github: "",
-  pypi: "",
-  nodejs: "",
-  npm: "",
-  python: "",
-  uv: "",
-});
-const networkDirty = reactive<Record<NetworkSourceKey, boolean>>({
-  github: false,
-  pypi: false,
-  nodejs: false,
-  npm: false,
-  python: false,
-  uv: false,
-});
-const networkSaving = reactive<Record<NetworkSourceKey, boolean>>({
-  github: false,
-  pypi: false,
-  nodejs: false,
-  npm: false,
-  python: false,
-  uv: false,
-});
-
-const networkFields: Record<NetworkSourceKey, keyof AppConfig> = {
-  github: "github_proxy",
-  pypi: "pypi_mirror",
-  nodejs: "nodejs_mirror",
-  npm: "npm_registry",
-  python: "python_mirror",
-  uv: "uv_mirror",
-};
-
-const networkSaveHandlers: Record<
-  NetworkSourceKey,
-  (value: string) => Promise<void>
-> = {
-  github: saveGithubProxy,
-  pypi: savePypiMirror,
-  nodejs: saveNodejsMirror,
-  npm: saveNpmRegistry,
-  python: savePythonMirror,
-  uv: saveUvMirror,
-};
-
-const proxyChanged = computed(() => {
-  const value = config.value;
-  if (!value) {
-    return false;
-  }
-  return (
-    proxyForm.url !== value.proxy_url ||
-    proxyForm.port !== value.proxy_port ||
-    proxyForm.username !== value.proxy_username ||
-    proxyForm.password !== value.proxy_password
-  );
-});
-
-function markProxyDirty(): void {
-  proxyDirty.value = true;
-  proxyTestResult.value = null;
-  proxyTestError.value = "";
-}
-
-function setNetworkDraft(key: NetworkSourceKey, value: string): void {
-  networkDrafts[key] = value;
-  const current = config.value;
-  networkDirty[key] =
-    current !== null && value !== current[networkFields[key]];
-}
-
-async function saveNetworkSource(key: NetworkSourceKey): Promise<void> {
-  if (networkSaving[key] || !networkDirty[key]) {
-    return;
-  }
-
-  networkSaving[key] = true;
-  const snapshot = networkDrafts[key];
-  try {
-    await networkSaveHandlers[key](snapshot);
-    await refresh();
-    const current = config.value;
-    const saved = current?.[networkFields[key]];
-    // Only adopt the saved value if the draft was not edited while saving.
-    if (networkDrafts[key] === snapshot && typeof saved === "string") {
-      networkDrafts[key] = saved;
-    }
-    networkDirty[key] =
-      current !== null && networkDrafts[key] !== current[networkFields[key]];
-    showToast(t("settings.saved"));
-  } catch (cause) {
-    showErrorToast(cause);
-  } finally {
-    networkSaving[key] = false;
-  }
-}
-
-async function saveProxyForm(): Promise<void> {
-  if (proxySaving.value || !proxyChanged.value) {
-    return;
-  }
-
-  proxySaving.value = true;
-  try {
-    await saveProxy({
-      proxyUrl: proxyForm.url,
-      proxyPort: proxyForm.port,
-      proxyUsername: proxyForm.username,
-      proxyPassword: proxyForm.password,
-    });
-    proxyDirty.value = false;
-    await refresh();
-    showToast(t("settings.saved"));
-  } catch (cause) {
-    showErrorToast(cause);
-  } finally {
-    proxySaving.value = false;
-  }
-}
-
-async function runProxyTest(): Promise<void> {
-  if (proxyTesting.value) {
-    return;
-  }
-
-  proxyTesting.value = true;
-  proxyTestError.value = "";
-  try {
-    proxyTestResult.value = await testHttpProxy({
-      proxyUrl: proxyForm.url,
-      proxyPort: proxyForm.port,
-      proxyUsername: proxyForm.username,
-      proxyPassword: proxyForm.password,
-    });
-  } catch (cause) {
-    proxyTestResult.value = null;
-    proxyTestError.value = toUserMessage(cause);
-  } finally {
-    proxyTesting.value = false;
-  }
-}
-
-async function changeAllowLocalDnsProbe(value: unknown): Promise<void> {
-  if (typeof value !== "boolean" || allowLocalDnsProbeSaving.value) {
-    return;
-  }
-
-  const previous = allowLocalDnsProbe.value;
-  allowLocalDnsProbe.value = value;
-  allowLocalDnsProbeSaving.value = true;
-  try {
-    await saveAllowLocalDnsProbe(value);
-    await refresh();
-  } catch (cause) {
-    allowLocalDnsProbe.value = previous;
-    showErrorToast(cause);
-  } finally {
-    allowLocalDnsProbeSaving.value = false;
-  }
-}
-
-function syncNetworkForms(value: AppConfig | null): void {
-  if (!value) {
-    return;
-  }
-  if (!allowLocalDnsProbeSaving.value) {
-    allowLocalDnsProbe.value = value.allow_local_dns_probe;
-  }
-  if (!proxyDirty.value) {
-    proxyForm.url = value.proxy_url;
-    proxyForm.port = value.proxy_port;
-    proxyForm.username = value.proxy_username;
-    proxyForm.password = value.proxy_password;
-  }
-  for (const definition of NETWORK_SOURCES) {
-    if (!networkDirty[definition.key]) {
-      networkDrafts[definition.key] = value[definition.configField];
-    }
-  }
-}
-
-/* One-click acceleration */
-
-const accelerationSaving = ref(false);
-
-/** Switch state derived from the saved config: on only when every source
- * uses its recommended mirror, off for all-default and mixed setups. */
-const accelerationEnabled = computed(() => {
-  const value = config.value;
-  if (!value) {
-    return false;
-  }
-  const values = {} as Record<NetworkSourceKey, string>;
-  for (const definition of NETWORK_SOURCES) {
-    values[definition.key] = value[definition.configField];
-  }
-  return isAccelerationApplied(values);
-});
-
-async function changeAcceleration(value: unknown): Promise<void> {
-  if (typeof value !== "boolean" || accelerationSaving.value) {
-    return;
-  }
-  if (value === accelerationEnabled.value) {
-    return;
-  }
-
-  const targets = value
-    ? recommendedNetworkSourceValues()
-    : defaultNetworkSourceValues();
-  accelerationSaving.value = true;
-  const failed: string[] = [];
-  try {
-    // Sequential saves keep each source's own validation; a failing source
-    // must not block the rest and is reported by name afterwards.
-    for (const definition of NETWORK_SOURCES) {
-      try {
-        await networkSaveHandlers[definition.key](targets[definition.key]);
-      } catch {
-        failed.push(t(definition.titleKey));
-      }
-    }
-    await refresh();
-    if (failed.length > 0) {
-      const separator =
-        locale.value === "zh-CN" || locale.value === "ja-JP" ? "、" : ", ";
-      showToast(
-        t("settings.network.accelerationFailed", {
-          sources: failed.join(separator),
-        }),
-        "error",
-      );
-    } else {
-      showToast(t("settings.saved"));
-    }
-  } finally {
-    accelerationSaving.value = false;
-  }
-}
+const {
+  proxyForm,
+  clearProxyPassword,
+  proxySaving,
+  proxyTesting,
+  proxyTestResult,
+  proxyTestError,
+  allowLocalDnsProbe,
+  allowLocalDnsProbeSaving,
+  networkDrafts,
+  networkDirty,
+  networkSaving,
+  proxyChanged,
+  accelerationSaving,
+  accelerationEnabled,
+  markProxyDirty,
+  changeProxyPasswordClear,
+  setNetworkDraft,
+  saveNetworkSource,
+  saveProxyForm,
+  runProxyTest,
+  changeAllowLocalDnsProbe,
+  syncNetworkForms,
+  changeAcceleration,
+} = useNetworkSettings();
 
 /* Data and maintenance */
 
@@ -1118,15 +728,7 @@ watch(
       }
     }
 
-    if (!themeSaving.value) {
-      themePreference.value = value.theme_preference;
-    }
-    if (!reduceMotionSaving.value) {
-      reduceMotionPreference.value = value.reduce_motion_preference;
-    }
-    if (!languageSaving.value) {
-      languagePreference.value = value.language_preference;
-    }
+    syncAppearance(value);
     if (!trayStyleSaving.value) {
       trayStyle.value = value.tray_style;
     }
@@ -1586,7 +1188,12 @@ onMounted(() => {
                   variant="outlined"
                   density="compact"
                   hide-details
-                  :disabled="proxySaving"
+                  :placeholder="
+                    proxyPasswordConfigured
+                      ? t('settings.network.fields.passwordSaved')
+                      : undefined
+                  "
+                  :disabled="proxySaving || clearProxyPassword"
                   class="settings-proxy-form__credential"
                   @update:model-value="markProxyDirty"
                 />
@@ -1601,7 +1208,7 @@ onMounted(() => {
                         variant="tonal"
                         color="primary"
                         :loading="proxyTesting"
-                        :disabled="proxyTesting"
+                        :disabled="proxyTesting || clearProxyPassword"
                         :aria-label="t('settings.network.sources.testHttp')"
                         @click="runProxyTest"
                       >
@@ -1628,6 +1235,16 @@ onMounted(() => {
                   </v-btn>
                 </div>
               </div>
+              <v-checkbox
+                v-if="proxyPasswordConfigured"
+                :model-value="clearProxyPassword"
+                :label="t('settings.network.fields.clearPassword')"
+                color="primary"
+                density="compact"
+                hide-details
+                :disabled="proxySaving || proxyTesting"
+                @update:model-value="changeProxyPasswordClear"
+              />
               <div
                 v-if="proxyTestResult || proxyTestError"
                 class="settings-proxy-result"

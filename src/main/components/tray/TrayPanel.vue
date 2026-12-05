@@ -14,7 +14,10 @@ import { applyLanguagePreference } from "../../i18n";
 import { getAppSnapshot } from "../../services/app";
 import { openChatWindow } from "../../services/chat";
 import { toUserMessage } from "../../services/errors";
-import { listenAppSnapshot, listenTrayPanelShown } from "../../services/events";
+import {
+  listenInstancesSnapshot,
+  listenTrayPanelShown,
+} from "../../services/events";
 import {
   restartInstance,
   startInstance,
@@ -180,6 +183,7 @@ let confirmQuitTimer: number | null = null;
 let disposed = false;
 const actionErrorTimers = new Map<string, number>();
 const unlisteners: UnlistenFn[] = [];
+let pendingInstances: InstanceStatus[] | null = null;
 
 async function loadSnapshot(): Promise<void> {
   const sequence = ++loadSequence;
@@ -192,7 +196,11 @@ async function loadSnapshot(): Promise<void> {
     if (disposed || sequence !== loadSequence) {
       return;
     }
-    applySnapshot(next);
+    const merged = pendingInstances
+      ? { ...next, instances: pendingInstances }
+      : next;
+    pendingInstances = null;
+    applySnapshot(merged);
   } catch {
     if (disposed || sequence !== loadSequence) {
       return;
@@ -205,10 +213,8 @@ async function loadSnapshot(): Promise<void> {
   }
 }
 
-// `app-snapshot` already carries the complete snapshot, so the panel can use it
-// as-is instead of asking the backend for the same data again. Bumping the
-// sequence keeps an in-flight `get_app_snapshot` from applying a stale result
-// after a newer event has landed.
+// Applying a snapshot invalidates any older in-flight request. Instance events
+// merge into the other domains already loaded by the initial full snapshot.
 function applySnapshot(next: AppSnapshot): void {
   loadSequence += 1;
   if (disposed) {
@@ -217,6 +223,14 @@ function applySnapshot(next: AppSnapshot): void {
   snapshot.value = next;
   loadFailed.value = false;
   loading.value = false;
+}
+
+function applyInstances(instances: InstanceStatus[]): void {
+  if (!snapshot.value) {
+    pendingInstances = instances;
+    return;
+  }
+  applySnapshot({ ...snapshot.value, instances });
 }
 
 async function openMainWindowWith(
@@ -487,10 +501,8 @@ function scheduleHeightReport(): void {
 
 async function attachListeners(): Promise<void> {
   try {
-    const unlisten = await listenAppSnapshot((next) => {
-      // The service drops payloads that fail validation, so anything reaching
-      // this handler is a complete snapshot.
-      applySnapshot(next);
+    const unlisten = await listenInstancesSnapshot((next) => {
+      applyInstances(next.instances);
     });
     if (disposed) {
       unlisten();

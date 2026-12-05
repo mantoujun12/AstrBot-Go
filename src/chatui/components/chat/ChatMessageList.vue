@@ -42,7 +42,12 @@
                 type="button"
                 @click="openImage(partUrl(part))"
               >
-                <img :src="partUrl(part)" :alt="part.filename || 'image'" />
+                <img
+                  :src="partUrl(part)"
+                  :alt="part.filename || 'image'"
+                  loading="lazy"
+                  decoding="async"
+                />
               </button>
 
               <div
@@ -205,6 +210,14 @@
                         class="threaded-message-content"
                       >
                         <ThreadedMarkdownMessagePart
+                          v-memo="[
+                            part.text,
+                            msg.threads,
+                            messageContent(msg).refs,
+                            isDark,
+                            isMessageStreaming(msg, msgIndex),
+                            locale,
+                          ]"
                           :text="part.text || ''"
                           :threads="messageThreads(msg)"
                           :refs="resolvedMessageRefs(msg)"
@@ -223,6 +236,13 @@
 
                       <MarkdownMessagePart
                         v-else-if="part.type === 'plain'"
+                        v-memo="[
+                          part.text,
+                          messageContent(msg).refs,
+                          isDark,
+                          isMessageStreaming(msg, msgIndex),
+                          locale,
+                        ]"
                         :content="part.text || ''"
                         :refs="resolvedMessageRefs(msg)"
                         :is-dark="isDark"
@@ -239,6 +259,8 @@
                         <img
                           :src="partUrl(part)"
                           :alt="part.filename || 'image'"
+                          loading="lazy"
+                          decoding="async"
                         />
                       </button>
 
@@ -406,24 +428,43 @@
               @retry="emit('regenerate', msg)"
               @retry-with-model="emit('regenerateWithModel', msg, $event)"
             />
-            <v-btn
+            <v-tooltip
               v-if="enableCopy && !isUserMessage(msg)"
-              icon
-              size="x-small"
-              variant="text"
-              @click="copyMessage(msg)"
+              :text="tm('actions.copy')"
+              location="top"
             >
-              <Copy :size="14" :stroke-width="2" />
-            </v-btn>
+              <template #activator="{ props: copyProps }">
+                <v-btn
+                  v-bind="copyProps"
+                  icon
+                  size="x-small"
+                  variant="text"
+                  :aria-label="tm('actions.copy')"
+                  @click="copyMessage(msg)"
+                >
+                  <Copy :size="14" :stroke-width="2" />
+                </v-btn>
+              </template>
+            </v-tooltip>
             <v-menu
               v-if="messageContent(msg).agentStats"
               location="bottom"
               transition="none"
             >
               <template #activator="{ props: statsProps }">
-                <v-btn v-bind="statsProps" icon size="x-small" variant="text">
-                  <Info :size="14" :stroke-width="2" />
-                </v-btn>
+                <v-tooltip :text="tm('stats.title')" location="top">
+                  <template #activator="{ props: statsTooltipProps }">
+                    <v-btn
+                      v-bind="mergeProps(statsProps, statsTooltipProps)"
+                      icon
+                      size="x-small"
+                      variant="text"
+                      :aria-label="tm('stats.title')"
+                    >
+                      <Info :size="14" :stroke-width="2" />
+                    </v-btn>
+                  </template>
+                </v-tooltip>
               </template>
               <v-card class="stats-card" elevation="4">
                 <div
@@ -539,7 +580,7 @@
 import ChatErrorCard from "@/components/chat/message_list_comps/ChatErrorCard.vue";
 import PluginViewMessage from "@/components/chat/message_list_comps/PluginViewMessage.vue";
 import MessageContentTransition from "@/components/chat/MessageContentTransition.vue";
-import { computed, nextTick, reactive, ref } from "vue";
+import { computed, mergeProps, nextTick, reactive, ref } from "vue";
 import { Copy, Info, SquarePen, CodeXml } from "@lucide/vue";
 import { fileApi } from "@/api/v1";
 import RegenerateMenu, {
@@ -627,7 +668,7 @@ const emit = defineEmits<{
 
 registerChatMarkdownComponents();
 
-const { t } = useI18n();
+const { t, locale } = useI18n();
 const { tm } = useModuleI18n("features/chat");
 const toast = useToast();
 const customMarkdownTags = CHAT_MARKDOWN_CUSTOM_TAGS;

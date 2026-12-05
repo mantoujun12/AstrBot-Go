@@ -168,6 +168,8 @@ const jaJP = {
         port: "ポート",
         username: "ユーザー名",
         password: "パスワード",
+        passwordSaved: "保存済み。空欄のままにすると保持します",
+        clearPassword: "保存済みのパスワードを削除",
       },
       saveHttpProxy: "HTTP プロキシを保存",
       pypiMirror: "PyPI ミラー",

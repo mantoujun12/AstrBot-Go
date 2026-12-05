@@ -10,6 +10,7 @@ export interface ProxySettings {
   proxyPort: string;
   proxyUsername: string;
   proxyPassword: string;
+  clearProxyPassword?: boolean;
 }
 
 export function saveGithubProxy(githubProxy: string): Promise<void> {
@@ -22,6 +23,7 @@ export function saveProxy(input: ProxySettings): Promise<void> {
     proxyPort: input.proxyPort,
     proxyUsername: input.proxyUsername,
     proxyPassword: input.proxyPassword,
+    clearProxyPassword: input.clearProxyPassword ?? false,
   });
 }
 

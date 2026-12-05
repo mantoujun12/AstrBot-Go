@@ -1,11 +1,11 @@
 import { listen, type UnlistenFn } from "@tauri-apps/api/event";
 import { isLanguagePreference } from "../i18n/locale";
 import type {
-  AppSnapshot,
   DefaultCredentials,
   DeployProgress,
   DownloadProgress,
   InstanceRestartEvent,
+  InstancesSnapshot,
   LogEntry,
   LogLevel,
   PreferencesChangedEvent,
@@ -43,20 +43,8 @@ function normalizeLevel(value: unknown): LogLevel {
   return "info";
 }
 
-function isAppSnapshot(value: unknown): value is AppSnapshot {
-  if (!isRecord(value)) {
-    return false;
-  }
-  const components = value.components;
-  return (
-    Array.isArray(value.instances) &&
-    Array.isArray(value.versions) &&
-    Array.isArray(value.backups) &&
-    isRecord(components) &&
-    Array.isArray(components.components) &&
-    isRecord(value.config) &&
-    typeof value.data_dir === "string"
-  );
+function isInstancesSnapshot(value: unknown): value is InstancesSnapshot {
+  return isRecord(value) && Array.isArray(value.instances);
 }
 
 /** Validate one log entry payload from an invoke result or event. */
@@ -233,11 +221,11 @@ export function listenPreferencesChanged(
   });
 }
 
-export function listenAppSnapshot(
-  handler: (snapshot: AppSnapshot) => void,
+export function listenInstancesSnapshot(
+  handler: (snapshot: InstancesSnapshot) => void,
 ): Promise<UnlistenFn> {
-  return listen<unknown>("app-snapshot", (event) => {
-    if (isAppSnapshot(event.payload)) {
+  return listen<unknown>("instances-snapshot", (event) => {
+    if (isInstancesSnapshot(event.payload)) {
       handler(event.payload);
     }
   });
