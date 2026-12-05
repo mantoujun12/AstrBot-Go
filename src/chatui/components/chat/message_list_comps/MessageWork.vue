@@ -157,7 +157,7 @@ const title = computed(() => {
   padding: 0 0 4px;
   margin-top: 2px;
 }
-.message-work-content > :deep(*) + :deep(*) {
+.message-work-content :deep(> * + *) {
   margin-top: 12px;
 }
 </style>
