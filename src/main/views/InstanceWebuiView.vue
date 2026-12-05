@@ -20,6 +20,10 @@ import { useTabsStore } from "../stores/tabs";
 import { showErrorToast } from "../stores/toast";
 import type { InstanceStatus } from "../types/launcher";
 import {
+  instanceWebuiUrl,
+  normalizeInstanceHost,
+} from "../utils/instanceWebui";
+import {
   registerEmbeddedWebuiFrame,
   unregisterEmbeddedWebuiFrame,
 } from "../utils/webuiFrameRegistry";
@@ -50,31 +54,8 @@ const lifecycleBusy = computed(
   () => startBusy.value || stopBusy.value || restartBusy.value,
 );
 
-function normalizeHost(host: string): string {
-  const value = host.trim();
-  if (
-    value === "" ||
-    value === "0.0.0.0" ||
-    value === "::" ||
-    value === "[::]" ||
-    value.toLowerCase() === "localhost"
-  ) {
-    return "127.0.0.1";
-  }
-  if (value.includes(":") && !(value.startsWith("[") && value.endsWith("]"))) {
-    return `[${value}]`;
-  }
-  return value;
-}
-
-function resolveWebuiUrl(target: InstanceStatus): string {
-  const host = normalizeHost(target.configured_host);
-  const port = target.state === "running" ? target.port : target.configured_port;
-  return `http://${host}:${port}/`;
-}
-
 const webuiUrl = computed(() =>
-  instance.value ? resolveWebuiUrl(instance.value) : "",
+  instance.value ? instanceWebuiUrl(instance.value) : "",
 );
 
 const showIframe = computed(
@@ -124,7 +105,7 @@ async function injectWebuiSession(): Promise<void> {
   if (!target || !frame || target.state !== "running") {
     return;
   }
-  const frameOrigin = `http://${normalizeHost(target.configured_host)}:${target.port}`;
+  const frameOrigin = `http://${normalizeInstanceHost(target.configured_host)}:${target.port}`;
   try {
     const session = await getWebuiSession(target.id);
     frame.contentWindow?.postMessage(
