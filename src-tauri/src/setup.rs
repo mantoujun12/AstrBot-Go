@@ -366,6 +366,7 @@ fn windows_build_number() -> u32 {
 #[cfg(target_os = "windows")]
 pub(crate) fn apply_windows_backdrop(window: &tauri::WebviewWindow) {
     use std::ffi::c_void;
+    use windows::Win32::Foundation::HWND;
     use windows::Win32::Graphics::Dwm::{
         DwmSetWindowAttribute, DWMSBT_TABBEDWINDOW, DWMWA_SYSTEMBACKDROP_TYPE, DWMWINDOWATTRIBUTE,
         DWM_SYSTEMBACKDROP_TYPE,
@@ -386,6 +387,7 @@ pub(crate) fn apply_windows_backdrop(window: &tauri::WebviewWindow) {
         .hwnd()
         .map_err(|error| error.to_string())
         .and_then(|hwnd| {
+            let hwnd = HWND(hwnd.0);
             if windows_supports_mica_alt() {
                 // SAFETY: hwnd is a valid top-level window handle and both the
                 // attribute constant and the value type match the DWM contract.
@@ -432,6 +434,7 @@ pub(crate) fn apply_windows_backdrop(window: &tauri::WebviewWindow) {
 #[cfg(target_os = "windows")]
 pub(crate) fn apply_windows_corner_preference(window: &tauri::WebviewWindow) {
     use std::ffi::c_void;
+    use windows::Win32::Foundation::HWND;
     use windows::Win32::Graphics::Dwm::{
         DwmSetWindowAttribute, DWMWA_WINDOW_CORNER_PREFERENCE, DWMWCP_ROUND,
         DWM_WINDOW_CORNER_PREFERENCE,
@@ -441,6 +444,7 @@ pub(crate) fn apply_windows_corner_preference(window: &tauri::WebviewWindow) {
         .hwnd()
         .map_err(|error| error.to_string())
         .and_then(|hwnd| {
+            let hwnd = HWND(hwnd.0);
             let preference: DWM_WINDOW_CORNER_PREFERENCE = DWMWCP_ROUND;
             unsafe {
                 DwmSetWindowAttribute(

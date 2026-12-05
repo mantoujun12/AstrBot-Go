@@ -54,11 +54,13 @@ pub fn set_window_theme(dark: bool, window: tauri::WebviewWindow) -> Result<()> 
 fn apply_window_theme(window: &tauri::WebviewWindow, dark: bool) -> Result<()> {
     use std::ffi::c_void;
     use windows::core::BOOL;
+    use windows::Win32::Foundation::HWND;
     use windows::Win32::Graphics::Dwm::{DwmSetWindowAttribute, DWMWA_USE_IMMERSIVE_DARK_MODE};
 
     let hwnd = window.hwnd().map_err(|error| {
         AppError::other(format!("Failed to read the main window handle: {}", error))
     })?;
+    let hwnd = HWND(hwnd.0);
     let value: BOOL = dark.into();
     unsafe {
         DwmSetWindowAttribute(
