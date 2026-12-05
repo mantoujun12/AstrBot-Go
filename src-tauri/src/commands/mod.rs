@@ -128,6 +128,16 @@ fn apply_uv_fallback(config: &mut AppConfig) {
     }
 }
 
+pub(crate) fn build_instances_snapshot_with(
+    process_manager: &ProcessManager,
+    load_manifest_fn: fn() -> Result<std::sync::Arc<AppManifest>>,
+) -> Result<InstancesSnapshot> {
+    let manifest = load_manifest_fn()?;
+    Ok(InstancesSnapshot {
+        instances: crate::instance::list_instances(process_manager, manifest.as_ref()),
+    })
+}
+
 pub(crate) fn build_app_snapshot_with(
     process_manager: &ProcessManager,
     load_config_fn: fn() -> Result<std::sync::Arc<AppConfig>>,
@@ -138,12 +148,12 @@ pub(crate) fn build_app_snapshot_with(
     let instances = crate::instance::list_instances(process_manager, manifest.as_ref());
     let backups = crate::backup::list_backups()?;
     let mut config_for_snapshot = (*config).clone();
-    // The proxy password lives in the OS keychain; hydrate it so the settings
-    // form keeps showing the stored value.
-    config_for_snapshot.proxy_password = crate::utils::secrets::resolve_secret(
+    let proxy_password = crate::utils::secrets::resolve_secret(
         crate::utils::secrets::PROXY_PASSWORD_KEY,
         &config_for_snapshot.proxy_password,
     );
+    let proxy_password_configured = !proxy_password.is_empty();
+    config_for_snapshot.proxy_password.clear();
     apply_uv_fallback(&mut config_for_snapshot);
     let mut versions = manifest.installed_versions.clone();
     sort_installed_versions_semver(&mut versions);
@@ -154,6 +164,7 @@ pub(crate) fn build_app_snapshot_with(
         backups,
         components: component::build_components_snapshot(),
         config: config_for_snapshot,
+        proxy_password_configured,
         data_dir: get_data_dir().display().to_string(),
     })
 }
@@ -167,12 +178,18 @@ pub async fn get_app_snapshot(state: State<'_, AppState>) -> Result<AppSnapshot>
 }
 
 #[derive(Debug, Clone, serde::Serialize)]
+pub struct InstancesSnapshot {
+    pub instances: Vec<InstanceStatus>,
+}
+
+#[derive(Debug, Clone, serde::Serialize)]
 pub struct AppSnapshot {
     pub instances: Vec<InstanceStatus>,
     pub versions: Vec<InstalledVersion>,
     pub backups: Vec<BackupInfo>,
     pub components: ComponentsSnapshot,
     pub config: AppConfig,
+    pub proxy_password_configured: bool,
     pub data_dir: String,
 }
 #[cfg(test)]
@@ -184,6 +201,22 @@ mod tests {
             version: version.to_string(),
             zip_path: format!("/versions/{version}.zip"),
         }
+    }
+
+    #[test]
+    fn proxy_password_serialization_supports_fallback_without_empty_echo(
+    ) -> std::result::Result<(), serde_json::Error> {
+        let mut config = AppConfig {
+            proxy_password: "fallback-secret".to_string(),
+            ..AppConfig::default()
+        };
+        let stored = serde_json::to_value(&config)?;
+        assert_eq!(stored["proxy_password"], "fallback-secret");
+
+        config.proxy_password.clear();
+        let snapshot = serde_json::to_value(&config)?;
+        assert!(snapshot.get("proxy_password").is_none());
+        Ok(())
     }
 
     #[test]

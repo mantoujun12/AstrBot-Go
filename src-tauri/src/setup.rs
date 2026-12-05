@@ -607,16 +607,16 @@ fn spawn_event_forwarder(app: &tauri::App) {
                 Ok(_event) => {
                     let pm_clone = pm.clone();
                     match tokio::task::spawn_blocking(move || {
-                        commands::build_app_snapshot_with(&pm_clone, load_config, load_manifest)
+                        commands::build_instances_snapshot_with(&pm_clone, load_manifest)
                     })
                     .await
                     {
                         Ok(Ok(snapshot)) => {
-                            let _ = app_handle.emit("app-snapshot", &snapshot);
+                            let _ = app_handle.emit("instances-snapshot", &snapshot);
                             crate::tray::sync_tray_menu(&app_handle, &snapshot.instances);
                         }
                         Ok(Err(e)) => {
-                            log::warn!("Failed to build app snapshot for event: {}", e);
+                            log::warn!("Failed to build instances snapshot for event: {}", e);
                         }
                         Err(e) => {
                             log::warn!("Snapshot task panicked: {}", e);

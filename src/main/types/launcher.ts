@@ -53,7 +53,6 @@ export interface AppConfig {
   proxy_url: string;
   proxy_port: string;
   proxy_username: string;
-  proxy_password: string;
   pypi_mirror: string;
   nodejs_mirror: string;
   npm_registry: string;
@@ -267,12 +266,17 @@ export interface ComponentsSnapshot {
   components: ComponentStatus[];
 }
 
+export interface InstancesSnapshot {
+  instances: InstanceStatus[];
+}
+
 export interface AppSnapshot {
   instances: InstanceStatus[];
   versions: InstalledVersion[];
   backups: BackupInfo[];
   components: ComponentsSnapshot;
   config: AppConfig;
+  proxy_password_configured: boolean;
   data_dir: string;
 }
 

@@ -45,14 +45,32 @@ pub async fn save_github_proxy(github_proxy: String, state: State<'_, AppState>)
     })
 }
 
+fn stored_proxy_password() -> Result<String> {
+    let config = load_config()?;
+    Ok(secrets::resolve_secret(
+        secrets::PROXY_PASSWORD_KEY,
+        &config.proxy_password,
+    ))
+}
+
 #[tauri::command]
 pub async fn save_proxy(
     proxy_url: String,
     proxy_port: String,
     proxy_username: String,
     proxy_password: String,
+    clear_proxy_password: Option<bool>,
     state: State<'_, AppState>,
 ) -> Result<()> {
+    let clear_proxy_password = clear_proxy_password.unwrap_or(false);
+    let preserve_password = proxy_password.is_empty() && !clear_proxy_password;
+    let proxy_password = if clear_proxy_password {
+        String::new()
+    } else if proxy_password.is_empty() {
+        stored_proxy_password()?
+    } else {
+        proxy_password
+    };
     let proxy_fields = ProxyFields::new(proxy_url, proxy_port, proxy_username, proxy_password);
 
     // Use a raw client (no system-proxy fallback) purely for connectivity tests.
@@ -84,9 +102,11 @@ pub async fn save_proxy(
         config.proxy_url = url;
         config.proxy_port = port;
         config.proxy_username = username;
-        if password.is_empty() {
+        if clear_proxy_password {
             secrets::delete_secret(secrets::PROXY_PASSWORD_KEY);
             config.proxy_password.clear();
+        } else if preserve_password {
+            // A blank write-only field keeps the existing keychain or fallback secret.
         } else if secrets::store_secret(secrets::PROXY_PASSWORD_KEY, &password) {
             // The keychain holds the password; the config record stays clean.
             config.proxy_password.clear();
@@ -189,6 +209,11 @@ pub async fn test_http_proxy(
     proxy_username: String,
     proxy_password: String,
 ) -> Result<ProbeResult> {
+    let proxy_password = if proxy_password.is_empty() {
+        stored_proxy_password()?
+    } else {
+        proxy_password
+    };
     let proxy_fields = ProxyFields::new(proxy_url, proxy_port, proxy_username, proxy_password);
     let proxy = build_single_url_proxy_settings(
         ProxySource::AppConfig,

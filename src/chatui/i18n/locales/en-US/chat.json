@@ -19,6 +19,7 @@
     "send": "Send",
     "clear": "Clear",
     "upload": "Upload File",
+    "uploadTooLarge": "Files must be 32 MiB or smaller",
     "voice": "Voice Input",
     "recordingPrompt": "Recording, please speak...",
     "chatPrompt": "Let's chat!",
@@ -250,6 +251,7 @@
     "yesterday": "Yesterday"
   },
   "stats": {
+    "title": "Message statistics",
     "tokens": "Tokens",
     "inputTokens": "Input (other)",
     "outputTokens": "Output Tokens",

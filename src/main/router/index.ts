@@ -1,18 +1,10 @@
 import { createRouter, createWebHashHistory, type RouteRecordRaw } from "vue-router";
-import BackupsView from "../views/BackupsView.vue";
-import ExtensionsView from "../views/ExtensionsView.vue";
-import InstancesView from "../views/InstancesView.vue";
-import LogsView from "../views/LogsView.vue";
-import OverviewView from "../views/OverviewView.vue";
-import SettingsView from "../views/SettingsView.vue";
-import TasksView from "../views/TasksView.vue";
-import VersionsView from "../views/VersionsView.vue";
 
 const routes: RouteRecordRaw[] = [
   {
     path: "/",
     name: "overview",
-    component: OverviewView,
+    component: () => import("../views/OverviewView.vue"),
   },
   {
     path: "/chat",
@@ -22,37 +14,37 @@ const routes: RouteRecordRaw[] = [
   {
     path: "/instances",
     name: "instances",
-    component: InstancesView,
+    component: () => import("../views/InstancesView.vue"),
   },
   {
     path: "/versions",
     name: "versions",
-    component: VersionsView,
+    component: () => import("../views/VersionsView.vue"),
   },
   {
     path: "/backups",
     name: "backups",
-    component: BackupsView,
+    component: () => import("../views/BackupsView.vue"),
   },
   {
     path: "/tasks",
     name: "tasks",
-    component: TasksView,
+    component: () => import("../views/TasksView.vue"),
   },
   {
     path: "/logs",
     name: "logs",
-    component: LogsView,
+    component: () => import("../views/LogsView.vue"),
   },
   {
     path: "/extensions",
     name: "extensions",
-    component: ExtensionsView,
+    component: () => import("../views/ExtensionsView.vue"),
   },
   {
     path: "/settings",
     name: "settings",
-    component: SettingsView,
+    component: () => import("../views/SettingsView.vue"),
   },
   {
     path: "/:pathMatch(.*)*",

@@ -1,8 +1,8 @@
 import { computed, ref } from "vue";
-import type { AppSnapshot } from "../types/launcher";
+import type { AppSnapshot, InstanceStatus } from "../types/launcher";
 import { getAppSnapshot } from "../services/app";
 import { toUserMessage } from "../services/errors";
-import { listenAppSnapshot } from "../services/events";
+import { listenInstancesSnapshot } from "../services/events";
 
 const snapshot = ref<AppSnapshot | null>(null);
 const loading = ref(false);
@@ -13,17 +13,26 @@ const versions = computed(() => snapshot.value?.versions ?? []);
 const backups = computed(() => snapshot.value?.backups ?? []);
 const components = computed(() => snapshot.value?.components.components ?? []);
 const config = computed(() => snapshot.value?.config ?? null);
+const proxyPasswordConfigured = computed(
+  () => snapshot.value?.proxy_password_configured ?? false,
+);
 const dataDir = computed(() => snapshot.value?.data_dir ?? "");
 
 let initPromise: Promise<void> | null = null;
 let refreshChain: Promise<void> | null = null;
 let refreshQueued = false;
-let eventTimer: ReturnType<typeof setTimeout> | null = null;
+let instanceEventVersion = 0;
+let latestEventInstances: InstanceStatus[] | null = null;
 
 async function loadOnce(): Promise<void> {
+  const requestEventVersion = instanceEventVersion;
   loading.value = true;
   try {
-    snapshot.value = await getAppSnapshot();
+    const next = await getAppSnapshot();
+    snapshot.value =
+      requestEventVersion !== instanceEventVersion && latestEventInstances
+        ? { ...next, instances: latestEventInstances }
+        : next;
     error.value = null;
   } catch (cause) {
     error.value = toUserMessage(cause);
@@ -55,16 +64,6 @@ export function refresh(): Promise<void> {
   return refreshChain;
 }
 
-function scheduleRefresh(): void {
-  if (eventTimer !== null) {
-    clearTimeout(eventTimer);
-  }
-  eventTimer = setTimeout(() => {
-    eventTimer = null;
-    void refresh();
-  }, 120);
-}
-
 function initLauncherStore(): Promise<void> {
   if (initPromise) {
     return initPromise;
@@ -72,8 +71,12 @@ function initLauncherStore(): Promise<void> {
 
   initPromise = (async () => {
     try {
-      await listenAppSnapshot(() => {
-        scheduleRefresh();
+      await listenInstancesSnapshot((next) => {
+        latestEventInstances = next.instances;
+        instanceEventVersion += 1;
+        if (snapshot.value) {
+          snapshot.value = { ...snapshot.value, instances: next.instances };
+        }
       });
     } catch (cause) {
       error.value = toUserMessage(cause);
@@ -86,8 +89,8 @@ function initLauncherStore(): Promise<void> {
 
 /**
  * Runs a mutating command and refreshes the snapshot afterwards. The real
- * backend only pushes `app-snapshot` on process lifecycle changes, so create,
- * update, delete, config, version and backup commands need this refresh.
+ * backend only pushes `instances-snapshot` on process lifecycle changes, so
+ * create, update, delete, config, version and backup commands need this refresh.
  */
 export async function runMutation<T>(task: () => Promise<T>): Promise<T> {
   try {
@@ -108,6 +111,7 @@ export function useLauncherStore() {
     backups,
     components,
     config,
+    proxyPasswordConfigured,
     dataDir,
     loading,
     error,

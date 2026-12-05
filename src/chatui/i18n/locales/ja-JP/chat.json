@@ -19,6 +19,7 @@
     "send": "送信",
     "clear": "クリア",
     "upload": "ファイルをアップロード",
+    "uploadTooLarge": "ファイルサイズは 32 MiB 以下にしてください",
     "voice": "音声入力",
     "recordingPrompt": "録音中です。お話しください…",
     "chatPrompt": "チャットしよう！",
@@ -250,6 +251,7 @@
     "yesterday": "昨日"
   },
   "stats": {
+    "title": "メッセージ統計",
     "tokens": "トークン",
     "inputTokens": "入力（その他）",
     "outputTokens": "出力トークン",

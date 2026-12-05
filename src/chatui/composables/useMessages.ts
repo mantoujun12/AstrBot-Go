@@ -1,10 +1,14 @@
 // Ported from AstrBot dashboard (MIT, CodedThemes); see src/chatui/LICENSE.
 import { computed, onBeforeUnmount, provide, reactive, ref, type Ref } from "vue";
 import { chatApi, fileApi } from "@/api/v1";
+import { useI18n } from "@/i18n/composables";
 // Island glue: the upstream SSE fetch transport is replaced by our typed
 // Tauri command; the accumulation and rendering pipeline is unchanged.
 import {
+  createButtonInteractionMessage,
+  resumeChatRun,
   sendChatMessage,
+  type ChatOutgoingPart,
   type ChatSendInput,
   type ChatStreamEvent,
 } from "../../main/services/chat";
@@ -245,6 +249,7 @@ interface UseMessagesOptions {
 }
 
 export function useMessages(options: UseMessagesOptions) {
+  const { locale } = useI18n();
   const loadingMessagesState = ref(false);
   const sending = ref(false);
   const messagesBySession = reactive<Record<string, ChatRecord[]>>({});
@@ -563,10 +568,30 @@ export function useMessages(options: UseMessagesOptions) {
     sessionId: string,
     activeRuns: ActiveChatRun[],
   ) {
-    // shortcut: the adapter reports no active runs, so resuming a live run is
-    // unreachable until a resume command exists.
-    void sessionId;
-    void activeRuns;
+    const run = activeRuns[0];
+    if (!run?.run_id || isSessionRunning(sessionId)) return;
+
+    const turnId = run.turn_id || null;
+    const records = (messagesBySession[sessionId] || []).filter((record) => {
+      return !(
+        turnId &&
+        record.turn_id === turnId &&
+        messageContent(record).type === "bot"
+      );
+    });
+    const botRecord = normalizeHistoryRecord({
+      id: `active-run-${run.run_id}`,
+      content: run.content || { type: "bot", message: [] },
+      turn_id: turnId,
+      created_at: new Date().toISOString(),
+    });
+    botRecord.content.isLoading = botRecord.content.message.length === 0;
+    records.push(botRecord);
+    messagesBySession[sessionId] = records;
+    const restoredRecords = messagesBySession[sessionId];
+    const reactiveBotRecord = restoredRecords[restoredRecords.length - 1];
+    await resolveRecordMedia([reactiveBotRecord]);
+    startResumeStream(sessionId, run.run_id, reactiveBotRecord);
   }
 
   function createLocalExchange({
@@ -661,11 +686,37 @@ export function useMessages(options: UseMessagesOptions) {
     sourceMessageId,
     callbackData,
   }: SendButtonInteractionOptions) {
-    // shortcut: actionrow parts are not forwarded by the Rust transport, so
-    // a button interaction has nothing to send yet.
-    void sessionId;
-    void sourceMessageId;
-    void callbackData;
+    if (!sessionId || !callbackData) return;
+    const messageId = crypto.randomUUID?.() || `${Date.now()}-${Math.random()}`;
+    const botRecord = reactive<ChatRecord>({
+      id: `local-button-bot-${messageId}`,
+      created_at: new Date().toISOString(),
+      content: {
+        type: "bot",
+        message: [],
+        reasoning: "",
+        isLoading: true,
+      },
+    });
+
+    startSseStream(
+      sessionId,
+      messageId,
+      [
+        {
+          type: "button_interaction",
+          callback_data: callbackData,
+          source_message_id: sourceMessageId,
+        },
+      ],
+      botRecord,
+      undefined,
+      true,
+      true,
+      "",
+      "",
+      true,
+    );
   }
 
   async function editMessage(
@@ -763,9 +814,6 @@ export function useMessages(options: UseMessagesOptions) {
     enableStreaming = true,
     enableReasoning = true,
   ) {
-    // shortcut: the Rust transport streams but ignores the request flags.
-    void enableStreaming;
-    void enableReasoning;
     if (!sessionId || botRecord.id == null) return;
     const targetMessageId = botRecord.id;
     const records = messagesBySession[sessionId] || [];
@@ -801,6 +849,9 @@ export function useMessages(options: UseMessagesOptions) {
           message: "",
           provider: selectedProvider || null,
           model: selectedModel || null,
+          enableStreaming,
+          enableReasoning,
+          locale: locale.value,
           mode: "regenerate",
           targetMessageId,
         },
@@ -825,6 +876,7 @@ export function useMessages(options: UseMessagesOptions) {
 
   function cleanupConnections() {
     Object.values(activeConnections).forEach((connection) => {
+      connection.finished = true;
       connection.abort?.abort();
     });
     Object.keys(activeConnections).forEach((messageId) => {
@@ -892,6 +944,9 @@ export function useMessages(options: UseMessagesOptions) {
     if (event.type === "agent_stats") {
       return { type: "agent_stats", data: event.data };
     }
+    if (event.type === "run_snapshot") {
+      return { type: "run_snapshot", data: event.data };
+    }
     if (event.type === "complete") {
       return { type: "complete", data: event.data };
     }
@@ -958,6 +1013,46 @@ export function useMessages(options: UseMessagesOptions) {
       });
   }
 
+  function startResumeStream(
+    sessionId: string,
+    runId: string,
+    botRecord: ChatRecord,
+  ) {
+    const connection: ActiveConnection = {
+      sessionId,
+      messageId: runId,
+      runId,
+      transport: "sse",
+      botRecord,
+      botVisible: true,
+    };
+    activeConnections[runId] = connection;
+
+    void resumeChatRun(getChatInstance(), runId, (event) => {
+      if (connection.finished || activeConnections[runId] !== connection) return;
+      const payload = streamEventToPayload(event);
+      if (!payload) return;
+      processStreamPayload(botRecord, payload, undefined, connection);
+      options.onStreamUpdate?.(sessionId);
+      if (event.type === "error") {
+        finalizeConnection(connection);
+      }
+    })
+      .catch((error) => {
+        if (activeConnections[runId] !== connection) return;
+        console.error("Resume chat stream failed:", error);
+        finalizeConnection(connection, error);
+      })
+      .finally(async () => {
+        if (activeConnections[runId] !== connection) return;
+        const completed = connection.completed === true;
+        finalizeConnection(connection);
+        if (completed) {
+          await loadSessionMessages(sessionId, true, false, true);
+        }
+      });
+  }
+
   function startSseStream(
     sessionId: string,
     messageId: string,
@@ -971,13 +1066,6 @@ export function useMessages(options: UseMessagesOptions) {
     skipUserHistory = false,
     turnId: string | null = null,
   ) {
-    // shortcut: streaming/reasoning flags and reply metadata need chat
-    // request fields the Rust transport does not forward yet.
-    void enableStreaming;
-    void enableReasoning;
-    void skipUserHistory;
-    void turnId;
-
     const connection: ActiveConnection = {
       sessionId,
       messageId,
@@ -989,16 +1077,17 @@ export function useMessages(options: UseMessagesOptions) {
     };
     activeConnections[messageId] = connection;
 
-    const text = parts
-      .filter((part) => part.type === "plain")
-      .map((part) => part.text || "")
-      .join("\n");
     streamChatEvents(
       {
         sessionId: sessionId || null,
-        message: text,
+        message: parts.map(partToPayload),
         provider: selectedProvider || null,
         model: selectedModel || null,
+        enableStreaming,
+        enableReasoning,
+        skipUserHistory,
+        turnId,
+        locale: locale.value,
       },
       connection,
       botRecord,
@@ -1302,6 +1391,34 @@ function cloneContentWithEditedText(
   };
 }
 
+function partToPayload(part: MessagePart): ChatOutgoingPart {
+  if (part.type === "plain") {
+    return { type: "plain", text: part.text || "" };
+  }
+  if (part.type === "reply") {
+    return {
+      type: "reply",
+      message_id: part.message_id,
+      selected_text: part.selected_text || "",
+    };
+  }
+  if (part.type === "button_interaction") {
+    const sourceMessageId = part.source_message_id;
+    return createButtonInteractionMessage(
+      typeof part.callback_data === "string" ? part.callback_data : "",
+      typeof sourceMessageId === "string" || typeof sourceMessageId === "number"
+        ? sourceMessageId
+        : undefined,
+    )[0];
+  }
+  return {
+    type: part.type,
+    attachment_id:
+      typeof part.attachment_id === "string" ? part.attachment_id : undefined,
+    filename: typeof part.filename === "string" ? part.filename : undefined,
+  };
+}
+
 function stripUploadOnlyFields(part: MessagePart): MessagePart {
   const copied = { ...part };
   delete copied.path;
@@ -1587,4 +1704,33 @@ export function parseJsonSafe(value: unknown) {
   } catch {
     return value;
   }
+}
+
+if (import.meta.vitest) {
+  const { describe, expect, it } = import.meta.vitest;
+
+  describe("partToPayload", () => {
+    it("keeps upstream fields and drops browser-only state", () => {
+      expect(
+        partToPayload({
+          type: "reply",
+          message_id: 42,
+          selected_text: "context",
+          embedded_url: "blob:local",
+        }),
+      ).toEqual({ type: "reply", message_id: 42, selected_text: "context" });
+      expect(
+        partToPayload({
+          type: "image",
+          attachment_id: "att-1",
+          filename: "image.png",
+          embedded_url: "blob:local",
+        }),
+      ).toEqual({
+        type: "image",
+        attachment_id: "att-1",
+        filename: "image.png",
+      });
+    });
+  });
 }

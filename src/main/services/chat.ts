@@ -19,6 +19,7 @@ export type ChatStreamEvent =
       chain?: string | null;
     }
   | { type: "agent_stats"; data: unknown }
+  | { type: "run_snapshot"; data: unknown }
   | { type: "complete"; data: unknown }
   | { type: "done" }
   | { type: "error"; message: string };
@@ -34,14 +35,52 @@ export interface ChatMessage {
   failed: boolean;
 }
 
+export interface ChatButtonInteractionPart {
+  type: "button_interaction";
+  callback_data: string;
+  source_message_id?: string | number;
+}
+
+export interface ChatOutgoingPart {
+  type: string;
+  text?: string;
+  message_id?: string | number;
+  selected_text?: string;
+  callback_data?: string;
+  source_message_id?: string | number;
+  attachment_id?: string;
+  filename?: string;
+}
+
+export type ChatOutgoingMessage = string | ChatOutgoingPart[];
+
+export function createButtonInteractionMessage(
+  callbackData: string,
+  sourceMessageId?: string | number,
+): [ChatButtonInteractionPart] {
+  const part: ChatButtonInteractionPart = {
+    type: "button_interaction",
+    callback_data: callbackData,
+  };
+  if (sourceMessageId !== undefined) {
+    part.source_message_id = sourceMessageId;
+  }
+  return [part];
+}
+
 export interface ChatSendInput {
   instanceId: string;
   /** Null starts a new session; the backend creates it and emits `session`. */
   sessionId: string | null;
-  message: string;
+  message: ChatOutgoingMessage;
   /** Owner provider of the selected model; AstrBot resolves both together. */
   provider: string | null;
   model: string | null;
+  enableStreaming?: boolean;
+  enableReasoning?: boolean;
+  skipUserHistory?: boolean;
+  turnId?: string | null;
+  locale?: string | null;
   /**
    * `send` (default) posts a new message; `regenerate` re-runs the turn of
    * `targetMessageId` inside `sessionId` without creating a new session.
@@ -78,6 +117,8 @@ function toChatStreamEvent(value: unknown): ChatStreamEvent | null {
       };
     case "agent_stats":
       return { type: "agent_stats", data: value.data };
+    case "run_snapshot":
+      return { type: "run_snapshot", data: value.data };
     case "complete":
       return { type: "complete", data: value.data };
     case "done":
@@ -107,6 +148,45 @@ export function dashboardApiRequest(
   return invoke<unknown>("dashboard_api_request", { instanceId, method, path, body });
 }
 
+export interface ChatUploadInput {
+  filename: string;
+  contentType: string;
+  base64: string;
+}
+
+export interface ChatUploadedFile {
+  attachment_id: string;
+  filename: string;
+  type: "image" | "file" | "record" | "video";
+}
+
+export async function uploadChatFile(
+  instanceId: string,
+  input: ChatUploadInput,
+): Promise<ChatUploadedFile> {
+  const value: unknown = await invoke("chat_upload_file", {
+    instanceId,
+    filename: input.filename,
+    contentType: input.contentType,
+    base64: input.base64,
+  });
+  if (
+    !isRecord(value) ||
+    typeof value.attachment_id !== "string" ||
+    value.attachment_id === "" ||
+    typeof value.filename !== "string" ||
+    value.filename === "" ||
+    !["image", "file", "record", "video"].includes(String(value.type))
+  ) {
+    throw new Error("Invalid upload response");
+  }
+  return {
+    attachment_id: value.attachment_id,
+    filename: value.filename,
+    type: value.type as ChatUploadedFile["type"],
+  };
+}
+
 /** One media file fetched through the authenticated dashboard proxy. */
 export interface ChatMediaPayload {
   mime: string;
@@ -124,6 +204,19 @@ export function fetchChatMedia(
   return invoke<ChatMediaPayload>("chat_fetch_media", { instanceId, path });
 }
 
+function createChatEventChannel(
+  onEvent: (event: ChatStreamEvent) => void,
+): Channel<unknown> {
+  const channel = new Channel<unknown>();
+  channel.onmessage = (message) => {
+    const event = toChatStreamEvent(message);
+    if (event) {
+      onEvent(event);
+    }
+  };
+  return channel;
+}
+
 /**
  * Sends one message and resolves when the stream completes. Streamed events
  * are delivered through a Tauri IPC channel; malformed events are dropped.
@@ -132,22 +225,34 @@ export function sendChatMessage(
   input: ChatSendInput,
   onEvent: (event: ChatStreamEvent) => void,
 ): Promise<void> {
-  const channel = new Channel<unknown>();
-  channel.onmessage = (message) => {
-    const event = toChatStreamEvent(message);
-    if (event) {
-      onEvent(event);
-    }
-  };
+  const channel = createChatEventChannel(onEvent);
   return invoke("chat_send_message", {
     instanceId: input.instanceId,
     sessionId: input.sessionId,
     message: input.message,
     provider: input.provider,
     model: input.model,
+    enableStreaming: input.enableStreaming ?? true,
+    enableReasoning: input.enableReasoning ?? true,
+    skipUserHistory: input.skipUserHistory ?? false,
+    turnId: input.turnId ?? null,
+    locale: input.locale ?? null,
     mode: input.mode ?? null,
     targetMessageId: input.targetMessageId == null ? null : String(input.targetMessageId),
     onEvent: channel,
+  });
+}
+
+/** Reconnects to an active run and resolves when its stream completes. */
+export function resumeChatRun(
+  instanceId: string,
+  runId: string,
+  onEvent: (event: ChatStreamEvent) => void,
+): Promise<void> {
+  return invoke("chat_resume_run", {
+    instanceId,
+    runId,
+    onEvent: createChatEventChannel(onEvent),
   });
 }
 
@@ -182,4 +287,34 @@ export function isChatWindow(): boolean {
     // Outside Tauri (browser dev preview) there is no window label.
     return false;
   }
+}
+
+if (import.meta.vitest) {
+  const { describe, expect, it } = import.meta.vitest;
+
+  describe("chat stream event validation", () => {
+    it("preserves active run snapshots", () => {
+      const data = {
+        run_id: "run-1",
+        content: { type: "bot", message: [{ type: "plain", text: "partial" }] },
+      };
+      expect(toChatStreamEvent({ type: "run_snapshot", data })).toEqual({
+        type: "run_snapshot",
+        data,
+      });
+    });
+
+    it("builds button interaction messages", () => {
+      expect(createButtonInteractionMessage("confirm", 42)).toEqual([
+        {
+          type: "button_interaction",
+          callback_data: "confirm",
+          source_message_id: 42,
+        },
+      ]);
+      expect(createButtonInteractionMessage("confirm")).toEqual([
+        { type: "button_interaction", callback_data: "confirm" },
+      ]);
+    });
+  });
 }

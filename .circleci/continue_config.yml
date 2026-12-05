@@ -22,7 +22,7 @@
 # - Configuration reference (docker, caches, workflows): https://circleci.com/docs/configuration-reference/
 # - Cache retention and job level `retention`: https://circleci.com/docs/guides/optimize/persist-data/
 # - pnpm lockfile version: 9.0, frontend node version: 24.22, rustc version: 1.99.1
-# - clippy runs without `-D warnings`: Cargo.toml already denies critical lints, while unwrap_used / expect_used stay at warn.
+# - clippy honors Cargo.toml lint levels; warnings remain visible without blocking the build.
 # - cimg/node ships pnpm under root-owned /usr/local/lib/node_modules, so the global install needs sudo to avoid EACCES.
 # - caches are billed as size x retention at save time, so every cache using job keeps retention at 3 days.
 # - CircleCI cache keys are immutable, so the prefix is bumped whenever the cached paths change.

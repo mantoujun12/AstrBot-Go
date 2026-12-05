@@ -170,6 +170,8 @@ const ruRU = {
         port: "Порт",
         username: "Имя пользователя",
         password: "Пароль",
+        passwordSaved: "Сохранено; оставьте пустым, чтобы сохранить",
+        clearPassword: "Удалить сохранённый пароль",
       },
       saveHttpProxy: "Сохранить HTTP-прокси",
       pypiMirror: "Зеркало PyPI",

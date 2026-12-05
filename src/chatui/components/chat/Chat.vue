@@ -423,7 +423,6 @@
             @remove-file="removeFile"
             @retry-failed-upload="retryFailedUpload"
             @discard-failed-upload="discardFailedUpload"
-            @cancel-active-upload="cancelActiveUpload"
             @start-recording="startRecording"
             @stop-recording="stopRecording"
             @cancel-recording="cancelRecording"
@@ -583,7 +582,7 @@ import {
 } from "@/utils/providerMetadata";
 import { useToast } from "@/utils/toast";
 import { toUserMessage } from "../../../main/services/errors";
-import { readChatDraft, writeChatDraft } from "@/utils/chatDraftStorage";
+import { useChatDraft } from "@/composables/useChatDraft";
 
 const props = withDefaults(
   defineProps<{ chatboxMode?: boolean; active?: boolean }>(),
@@ -667,7 +666,6 @@ const {
   removeFile,
   retryFailedUpload,
   discardFailedUpload,
-  cancelActiveUpload,
   clearStaged,
   cleanupMediaCache,
 } = useMediaHandling();
@@ -689,7 +687,8 @@ const messageEditDraft = ref("");
 const editingMessage = ref<ChatRecord | null>(null);
 const savingMessageEdit = ref(false);
 const loadingSessions = ref(false);
-const draft = ref(readChatDraft(currSessionId.value));
+const { draft, getActiveDraftSessionId, clearDraft } =
+  useChatDraft(currSessionId);
 const tokenProviderConfigs = ref<TokenProviderConfig[]>([]);
 const tokenModelMetadata = ref<Record<string, ProviderModelMetadata>>({});
 const selectedTokenProviderId = ref("");
@@ -740,9 +739,6 @@ const settingsOpen = ref(false);
 const enableStreaming = ref(true);
 const enableReasoning = ref(true);
 const sendShortcut = ref<"enter" | "shift_enter">("enter");
-const DRAFT_SAVE_DELAY_MS = 300;
-let activeDraftSessionId = currSessionId.value;
-let draftSaveTimer: number | null = null;
 let chatResizeObserver: ResizeObserver | null = null;
 let chatMutationObserver: MutationObserver | null = null;
 const {
@@ -858,21 +854,6 @@ const transportMode = ref<TransportMode>(
 
 watch(transportMode, (mode) => {
   chatPreferences((preferences) => { preferences.global.transportMode = mode; });
-});
-
-watch(draft, (value) => {
-  if (draftSaveTimer !== null) window.clearTimeout(draftSaveTimer);
-  const sessionId = activeDraftSessionId;
-  draftSaveTimer = window.setTimeout(() => {
-    writeChatDraft(sessionId, value);
-    draftSaveTimer = null;
-  }, DRAFT_SAVE_DELAY_MS);
-});
-
-watch(currSessionId, (sessionId) => {
-  flushDraft();
-  activeDraftSessionId = sessionId;
-  draft.value = readChatDraft(sessionId);
 });
 
 const isDark = computed(() => customizer.uiTheme === "PurpleThemeDark");
@@ -1037,7 +1018,6 @@ watch(
 );
 
 onMounted(async () => {
-  window.addEventListener("beforeunload", flushDraft);
   if (typeof ResizeObserver !== "undefined") {
     chatResizeObserver = new ResizeObserver((entries) => {
       if (entries.some((entry) => entry.target === sidebarContent.value)) {
@@ -1102,8 +1082,6 @@ onMounted(async () => {
 });
 
 onBeforeUnmount(() => {
-  flushDraft();
-  window.removeEventListener("beforeunload", flushDraft);
   chatResizeObserver?.disconnect();
   chatMutationObserver?.disconnect();
   if (autoScrollFrame !== null) {
@@ -1294,7 +1272,7 @@ async function selectSession(sessionId: string) {
 async function sendCurrentMessage(viewText?: string) {
   if (viewText === undefined && !canSend.value) return;
 
-  const draftSessionId = activeDraftSessionId;
+  const draftSessionId = getActiveDraftSessionId();
   const draftText = viewText ?? draft.value;
   const text = draftText.trim();
   const outgoingParts = viewText === undefined ? buildOutgoingParts(text) : [{ type: "plain", text }];
@@ -1325,13 +1303,7 @@ async function sendCurrentMessage(viewText?: string) {
     updateTitleFromText(sessionId, text);
 
     if (viewText === undefined) {
-      if (draftSaveTimer !== null) {
-        window.clearTimeout(draftSaveTimer);
-        draftSaveTimer = null;
-      }
-      writeChatDraft(draftSessionId, "");
-      writeChatDraft(activeDraftSessionId, "");
-      draft.value = "";
+      clearDraft(draftSessionId);
       replyTarget.value = null;
       clearStaged({ revokeUrls: false });
     }
@@ -1356,14 +1328,6 @@ async function sendCurrentMessage(viewText?: string) {
     sending.value = false;
     await focusChatInput();
   }
-}
-
-function flushDraft() {
-  if (draftSaveTimer !== null) {
-    window.clearTimeout(draftSaveTimer);
-    draftSaveTimer = null;
-  }
-  writeChatDraft(activeDraftSessionId, draft.value);
 }
 
 function buildOutgoingParts(text: string): MessagePart[] {

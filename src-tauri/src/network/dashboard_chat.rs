@@ -11,6 +11,13 @@
 //! the user signs in without typing panel credentials. The desktop session
 //! secret and the panel password still never reach the webview.
 
+mod sse;
+
+pub use sse::ChatStreamEvent;
+#[cfg(test)]
+use sse::MAX_EVENT_BYTES;
+use sse::{map_sse_data, SseParser};
+
 use std::collections::HashMap;
 use std::sync::Mutex;
 use std::time::Duration;
@@ -38,6 +45,7 @@ const LIST_TIMEOUT: Duration = Duration::from_secs(30);
 /// shortcut: media crosses IPC base64-encoded, so cap it at 32 MiB; stream
 /// larger files through a local protocol if chat ever needs them.
 const MAX_MEDIA_BYTES: usize = 32 << 20;
+const MAX_UPLOAD_BYTES: usize = 32 << 20;
 
 const TOKEN_LOCK_NAME: &str = "DashboardAuthState.tokens";
 
@@ -77,35 +85,6 @@ impl DashboardAuthState {
     }
 }
 
-/// Stream event forwarded to the webview while a chat message is processed.
-/// Field names and the `type` tag are the pinned frontend contract.
-#[derive(Debug, Clone, PartialEq, Serialize)]
-#[serde(tag = "type", rename_all = "snake_case")]
-pub enum ChatStreamEvent {
-    Session {
-        session_id: String,
-    },
-    /// `chain` is set for reasoning/tool-call output: `reasoning`,
-    /// `tool_call` or `tool_call_result`; `None` is normal reply text.
-    Delta {
-        text: String,
-        #[serde(skip_serializing_if = "Option::is_none")]
-        chain: Option<String>,
-    },
-    /// Token/timing stats for the reply; the ChatUI's usage ring reads these.
-    AgentStats {
-        data: Value,
-    },
-    /// Final reply snapshot; the ChatUI fills in any delta the stream dropped.
-    Complete {
-        data: Value,
-    },
-    Done,
-    Error {
-        message: String,
-    },
-}
-
 /// Lenient mirror of AstrBot's `{"status": ..., "message": ..., "data": ...}`
 /// response envelope; unknown fields are ignored.
 #[derive(Debug, Deserialize)]
@@ -130,117 +109,6 @@ struct RawDesktopSession {
     token: String,
     #[serde(default)]
     username: Option<String>,
-}
-
-/// One SSE frame from the AstrBot chat stream; unknown fields are ignored.
-#[derive(Debug, Deserialize)]
-struct SseEvent {
-    #[serde(rename = "type", default)]
-    kind: String,
-    #[serde(default)]
-    session_id: Option<String>,
-    #[serde(default)]
-    data: serde_json::Value,
-    #[serde(default)]
-    chain_type: Option<String>,
-}
-
-/// Cap on one buffered event. A stalled or malicious endpoint that streams
-/// without ever sending a separator must not grow the buffer without bound.
-const MAX_EVENT_BYTES: usize = 1 << 20;
-
-/// Incremental `text/event-stream` parser. Works on bytes so a UTF-8 sequence
-/// split across chunks is not corrupted.
-#[derive(Default)]
-struct SseParser {
-    buffer: Vec<u8>,
-    /// Set once the buffer exceeded `MAX_EVENT_BYTES`; the buffer is dropped
-    /// and the caller aborts the stream.
-    overflowed: bool,
-}
-
-/// Index and length of the first event separator, accepting CRLF frames.
-fn find_separator(buffer: &[u8]) -> Option<(usize, usize)> {
-    (0..buffer.len()).find_map(|index| {
-        if buffer[index..].starts_with(b"\r\n\r\n") {
-            Some((index, 4))
-        } else if buffer[index..].starts_with(b"\n\n") {
-            Some((index, 2))
-        } else {
-            None
-        }
-    })
-}
-
-impl SseParser {
-    /// Feed one chunk and return the `data:` payloads of all complete events.
-    fn push(&mut self, chunk: &[u8]) -> Vec<String> {
-        self.buffer.extend_from_slice(chunk);
-        let mut payloads = Vec::new();
-
-        while let Some((index, separator_len)) = find_separator(&self.buffer) {
-            let event: Vec<u8> = self.buffer.drain(..index + separator_len).collect();
-            let mut data: Vec<u8> = Vec::new();
-            for line in event[..index].split(|byte| *byte == b'\n') {
-                // Tolerate a lone CRLF line ending inside the frame.
-                let line = line.strip_suffix(b"\r").unwrap_or(line);
-                // Comment lines such as ": heartbeat" keep the stream alive.
-                if line.first() == Some(&b':') {
-                    continue;
-                }
-                if let Some(rest) = line.strip_prefix(b"data:") {
-                    if !data.is_empty() {
-                        data.push(b'\n');
-                    }
-                    data.extend_from_slice(rest.strip_prefix(b" ").unwrap_or(rest));
-                }
-            }
-            if !data.is_empty() {
-                payloads.push(String::from_utf8_lossy(&data).into_owned());
-            }
-        }
-
-        if self.buffer.len() > MAX_EVENT_BYTES {
-            self.buffer.clear();
-            self.overflowed = true;
-        }
-
-        payloads
-    }
-}
-
-/// Map one SSE `data:` payload onto the pinned stream event. Unknown event
-/// kinds are not forwarded; chain output (reasoning/tool calls) is forwarded
-/// as deltas tagged with its chain type so the ChatUI can render it.
-fn map_sse_data(raw: &str) -> Option<ChatStreamEvent> {
-    let event: SseEvent = serde_json::from_str(raw).ok()?;
-    match event.kind.as_str() {
-        "session_id" => event
-            .session_id
-            .map(|session_id| ChatStreamEvent::Session { session_id }),
-        "plain" => {
-            let text = event.data.as_str()?;
-            Some(ChatStreamEvent::Delta {
-                text: text.to_string(),
-                chain: event.chain_type,
-            })
-        }
-        // Forwarded verbatim: the ChatUI already knows these payload shapes.
-        "agent_stats" => Some(ChatStreamEvent::AgentStats { data: event.data }),
-        "complete" => Some(ChatStreamEvent::Complete { data: event.data }),
-        "error" => Some(ChatStreamEvent::Error {
-            message: extract_error_message(&event.data).unwrap_or_default(),
-        }),
-        "end" => Some(ChatStreamEvent::Done),
-        _ => None,
-    }
-}
-
-fn extract_error_message(data: &serde_json::Value) -> Option<String> {
-    data.get("message")
-        .and_then(serde_json::Value::as_str)
-        .map(String::from)
-        .or_else(|| data.as_str().map(String::from))
 }
 
 /// Host forms that cannot be dialed directly; mirror of the normalization in
@@ -733,29 +601,110 @@ fn apply_model_selection(body: &mut Value, provider: Option<&str>, model: Option
     }
 }
 
+fn is_valid_chat_part(part: &Value) -> bool {
+    let Some(part) = part.as_object() else {
+        return false;
+    };
+    let Some(kind) = part.get("type").and_then(Value::as_str) else {
+        return false;
+    };
+    match kind {
+        "plain" => part.get("text").and_then(Value::as_str).is_some(),
+        "reply" => {
+            part.get("message_id")
+                .is_some_and(|value| value.is_string() || value.is_number())
+                && part.get("selected_text").and_then(Value::as_str).is_some()
+        }
+        "button_interaction" => {
+            let valid_callback = part
+                .get("callback_data")
+                .and_then(Value::as_str)
+                .is_some_and(|value| !value.is_empty());
+            let valid_source = part
+                .get("source_message_id")
+                .is_none_or(|value| value.is_string() || value.is_number());
+            valid_callback && valid_source
+        }
+        "image" | "file" | "record" | "video" => {
+            let valid_fields = ["attachment_id", "filename"]
+                .iter()
+                .all(|key| part.get(*key).is_none_or(Value::is_string));
+            let has_locator = ["attachment_id", "filename"].iter().any(|key| {
+                part.get(*key)
+                    .and_then(Value::as_str)
+                    .is_some_and(|value| !value.is_empty())
+            });
+            valid_fields && has_locator
+        }
+        _ => false,
+    }
+}
+
+fn is_valid_chat_message(message: &Value) -> bool {
+    if message.is_string() {
+        return true;
+    }
+    message
+        .as_array()
+        .is_some_and(|parts| !parts.is_empty() && parts.iter().all(is_valid_chat_part))
+}
+
+struct ChatRequestOptions<'a> {
+    provider: Option<&'a str>,
+    model: Option<&'a str>,
+    enable_streaming: bool,
+    enable_reasoning: bool,
+    skip_user_history: bool,
+    turn_id: Option<&'a str>,
+    locale: Option<&'a str>,
+}
+
+fn chat_request_flags(options: &ChatRequestOptions<'_>) -> Value {
+    serde_json::json!({
+        "enable_inline_genui": true,
+        "enable_default_system_prompt": true,
+        "enable_streaming": options.enable_streaming,
+        "enable_reasoning": options.enable_reasoning,
+    })
+}
+
 /// Message payload for `POST /api/v1/chat`; the server derives the username
-/// from the JWT, so the body must carry the session and model selection only.
-fn chat_payload(
-    session_id: &str,
-    message: &str,
-    provider: Option<&str>,
-    model: Option<&str>,
-) -> Value {
+/// from the JWT. Button interactions must not create another user message.
+fn chat_payload(session_id: &str, message: &Value, options: &ChatRequestOptions<'_>) -> Value {
+    let button_interaction = message.as_array().is_some_and(|parts| {
+        parts
+            .iter()
+            .any(|part| part.get("type").and_then(Value::as_str) == Some("button_interaction"))
+    });
     let mut body = serde_json::json!({
         "session_id": session_id,
         "message": message,
-        "enable_streaming": true,
+        "enable_streaming": options.enable_streaming,
+        "flags": chat_request_flags(options),
+        "_skip_user_history": options.skip_user_history || button_interaction,
     });
-    apply_model_selection(&mut body, provider, model);
+    if let Some(turn_id) = options.turn_id {
+        body["_turn_id"] = Value::String(turn_id.to_string());
+    }
+    if let Some(locale) = options.locale {
+        body["locale"] = Value::String(locale.to_string());
+    }
+    apply_model_selection(&mut body, options.provider, options.model);
     body
 }
 
 /// Payload for the regenerate endpoint; the server rewinds the session to the
-/// target message and streams the replacement reply, so only the model
-/// selection travels.
-fn regenerate_payload(provider: Option<&str>, model: Option<&str>) -> Value {
-    let mut body = serde_json::json!({ "enable_streaming": true });
-    apply_model_selection(&mut body, provider, model);
+/// target message and streams the replacement reply with the same request
+/// preferences as a new message.
+fn regenerate_payload(options: &ChatRequestOptions<'_>) -> Value {
+    let mut body = serde_json::json!({
+        "enable_streaming": options.enable_streaming,
+        "flags": chat_request_flags(options),
+    });
+    if let Some(locale) = options.locale {
+        body["locale"] = Value::String(locale.to_string());
+    }
+    apply_model_selection(&mut body, options.provider, options.model);
     body
 }
 
@@ -990,6 +939,57 @@ fn base64_encode(bytes: &[u8]) -> String {
     encoded
 }
 
+fn base64_decode_value(byte: u8) -> Option<u8> {
+    match byte {
+        b'A'..=b'Z' => Some(byte - b'A'),
+        b'a'..=b'z' => Some(byte - b'a' + 26),
+        b'0'..=b'9' => Some(byte - b'0' + 52),
+        b'+' => Some(62),
+        b'/' => Some(63),
+        _ => None,
+    }
+}
+
+fn base64_decode(value: &str) -> Option<Vec<u8>> {
+    if !value.len().is_multiple_of(4) {
+        return None;
+    }
+    let mut decoded = Vec::with_capacity(value.len() / 4 * 3);
+    let chunk_count = value.len() / 4;
+    for (index, chunk) in value.as_bytes().as_chunks::<4>().0.iter().enumerate() {
+        let last = index + 1 == chunk_count;
+        let pad_two = chunk[2] == b'=';
+        let pad_three = chunk[3] == b'=';
+        if chunk[0] == b'='
+            || chunk[1] == b'='
+            || (!last && (pad_two || pad_three))
+            || (pad_two && !pad_three)
+        {
+            return None;
+        }
+        let first = base64_decode_value(chunk[0])?;
+        let second = base64_decode_value(chunk[1])?;
+        let third = if pad_two {
+            0
+        } else {
+            base64_decode_value(chunk[2])?
+        };
+        let fourth = if pad_three {
+            0
+        } else {
+            base64_decode_value(chunk[3])?
+        };
+        decoded.push((first << 2) | (second >> 4));
+        if !pad_two {
+            decoded.push((second << 4) | (third >> 2));
+        }
+        if !pad_three {
+            decoded.push((third << 6) | fourth);
+        }
+    }
+    Some(decoded)
+}
+
 /// Authenticated proxy for the dashboard routes the chat UI reads and writes.
 /// The raw dashboard envelope is returned so the frontend can consume it
 /// as-is; transport, status, and post-retry auth failures become errors.
@@ -1108,6 +1108,91 @@ pub async fn chat_fetch_media(
     })
 }
 
+fn valid_upload_filename(filename: &str) -> bool {
+    !filename.is_empty()
+        && filename.len() <= 255
+        && filename != "."
+        && filename != ".."
+        && !filename.contains(['/', '\\'])
+        && !filename.chars().any(char::is_control)
+}
+
+#[derive(Debug, Serialize, serde::Deserialize)]
+pub struct ChatUploadedFile {
+    attachment_id: String,
+    filename: String,
+    #[serde(rename = "type")]
+    kind: String,
+}
+
+#[tauri::command]
+pub async fn chat_upload_file(
+    state: State<'_, AppState>,
+    auth: State<'_, DashboardAuthState>,
+    instance_id: String,
+    filename: String,
+    content_type: String,
+    base64: String,
+) -> Result<ChatUploadedFile> {
+    validate_instance_id(&instance_id)?;
+    let locale = current_locale();
+    let filename = filename.trim().to_string();
+    if !valid_upload_filename(&filename) || base64.len() > MAX_UPLOAD_BYTES.div_ceil(3) * 4 {
+        return Err(AppError::network(locale.dashboard_forbidden()));
+    }
+    let bytes = base64_decode(&base64)
+        .filter(|bytes| bytes.len() <= MAX_UPLOAD_BYTES)
+        .ok_or_else(|| AppError::network(locale.dashboard_forbidden()))?;
+    let content_type = if content_type.trim().is_empty() {
+        "application/octet-stream"
+    } else {
+        content_type.trim()
+    };
+    reqwest::multipart::Part::bytes(Vec::new())
+        .mime_str(content_type)
+        .map_err(|_| AppError::network(locale.dashboard_forbidden()))?;
+
+    let endpoint = instance_endpoint(&state, &instance_id)?;
+    let client = build_instance_client(&endpoint.host)?;
+    let url = format!(
+        "{}/api/v1/files",
+        dashboard_base_url(&endpoint.host, endpoint.port)
+    );
+    let resp = authorized_send(&auth, &instance_id, &endpoint, locale, |token| {
+        let part = match reqwest::multipart::Part::bytes(bytes.clone())
+            .file_name(filename.clone())
+            .mime_str(content_type)
+        {
+            Ok(part) => part,
+            Err(_) => reqwest::multipart::Part::bytes(bytes.clone()).file_name(filename.clone()),
+        };
+        client
+            .post(&url)
+            .bearer_auth(token)
+            .header("User-Agent", USER_AGENT)
+            .multipart(reqwest::multipart::Form::new().part("file", part))
+    })
+    .await?;
+    if let Some(failure) = classify_status(resp.status()) {
+        return Err(AppError::network(status_error_message(failure, locale)));
+    }
+    let envelope = resp
+        .json::<ApiEnvelope<ChatUploadedFile>>()
+        .await
+        .map_err(|_| AppError::network(locale.dashboard_stream_error()))?;
+    let uploaded = envelope_data(envelope, locale)?;
+    if uploaded.attachment_id.trim().is_empty()
+        || uploaded.filename.trim().is_empty()
+        || !matches!(
+            uploaded.kind.as_str(),
+            "image" | "file" | "record" | "video"
+        )
+    {
+        return Err(AppError::network(locale.dashboard_stream_error()));
+    }
+    Ok(uploaded)
+}
+
 /// Terminal event for a finished loop. A clean EOF (short replies such as a
 /// command result) may close without the `end` frame, so completion is still
 /// reported; a broken transport keeps reporting an error instead.
@@ -1139,11 +1224,16 @@ pub async fn chat_send_message(
     auth: State<'_, DashboardAuthState>,
     instance_id: String,
     session_id: Option<String>,
-    message: String,
+    message: Value,
     // AstrBot resolves a per-request model via provider + model, exactly like
     // its own WebUI selector; sending only the model can silently no-op.
     provider: Option<String>,
     model: Option<String>,
+    enable_streaming: Option<bool>,
+    enable_reasoning: Option<bool>,
+    skip_user_history: Option<bool>,
+    turn_id: Option<String>,
+    locale: Option<String>,
     // `send` (default) posts a new message; `regenerate` re-runs the turn of
     // `target_message_id` inside `session_id` without creating a session.
     mode: Option<String>,
@@ -1151,14 +1241,33 @@ pub async fn chat_send_message(
     on_event: Channel<ChatStreamEvent>,
 ) -> Result<()> {
     validate_instance_id(&instance_id)?;
+    let enable_streaming = enable_streaming.unwrap_or(true);
+    let enable_reasoning = enable_reasoning.unwrap_or(true);
+    let skip_user_history = skip_user_history.unwrap_or(false);
+    let turn_id = turn_id.filter(|value| !value.trim().is_empty());
+    let request_locale = locale.filter(|value| !value.trim().is_empty());
     let locale = current_locale();
     let mode = ChatSendMode::parse(mode.as_deref())
         .ok_or_else(|| AppError::network(locale.dashboard_forbidden()))?;
+    if !is_valid_chat_message(&message)
+        || (mode == ChatSendMode::Regenerate && !message.is_string())
+    {
+        return Err(AppError::network(locale.dashboard_forbidden()));
+    }
     // Blank strings from the webview are treated as "not provided".
     let session_id = session_id.filter(|value| !value.trim().is_empty());
     let provider = provider.filter(|value| !value.trim().is_empty());
     let model = model.filter(|value| !value.trim().is_empty());
     let target_message_id = target_message_id.filter(|value| !value.trim().is_empty());
+    let request_options = ChatRequestOptions {
+        provider: provider.as_deref(),
+        model: model.as_deref(),
+        enable_streaming,
+        enable_reasoning,
+        skip_user_history,
+        turn_id: turn_id.as_deref(),
+        locale: request_locale.as_deref(),
+    };
     let endpoint = instance_endpoint(&state, &instance_id)?;
     let client = build_instance_client(&endpoint.host)?;
 
@@ -1199,7 +1308,7 @@ pub async fn chat_send_message(
                 "{}/api/v1/chat",
                 dashboard_base_url(&endpoint.host, endpoint.port)
             ),
-            chat_payload(&session_id, &message, provider.as_deref(), model.as_deref()),
+            chat_payload(&session_id, &message, &request_options),
         ),
         ChatSendMode::Regenerate => (
             regenerate_url(
@@ -1208,7 +1317,7 @@ pub async fn chat_send_message(
                 &session_id,
                 target_message_id.as_deref().unwrap_or_default(),
             ),
-            regenerate_payload(provider.as_deref(), model.as_deref()),
+            regenerate_payload(&request_options),
         ),
     };
     let send_result = authorized_send(&auth, &instance_id, &endpoint, locale, |token| {
@@ -1237,6 +1346,70 @@ pub async fn chat_send_message(
         return Ok(());
     }
 
+    forward_chat_stream(resp, &on_event, locale).await;
+    Ok(())
+}
+
+fn resume_run_url(host: &str, port: u16, run_id: &str) -> String {
+    format!(
+        "{}/api/v1/chat/runs/{}/stream",
+        dashboard_base_url(host, port),
+        encode_path_segment(run_id)
+    )
+}
+
+/// Reconnects to an active run without posting another user message.
+#[tauri::command]
+pub async fn chat_resume_run(
+    state: State<'_, AppState>,
+    auth: State<'_, DashboardAuthState>,
+    instance_id: String,
+    run_id: String,
+    on_event: Channel<ChatStreamEvent>,
+) -> Result<()> {
+    validate_instance_id(&instance_id)?;
+    let locale = current_locale();
+    let run_id = run_id.trim();
+    if run_id.is_empty() {
+        return Err(AppError::network(locale.dashboard_forbidden()));
+    }
+    let endpoint = instance_endpoint(&state, &instance_id)?;
+    let client = build_instance_client(&endpoint.host)?;
+    let url = resume_run_url(&endpoint.host, endpoint.port, run_id);
+    let send_result = authorized_send(&auth, &instance_id, &endpoint, locale, |token| {
+        client
+            .get(&url)
+            .bearer_auth(token)
+            .header("User-Agent", USER_AGENT)
+            .header(reqwest::header::ACCEPT, "text/event-stream")
+    })
+    .await;
+
+    let resp = match send_result {
+        Ok(resp) => resp,
+        Err(error) => {
+            let _ = on_event.send(ChatStreamEvent::Error {
+                message: error_text(error, locale),
+            });
+            return Ok(());
+        }
+    };
+    if let Some(failure) = classify_status(resp.status()) {
+        let _ = on_event.send(ChatStreamEvent::Error {
+            message: status_error_message(failure, locale),
+        });
+        return Ok(());
+    }
+
+    forward_chat_stream(resp, &on_event, locale).await;
+    Ok(())
+}
+
+async fn forward_chat_stream(
+    resp: reqwest::Response,
+    on_event: &Channel<ChatStreamEvent>,
+    locale: Locale,
+) {
     // Error envelopes come back as JSON with a success status instead of a
     // stream; anything else is treated as the event stream itself.
     let content_type = resp
@@ -1259,7 +1432,7 @@ pub async fn chat_send_message(
         let _ = on_event.send(ChatStreamEvent::Error {
             message: error_envelope_message(&text, locale),
         });
-        return Ok(());
+        return;
     }
 
     let mut parser = SseParser::default();
@@ -1292,17 +1465,25 @@ pub async fn chat_send_message(
                         .send(ChatStreamEvent::Delta { text, chain })
                         .is_err()
                     {
-                        return Ok(());
+                        return;
                     }
                 }
                 ChatStreamEvent::AgentStats { data } => {
                     if on_event.send(ChatStreamEvent::AgentStats { data }).is_err() {
-                        return Ok(());
+                        return;
+                    }
+                }
+                ChatStreamEvent::RunSnapshot { data } => {
+                    if on_event
+                        .send(ChatStreamEvent::RunSnapshot { data })
+                        .is_err()
+                    {
+                        return;
                     }
                 }
                 ChatStreamEvent::Complete { data } => {
                     if on_event.send(ChatStreamEvent::Complete { data }).is_err() {
-                        return Ok(());
+                        return;
                     }
                 }
                 ChatStreamEvent::Error { message } => {
@@ -1312,7 +1493,7 @@ pub async fn chat_send_message(
                         message
                     };
                     if on_event.send(ChatStreamEvent::Error { message }).is_err() {
-                        return Ok(());
+                        return;
                     }
                 }
                 ChatStreamEvent::Done => {
@@ -1328,7 +1509,7 @@ pub async fn chat_send_message(
             let _ = on_event.send(ChatStreamEvent::Error {
                 message: locale.dashboard_stream_error(),
             });
-            return Ok(());
+            return;
         }
 
         if finished {
@@ -1339,8 +1520,6 @@ pub async fn chat_send_message(
     if let Some(event) = stream_end_event(finished, stream_failed, locale) {
         let _ = on_event.send(event);
     }
-
-    Ok(())
 }
 
 #[cfg(test)]
@@ -1416,6 +1595,13 @@ mod tests {
             r#"{"type":"agent_stats","data":{"total_tokens":12}}"#
         );
         assert_eq!(
+            serde_json::to_string(&ChatStreamEvent::RunSnapshot {
+                data: serde_json::json!({"run_id": "run-1"})
+            })
+            .unwrap_or_default(),
+            r#"{"type":"run_snapshot","data":{"run_id":"run-1"}}"#
+        );
+        assert_eq!(
             serde_json::to_string(&ChatStreamEvent::Complete {
                 data: serde_json::json!("final")
             })
@@ -1425,11 +1611,17 @@ mod tests {
     }
 
     #[test]
-    fn map_sse_data_forwards_stats_and_complete_verbatim() {
+    fn map_sse_data_forwards_snapshots_stats_and_complete_verbatim() {
         assert_eq!(
             map_sse_data(r#"{"type":"agent_stats","data":{"total_tokens":12}}"#),
             Some(ChatStreamEvent::AgentStats {
                 data: serde_json::json!({"total_tokens": 12})
+            })
+        );
+        assert_eq!(
+            map_sse_data(r#"{"type":"run_snapshot","data":{"run_id":"run-1"}}"#),
+            Some(ChatStreamEvent::RunSnapshot {
+                data: serde_json::json!({"run_id": "run-1"})
             })
         );
         assert_eq!(
@@ -1439,7 +1631,7 @@ mod tests {
             })
         );
         // Unknown event kinds stay filtered out, so the contract stays pinned.
-        assert_eq!(map_sse_data(r#"{"type":"run_snapshot","data":{}}"#), None);
+        assert_eq!(map_sse_data(r#"{"type":"message_saved","data":{}}"#), None);
     }
 
     #[test]
@@ -1640,17 +1832,33 @@ mod tests {
         assert_eq!(error.detail(), Locale::EnUs.dashboard_webui_manual_login());
     }
 
+    fn request_options() -> ChatRequestOptions<'static> {
+        ChatRequestOptions {
+            provider: None,
+            model: None,
+            enable_streaming: true,
+            enable_reasoning: true,
+            skip_user_history: false,
+            turn_id: None,
+            locale: None,
+        }
+    }
+
     #[test]
-    fn regenerate_payload_carries_only_the_model_selection() {
-        let payload = regenerate_payload(Some("provider-1"), Some("gpt-4o"));
+    fn regenerate_payload_carries_model_and_request_flags() {
+        let mut options = request_options();
+        options.provider = Some("provider-1");
+        options.model = Some("gpt-4o");
+        let payload = regenerate_payload(&options);
         assert_eq!(payload["enable_streaming"], true);
+        assert_eq!(payload["flags"]["enable_reasoning"], true);
         assert_eq!(payload["selected_provider"], "provider-1");
         assert_eq!(payload["selected_model"], "gpt-4o");
         for key in ["session_id", "message"] {
             assert!(payload.get(key).is_none(), "unexpected {key}");
         }
 
-        let minimal = regenerate_payload(None, None);
+        let minimal = regenerate_payload(&request_options());
         assert!(minimal.get("selected_provider").is_none());
         assert!(minimal.get("selected_model").is_none());
     }
@@ -1669,6 +1877,14 @@ mod tests {
         assert_eq!(
             regenerate_url("127.0.0.1", 6185, "s-1", "../x"),
             "http://127.0.0.1:6185/api/v1/chat/sessions/s-1/messages/..%2Fx/regenerate"
+        );
+    }
+
+    #[test]
+    fn resume_run_url_encodes_the_run_id() {
+        assert_eq!(
+            resume_run_url("127.0.0.1", 6185, "run/1?retry=true"),
+            "http://127.0.0.1:6185/api/v1/chat/runs/run%2F1%3Fretry%3Dtrue/stream"
         );
     }
 
@@ -1733,6 +1949,31 @@ mod tests {
         assert_eq!(base64_encode(b"fooba"), "Zm9vYmE=");
         assert_eq!(base64_encode(b"foobar"), "Zm9vYmFy");
         assert_eq!(base64_encode(&[0x00, 0xFF, 0x10]), "AP8Q");
+    }
+
+    #[test]
+    fn base64_decode_round_trips_and_rejects_invalid_padding() {
+        for bytes in [
+            &b""[..],
+            &b"f"[..],
+            &b"fo"[..],
+            &b"foo"[..],
+            &b"foobar"[..],
+            &[0x00, 0xFF, 0x10][..],
+        ] {
+            assert_eq!(base64_decode(&base64_encode(bytes)).as_deref(), Some(bytes));
+        }
+        for invalid in ["Z", "Zg=", "Zg=A", "!!!!", "Zg==Zg=="] {
+            assert!(base64_decode(invalid).is_none(), "{invalid}");
+        }
+    }
+
+    #[test]
+    fn upload_filenames_stay_single_components() {
+        assert!(valid_upload_filename("报告.pdf"));
+        for invalid in ["", ".", "..", "a/b", "a\\b", "a\nb"] {
+            assert!(!valid_upload_filename(invalid), "{invalid:?}");
+        }
     }
 
     #[test]
@@ -1899,22 +2140,74 @@ mod tests {
 
     #[test]
     fn chat_payload_carries_the_session_and_selection_but_no_username() {
-        let payload = chat_payload(
-            "webchat!admin!abc",
-            "hi",
-            Some("provider-1"),
-            Some("gpt-4o"),
-        );
+        let mut options = request_options();
+        options.provider = Some("provider-1");
+        options.model = Some("gpt-4o");
+        let payload = chat_payload("webchat!admin!abc", &serde_json::json!("hi"), &options);
         assert_eq!(payload["session_id"], "webchat!admin!abc");
         assert_eq!(payload["message"], "hi");
         assert_eq!(payload["enable_streaming"], true);
         assert_eq!(payload["selected_provider"], "provider-1");
         assert_eq!(payload["selected_model"], "gpt-4o");
         assert!(payload.get("username").is_none());
+        assert_eq!(payload["_skip_user_history"], false);
 
-        let minimal = chat_payload("s-1", "hi", None, None);
+        let minimal = chat_payload("s-1", &serde_json::json!("hi"), &request_options());
         assert!(minimal.get("selected_provider").is_none());
         assert!(minimal.get("selected_model").is_none());
+    }
+
+    #[test]
+    fn chat_payload_preserves_parts_and_request_context() {
+        let message = serde_json::json!([
+            {"type": "reply", "message_id": 41, "selected_text": "context"},
+            {"type": "plain", "text": "hello"},
+            {"type": "image", "attachment_id": "att-1", "filename": "image.png"}
+        ]);
+        assert!(is_valid_chat_message(&message));
+        let options = ChatRequestOptions {
+            enable_streaming: false,
+            enable_reasoning: false,
+            skip_user_history: true,
+            turn_id: Some("turn-1"),
+            locale: Some("en-US"),
+            ..request_options()
+        };
+        let payload = chat_payload("s-1", &message, &options);
+        assert_eq!(payload["message"], message);
+        assert_eq!(payload["enable_streaming"], false);
+        assert_eq!(payload["flags"]["enable_streaming"], false);
+        assert_eq!(payload["flags"]["enable_reasoning"], false);
+        assert_eq!(payload["_skip_user_history"], true);
+        assert_eq!(payload["_turn_id"], "turn-1");
+        assert_eq!(payload["locale"], "en-US");
+    }
+
+    #[test]
+    fn button_interaction_payload_skips_user_history() {
+        let message = serde_json::json!([{
+            "type": "button_interaction",
+            "callback_data": "confirm",
+            "source_message_id": 42
+        }]);
+        assert!(is_valid_chat_message(&message));
+        let payload = chat_payload("s-1", &message, &request_options());
+        assert_eq!(payload["message"], message);
+        assert_eq!(payload["_skip_user_history"], true);
+    }
+
+    #[test]
+    fn structured_chat_messages_reject_unsupported_shapes() {
+        for message in [
+            serde_json::json!([]),
+            serde_json::json!([{"type": "plain"}]),
+            serde_json::json!([{"type": "image"}]),
+            serde_json::json!([{"type": "view", "attachment_id": "x"}]),
+            serde_json::json!([{"type": "button_interaction", "callback_data": ""}]),
+            serde_json::json!({"type": "button_interaction", "callback_data": "x"}),
+        ] {
+            assert!(!is_valid_chat_message(&message), "{message}");
+        }
     }
 
     #[test]

@@ -152,7 +152,9 @@ const zhCN = {
         "url": "地址",
         "port": "端口",
         "username": "用户名",
-        "password": "密码"
+        "password": "密码",
+        "passwordSaved": "已保存，留空保持不变",
+        "clearPassword": "清除已保存密码"
       },
       "saveHttpProxy": "保存 HTTP 代理",
       "pypiMirror": "PyPI 镜像",
