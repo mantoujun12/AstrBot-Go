@@ -3,13 +3,15 @@ import type {
   InstanceStatus,
   InstanceUpdateInfo,
 } from "../../../types/launcher";
-import type { InstanceRow } from "../../../composables/useInstanceList";
+import type { InstanceColumnName, InstanceRow } from "../../../composables/useInstanceList";
 
 export type ClearKind = "clear-data" | "clear-venv" | "clear-pycache";
 
 export interface ExternalMetaPart {
   icon: string;
   text: string;
+  /** Optional column this part duplicates; hidden columns drop the part in the table. */
+  column?: InstanceColumnName;
 }
 
 /**
