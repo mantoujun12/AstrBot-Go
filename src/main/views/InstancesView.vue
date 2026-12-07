@@ -256,12 +256,24 @@ function externalMetaParts(instance: DiscoveredInstance): ExternalMetaPart[] {
     case "docker":
       return [
         { icon: "mdi-ip-network-outline", text: instance.detail.host },
-        { icon: "mdi-ethernet", text: String(instance.detail.port) },
+        {
+          icon: "mdi-ethernet",
+          text: String(instance.detail.port),
+          column: "port",
+        },
       ];
     case "uv_tool":
       return [
-        { icon: "mdi-tag-outline", text: instance.detail.version },
-        { icon: "mdi-ethernet", text: String(instance.detail.port) },
+        {
+          icon: "mdi-tag-outline",
+          text: instance.detail.version,
+          column: "version",
+        },
+        {
+          icon: "mdi-ethernet",
+          text: String(instance.detail.port),
+          column: "port",
+        },
       ];
     case "directory":
       return [{ icon: "mdi-folder-outline", text: instance.detail.path }];

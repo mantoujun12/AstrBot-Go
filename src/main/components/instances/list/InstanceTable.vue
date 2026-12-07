@@ -15,6 +15,7 @@ import type {
 import { externalRunningPort } from "../../../composables/useInstanceList";
 import type {
   ClearKind,
+  ExternalMetaPart,
   InstanceRowContext,
 } from "./instanceRowContext";
 
@@ -32,9 +33,16 @@ function isSelectable(item: InstanceRow): boolean {
   return !item.external;
 }
 
-/* Meta parts under the name duplicate the optional columns, so each part is shown only while its column is hidden. */
-const showVersionMeta = computed(() => props.hiddenColumns.includes("version"));
-const showPortMeta = computed(() => props.hiddenColumns.includes("port"));
+/* Source-meta parts whose column is visible; host and path parts have no column and always stay. */
+function visibleExternalMetaParts(item: ExternalInstanceRow): ExternalMetaPart[] {
+  return props.ctx
+    .externalMetaParts(item)
+    .filter(
+      (part) =>
+        part.column === undefined ||
+        !props.hiddenColumns.includes(part.column),
+    );
+}
 
 const emit = defineEmits<{
   start: [instance: InstanceStatus];
@@ -136,11 +144,11 @@ const headers = computed<DataTableHeader[]>(() => {
           <div class="page-cell">
             <span>{{ item.name }}</span>
             <span
-              v-if="item.external"
+              v-if="item.external && visibleExternalMetaParts(item).length > 0"
               class="instance-meta page-muted page-nums"
             >
               <template
-                v-for="(part, index) in ctx.externalMetaParts(item)"
+                v-for="(part, index) in visibleExternalMetaParts(item)"
                 :key="part.icon"
               >
                 <span
@@ -149,33 +157,6 @@ const headers = computed<DataTableHeader[]>(() => {
                 >·</span>
                 <v-icon size="12" :icon="part.icon" aria-hidden="true" />
                 <span>{{ part.text }}</span>
-              </template>
-            </span>
-            <span
-              v-else-if="showVersionMeta || showPortMeta"
-              class="instance-meta page-muted page-nums"
-            >
-              <template v-if="showVersionMeta">
-                <v-icon
-                  size="12"
-                  icon="mdi-tag-outline"
-                  aria-hidden="true"
-                />
-                <span>{{ item.version }}</span>
-                <span
-                  v-if="showPortMeta"
-                  aria-hidden="true"
-                >·</span>
-              </template>
-              <template v-if="showPortMeta">
-                <v-icon size="12" icon="mdi-ethernet" aria-hidden="true" />
-                <span>
-                  {{
-                    item.state === "running"
-                      ? item.port
-                      : item.configured_port
-                  }}
-                </span>
               </template>
             </span>
           </div>
