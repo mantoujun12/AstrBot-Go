@@ -31,6 +31,7 @@ const PYTHON_PROBE_ASSET_SUFFIX: &str = "-install_only_stripped.tar.gz";
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum NetworkSourceKind {
+    #[serde(rename = "github")]
     GitHub,
     Pypi,
     Nodejs,
@@ -355,6 +356,14 @@ pub(crate) async fn source_probe_url(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn github_network_source_deserializes_from_frontend_key() {
+        assert!(matches!(
+            serde_json::from_str::<NetworkSourceKind>("\"github\""),
+            Ok(NetworkSourceKind::GitHub)
+        ));
+    }
 
     fn sample_python_asset(name: &str) -> GitHubAsset {
         GitHubAsset {
