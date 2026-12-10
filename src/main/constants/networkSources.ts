@@ -120,7 +120,7 @@ export const NETWORK_SOURCES: NetworkSourceDefinition[] = [
     key: "python",
     configField: "python_mirror",
     titleKey: "settings.network.pythonMirror",
-    defaultLabelKey: "settings.network.sources.followGithub",
+    defaultLabelKey: "settings.network.sources.followGitHub",
     defaultUrl: "https://github.com/astral-sh/python-build-standalone",
     presets: [
       {
@@ -139,7 +139,7 @@ export const NETWORK_SOURCES: NetworkSourceDefinition[] = [
     key: "uv",
     configField: "uv_mirror",
     titleKey: "settings.network.uvMirror",
-    defaultLabelKey: "settings.network.sources.followGithub",
+    defaultLabelKey: "settings.network.sources.followGitHub",
     defaultUrl: "https://github.com/astral-sh/uv",
     presets: [
       {

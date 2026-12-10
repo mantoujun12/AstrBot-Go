@@ -169,7 +169,7 @@ const zhCN = {
       "allowLocalDnsProbeHint": "仅影响网络源连通性测试，允许解析到本地或私有地址的域名；直连本地地址和 localhost 仍会被拒绝。",
       "sources": {
         "default": "默认源",
-        "followGithub": "跟随 GitHub 代理",
+        "followGitHub": "跟随 GitHub 代理",
         "custom": "自定义源",
         "customPlaceholder": "https://example.com/",
         "test": "测速",

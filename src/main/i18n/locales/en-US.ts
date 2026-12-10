@@ -187,7 +187,7 @@ const enUS = {
         "Only affects network source connectivity tests. Allows hostnames that resolve to local or private addresses; literal local addresses and localhost remain blocked.",
       sources: {
         default: "Default source",
-        followGithub: "Follow GitHub proxy",
+        followGitHub: "Follow GitHub proxy",
         custom: "Custom source",
         customPlaceholder: "https://example.com/",
         test: "Test",

@@ -9,7 +9,7 @@ import {
 } from "../constants/networkSources";
 import {
   saveAllowLocalDnsProbe,
-  saveGithubProxy,
+  saveGitHubProxy,
   saveNodejsMirror,
   saveNpmRegistry,
   saveProxy,
@@ -77,7 +77,7 @@ export function useNetworkSettings() {
     NetworkSourceKey,
     (value: string) => Promise<void>
   > = {
-    github: saveGithubProxy,
+    github: saveGitHubProxy,
     pypi: savePypiMirror,
     nodejs: saveNodejsMirror,
     npm: saveNpmRegistry,

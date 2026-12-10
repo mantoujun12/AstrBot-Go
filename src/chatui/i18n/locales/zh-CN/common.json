@@ -64,7 +64,7 @@
   "readme": {
     "title": "插件说明文档",
     "buttons": {
-      "viewOnGithub": "在GitHub中查看仓库",
+      "viewOnGitHub": "在GitHub中查看仓库",
       "refresh": "刷新文档"
     },
     "loading": "正在加载README文档...",
