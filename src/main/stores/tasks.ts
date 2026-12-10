@@ -72,7 +72,19 @@ function initTaskStore(): Promise<void> {
       unlistenUpdated = await listenTaskUpdated(upsertTask);
       unlistenRemoved = await listenTaskRemoved(removeTaskFromStore);
       const records = await listTasks();
-      tasks.value = new Map(records.map((task) => [task.id, task]));
+      const snapshot = new Map(records.map((task) => [task.id, task]));
+      // Updates that arrived while the snapshot request was in flight are
+      // newer than the snapshot; keep them instead of clobbering them.
+      for (const [id, live] of tasks.value) {
+        const fromSnapshot = snapshot.get(id);
+        if (
+          fromSnapshot === undefined ||
+          live.updated_at > fromSnapshot.updated_at
+        ) {
+          snapshot.set(id, live);
+        }
+      }
+      tasks.value = snapshot;
       error.value = null;
       loaded.value = true;
     } catch (cause) {

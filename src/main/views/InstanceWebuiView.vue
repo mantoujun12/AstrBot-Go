@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, onBeforeUnmount, ref, watch } from "vue";
+import { computed, onBeforeUnmount, onMounted, ref, watch } from "vue";
 import { useI18n } from "vue-i18n";
 import EmptyState from "../components/common/EmptyState.vue";
 import TaskProgressDialog from "../components/common/TaskProgressDialog.vue";
@@ -19,7 +19,7 @@ import { useProgressStore } from "../stores/progress";
 import { useTabsStore } from "../stores/tabs";
 import { useTaskStore } from "../stores/tasks";
 import { showErrorToast } from "../stores/toast";
-import type { InstanceStatus, TaskStatus } from "../types/launcher";
+import type { InstanceStatus, TaskKind, TaskStatus } from "../types/launcher";
 import {
   instanceWebuiUrl,
   normalizeInstanceHost,
@@ -45,7 +45,7 @@ const instance = computed<InstanceStatus | null>(
   () => instances.value.find((item) => item.id === props.instanceId) ?? null,
 );
 
-const { tasks } = useTaskStore();
+const { tasks, init: initTasks } = useTaskStore();
 
 const ACTIVE_TASK_STATUSES: ReadonlySet<TaskStatus> = new Set([
   "queued",
@@ -54,12 +54,21 @@ const ACTIVE_TASK_STATUSES: ReadonlySet<TaskStatus> = new Set([
   "cancelling",
 ]);
 
+// Instance-scoped task kinds, mirroring the backend's instance progress
+// routing (`Repair | Deploy`): downloads target release tags and backups are
+// not instance lifecycle status.
+const INSTANCE_TASK_KINDS: ReadonlySet<TaskKind> = new Set([
+  "deploy",
+  "repair",
+]);
+
 // The instance's most recent still-running task center entry, mirroring what
 // the Tasks view shows for this target.
 const activeInstanceTask = computed(() =>
   tasks.value.find(
     (task) =>
       task.target_id === props.instanceId &&
+      INSTANCE_TASK_KINDS.has(task.kind) &&
       ACTIVE_TASK_STATUSES.has(task.status),
   ) ?? null,
 );
@@ -267,6 +276,13 @@ watch(
 watch(iframeRef, (frame, previous) => {
   unregisterEmbeddedWebuiFrame(previous);
   registerEmbeddedWebuiFrame(frame);
+});
+
+onMounted(() => {
+  // The store initializes at app startup; this re-attempts after a failed
+  // init (the store resets its init promise on failure) so the live step
+  // status recovers whenever this view opens.
+  void initTasks();
 });
 
 onBeforeUnmount(() => {
