@@ -36,6 +36,14 @@ function isActive(status: TaskStatus): boolean {
 
 function upsertTask(task: TaskRecord): void {
   const previous = tasks.value.get(task.id);
+  // Emits leave the task-manager lock before dispatch, so a delayed older
+  // update could land after a newer one; keep the newest state per task.
+  if (
+    previous &&
+    Date.parse(task.updated_at) < Date.parse(previous.updated_at)
+  ) {
+    return;
+  }
   const next = new Map(tasks.value);
   next.set(task.id, task);
   tasks.value = next;
@@ -74,12 +82,13 @@ function initTaskStore(): Promise<void> {
       const records = await listTasks();
       const snapshot = new Map(records.map((task) => [task.id, task]));
       // Updates that arrived while the snapshot request was in flight are
-      // newer than the snapshot; keep them instead of clobbering them.
+      // at least as new as the snapshot; keep them instead of clobbering
+      // them. Compare by instant and let the live update win ties.
       for (const [id, live] of tasks.value) {
         const fromSnapshot = snapshot.get(id);
         if (
           fromSnapshot === undefined ||
-          live.updated_at > fromSnapshot.updated_at
+          Date.parse(live.updated_at) >= Date.parse(fromSnapshot.updated_at)
         ) {
           snapshot.set(id, live);
         }
