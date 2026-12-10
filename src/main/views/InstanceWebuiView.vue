@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, onBeforeUnmount, ref, watch } from "vue";
+import { computed, onBeforeUnmount, onMounted, ref, watch } from "vue";
 import { useI18n } from "vue-i18n";
 import EmptyState from "../components/common/EmptyState.vue";
 import TaskProgressDialog from "../components/common/TaskProgressDialog.vue";
@@ -17,8 +17,9 @@ import {
 import { useLauncherStore } from "../stores/launcher";
 import { useProgressStore } from "../stores/progress";
 import { useTabsStore } from "../stores/tabs";
+import { useTaskStore } from "../stores/tasks";
 import { showErrorToast } from "../stores/toast";
-import type { InstanceStatus } from "../types/launcher";
+import type { InstanceStatus, TaskKind, TaskStatus } from "../types/launcher";
 import {
   instanceWebuiUrl,
   normalizeInstanceHost,
@@ -43,6 +44,58 @@ const { deploys, activeDeployId } = useProgressStore();
 const instance = computed<InstanceStatus | null>(
   () => instances.value.find((item) => item.id === props.instanceId) ?? null,
 );
+
+const { tasks, init: initTasks } = useTaskStore();
+
+const ACTIVE_TASK_STATUSES: ReadonlySet<TaskStatus> = new Set([
+  "queued",
+  "running",
+  "paused",
+  "cancelling",
+]);
+
+// Instance-scoped task kinds, mirroring the backend's instance progress
+// routing (`Repair | Deploy`): downloads target release tags and backups are
+// not instance lifecycle status.
+const INSTANCE_TASK_KINDS: ReadonlySet<TaskKind> = new Set([
+  "deploy",
+  "repair",
+]);
+
+// The instance's most recent still-running task center entry, mirroring what
+// the Tasks view shows for this target.
+const activeInstanceTask = computed(() =>
+  tasks.value.find(
+    (task) =>
+      task.target_id === props.instanceId &&
+      INSTANCE_TASK_KINDS.has(task.kind) &&
+      ACTIVE_TASK_STATUSES.has(task.status),
+  ) ?? null,
+);
+
+// Central status text: the active task's live step message — the same
+// messages the Tasks view shows — once real steps start flowing; before
+// that, the plain lifecycle labels apply. `tasks.status.running` is the
+// initial placeholder every instance task registers with, not a step.
+const lifecycleStatusText = computed(() => {
+  const task = activeInstanceTask.value;
+  if (
+    task !== null &&
+    (task.message_key !== "" || task.message !== "") &&
+    task.message_key !== "tasks.status.running"
+  ) {
+    const translated = task.message_key === "" ? "" : t(task.message_key);
+    const message = (
+      translated === task.message_key ? task.message : translated
+    ).trim();
+    if (message !== "") {
+      return message;
+    }
+  }
+  return instance.value?.state === "starting"
+    ? t("instances.webui.starting")
+    : t("instances.webui.stopping");
+});
 
 const startKey = computed(() => `instance:${props.instanceId}:start`);
 const stopKey = computed(() => `instance:${props.instanceId}:stop`);
@@ -225,6 +278,13 @@ watch(iframeRef, (frame, previous) => {
   registerEmbeddedWebuiFrame(frame);
 });
 
+onMounted(() => {
+  // The store initializes at app startup; this re-attempts after a failed
+  // init (the store resets its init promise on failure) so the live step
+  // status recovers whenever this view opens.
+  void initTasks();
+});
+
 onBeforeUnmount(() => {
   clearLoadTimer();
   unregisterEmbeddedWebuiFrame(iframeRef.value);
@@ -321,42 +381,32 @@ onBeforeUnmount(() => {
           class="instance-webui__frame"
           @load="handleFrameLoad"
         />
-        <div v-if="frameState !== 'ready'" class="instance-webui__overlay">
-          <template v-if="frameState === 'loading'">
-            <v-progress-circular
-              indeterminate
+        <div v-if="frameState === 'error'" class="instance-webui__overlay">
+          <v-icon
+            icon="mdi-alert-circle-outline"
+            size="36"
+            color="warning"
+          />
+          <p class="instance-webui__overlay-text">
+            {{ t("instances.webui.loadTimeout") }}
+          </p>
+          <div class="instance-webui__overlay-actions">
+            <v-btn
+              variant="tonal"
               color="primary"
-              size="36"
-              :aria-label="t('instances.loading')"
-            />
-          </template>
-          <template v-else-if="frameState === 'error'">
-            <v-icon
-              icon="mdi-alert-circle-outline"
-              size="36"
-              color="warning"
-            />
-            <p class="instance-webui__overlay-text">
-              {{ t("instances.webui.loadTimeout") }}
-            </p>
-            <div class="instance-webui__overlay-actions">
-              <v-btn
-                variant="tonal"
-                color="primary"
-                prepend-icon="mdi-refresh"
-                @click="reloadFrame"
-              >
-                {{ t("common.actions.retry") }}
-              </v-btn>
-              <v-btn
-                variant="text"
-                prepend-icon="mdi-open-in-new"
-                @click="openInBrowser"
-              >
-                {{ t("instances.actions.openInBrowser") }}
-              </v-btn>
-            </div>
-          </template>
+              prepend-icon="mdi-refresh"
+              @click="reloadFrame"
+            >
+              {{ t("common.actions.retry") }}
+            </v-btn>
+            <v-btn
+              variant="text"
+              prepend-icon="mdi-open-in-new"
+              @click="openInBrowser"
+            >
+              {{ t("instances.actions.openInBrowser") }}
+            </v-btn>
+          </div>
         </div>
       </div>
 
@@ -394,20 +444,9 @@ onBeforeUnmount(() => {
 
         <EmptyState
           v-else
-          :text="
-            instance.state === 'starting'
-              ? t('instances.webui.starting')
-              : t('instances.webui.stopping')
-          "
+          :text="lifecycleStatusText"
           icon="mdi-progress-clock"
-        >
-          <v-progress-circular
-            indeterminate
-            color="primary"
-            size="24"
-            width="2"
-          />
-        </EmptyState>
+        />
       </div>
     </div>
 
