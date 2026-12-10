@@ -31,7 +31,8 @@ const PYTHON_PROBE_ASSET_SUFFIX: &str = "-install_only_stripped.tar.gz";
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum NetworkSourceKind {
-    Github,
+    #[serde(rename = "github")]
+    GitHub,
     Pypi,
     Nodejs,
     Npm,
@@ -299,7 +300,7 @@ pub(crate) async fn source_probe_url(
     let value = value.trim();
 
     Ok(match kind {
-        NetworkSourceKind::Github => wrap_with_proxy(value, GITHUB_PROBE_URL),
+        NetworkSourceKind::GitHub => wrap_with_proxy(value, GITHUB_PROBE_URL),
         NetworkSourceKind::Pypi => {
             let index = normalize_default_index(value);
             join_url(&index, "pip/")
@@ -355,6 +356,14 @@ pub(crate) async fn source_probe_url(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn github_network_source_deserializes_from_frontend_key() {
+        assert!(matches!(
+            serde_json::from_str::<NetworkSourceKind>("\"github\""),
+            Ok(NetworkSourceKind::GitHub)
+        ));
+    }
 
     fn sample_python_asset(name: &str) -> GitHubAsset {
         GitHubAsset {
@@ -469,7 +478,7 @@ mod tests {
         let client = Client::new();
 
         assert_eq!(
-            source_probe_url(NetworkSourceKind::Github, "", &config, &client, false)
+            source_probe_url(NetworkSourceKind::GitHub, "", &config, &client, false)
                 .await
                 .unwrap_or_default(),
             GITHUB_PROBE_URL

@@ -64,7 +64,7 @@
   "readme": {
     "title": "Extension Documentation",
     "buttons": {
-      "viewOnGithub": "View Repository on GitHub",
+      "viewOnGitHub": "View Repository on GitHub",
       "refresh": "Refresh Documentation"
     },
     "loading": "Loading README documentation...",

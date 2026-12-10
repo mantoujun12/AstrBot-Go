@@ -64,7 +64,7 @@
   "readme": {
     "title": "プラグインのドキュメント",
     "buttons": {
-      "viewOnGithub": "GitHub でリポジトリを表示",
+      "viewOnGitHub": "GitHub でリポジトリを表示",
       "refresh": "ドキュメントを再読み込み"
     },
     "loading": "README を読み込んでいます…",

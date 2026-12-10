@@ -186,7 +186,7 @@ const jaJP = {
         "ネットワークソースの接続テストにのみ影響します。ローカルまたはプライベートアドレスに解決されるドメイン名を許可しますが、直接指定されたローカルアドレスと localhost は引き続き拒否されます。",
       sources: {
         default: "デフォルトソース",
-        followGithub: "GitHub プロキシに従う",
+        followGitHub: "GitHub プロキシに従う",
         custom: "カスタムソース",
         customPlaceholder: "https://example.com/",
         test: "速度テスト",

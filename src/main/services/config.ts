@@ -13,7 +13,7 @@ export interface ProxySettings {
   clearProxyPassword?: boolean;
 }
 
-export function saveGithubProxy(githubProxy: string): Promise<void> {
+export function saveGitHubProxy(githubProxy: string): Promise<void> {
   return invoke("save_github_proxy", { githubProxy });
 }
 

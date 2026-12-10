@@ -64,7 +64,7 @@
     "readme": {
         "title": "Документация плагина",
         "buttons": {
-            "viewOnGithub": "Открыть репозиторий на GitHub",
+            "viewOnGitHub": "Открыть репозиторий на GitHub",
             "refresh": "Обновить"
         },
         "loading": "Загрузка README...",
