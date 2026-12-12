@@ -4,6 +4,7 @@ use std::collections::HashSet;
 use std::ffi::c_void;
 use std::ffi::OsString;
 use std::fmt;
+use std::net::{Ipv4Addr, Ipv6Addr, SocketAddr};
 use std::os::windows::ffi::{OsStrExt as _, OsStringExt as _};
 use std::path::PathBuf;
 use std::sync::Arc;
@@ -15,11 +16,12 @@ use windows::Win32::Foundation::{
 };
 use windows::Win32::NetworkManagement::IpHelper::{
     GetExtendedTcpTable, MIB_TCP6ROW_OWNER_PID, MIB_TCP6TABLE_OWNER_PID, MIB_TCPROW_OWNER_PID,
-    MIB_TCPTABLE_OWNER_PID, TCP_TABLE_OWNER_PID_LISTENER,
+    MIB_TCPTABLE_OWNER_PID, MIB_TCP_STATE_ESTAB, TCP_TABLE_CLASS, TCP_TABLE_OWNER_PID_CONNECTIONS,
+    TCP_TABLE_OWNER_PID_LISTENER,
 };
 use windows::Win32::Networking::WinSock::{AF_INET, AF_INET6};
 use windows::Win32::System::JobObjects::{
-    AssignProcessToJobObject, CreateJobObjectW, JobObjectExtendedLimitInformation,
+    AssignProcessToJobObject, CreateJobObjectW, IsProcessInJob, JobObjectExtendedLimitInformation,
     SetInformationJobObject, JOBOBJECT_EXTENDED_LIMIT_INFORMATION,
     JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE,
 };
@@ -65,6 +67,26 @@ unsafe impl Send for JobHandle {}
 unsafe impl Sync for JobHandle {}
 
 impl JobObject {
+    /// Check the accepted socket's owner, rather than the owner of a listener
+    /// on the same port. A connection cannot move to a replacement listener.
+    pub(crate) fn owns_connection(&self, server: SocketAddr, client: SocketAddr) -> bool {
+        let Some(pid) = connection_owner(server, client) else {
+            return false;
+        };
+        let Ok(handle) = (unsafe { OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, false, pid) })
+        else {
+            return false;
+        };
+        let handle = unsafe { Owned::new(handle) };
+        let mut member = windows::core::BOOL(0);
+        // Recheck the TCP row with the process handle held, so an exit and
+        // PID reuse between the first lookup and OpenProcess cannot authorize
+        // a different process.
+        unsafe { IsProcessInJob(*handle, Some(*self.inner.0), &mut member) }.is_ok()
+            && member.as_bool()
+            && connection_owner(server, client) == Some(pid)
+    }
+
     /// Create a Windows Job Object that terminates all assigned processes when
     /// the final launcher-owned job handle is closed.
     pub fn create_kill_on_close() -> crate::error::Result<Self> {
@@ -247,15 +269,13 @@ fn get_restart_manager_processes(
 /// `ERROR_INSUFFICIENT_BUFFER` (the table may grow between the size query and the data fetch).
 ///
 /// Returns `None` if the call fails after all retries.
-fn fetch_tcp_table(af: u32) -> Option<Vec<u64>> {
+fn fetch_tcp_table(af: u32, class: TCP_TABLE_CLASS) -> Option<Vec<u64>> {
     for _ in 0..TCP_TABLE_MAX_RETRIES {
         let mut size: u32 = 0;
 
         // First call (pTcpTable = NULL): per documentation this always returns
         // ERROR_INSUFFICIENT_BUFFER and fills pdwSize with the required bytes.
-        let ret = unsafe {
-            GetExtendedTcpTable(None, &mut size, false, af, TCP_TABLE_OWNER_PID_LISTENER, 0)
-        };
+        let ret = unsafe { GetExtendedTcpTable(None, &mut size, false, af, class, 0) };
         if ret != ERROR_INSUFFICIENT_BUFFER.0 || size == 0 {
             return None;
         }
@@ -271,7 +291,7 @@ fn fetch_tcp_table(af: u32) -> Option<Vec<u64>> {
                 &mut size,
                 false,
                 af,
-                TCP_TABLE_OWNER_PID_LISTENER,
+                class,
                 0,
             )
         };
@@ -327,9 +347,11 @@ impl OwnerPidRow for MIB_TCP6ROW_OWNER_PID {
     }
 }
 
-/// Search for a listening PID on `port` in an owner-PID TCP table.
-fn find_listener<Row: OwnerPidRow>(port: u16) -> Option<u32> {
-    let buffer = fetch_tcp_table(Row::AF)?;
+fn find_tcp_owner<Row: OwnerPidRow>(
+    class: TCP_TABLE_CLASS,
+    matches: impl Fn(&Row) -> bool,
+) -> Option<u32> {
+    let buffer = fetch_tcp_table(Row::AF, class)?;
     let buf_bytes = buffer.len() * 8;
     let row_size = std::mem::size_of::<Row>();
 
@@ -346,11 +368,62 @@ fn find_listener<Row: OwnerPidRow>(port: u16) -> Option<u32> {
         };
 
         // PID 0 is System Idle Process; never treat it as a valid listener owner.
-        if row.local_port() == port && row.owning_pid() != 0 {
+        if matches(&row) && row.owning_pid() != 0 {
             return Some(row.owning_pid());
         }
     }
     None
+}
+
+fn connection_owner(server: SocketAddr, client: SocketAddr) -> Option<u32> {
+    match (server, client) {
+        (SocketAddr::V4(server), SocketAddr::V4(client)) => {
+            find_tcp_owner::<MIB_TCPROW_OWNER_PID>(TCP_TABLE_OWNER_PID_CONNECTIONS, |row| {
+                row.dwState == MIB_TCP_STATE_ESTAB.0 as u32
+                    && Ipv4Addr::from(row.dwLocalAddr.to_ne_bytes()) == *server.ip()
+                    && Ipv4Addr::from(row.dwRemoteAddr.to_ne_bytes()) == *client.ip()
+                    && row.local_port() == server.port()
+                    && u16::from_be(row.dwRemotePort as u16) == client.port()
+            })
+        }
+        (SocketAddr::V6(server), SocketAddr::V6(client)) => {
+            find_tcp_owner::<MIB_TCP6ROW_OWNER_PID>(TCP_TABLE_OWNER_PID_CONNECTIONS, |row| {
+                row.dwState == MIB_TCP_STATE_ESTAB.0 as u32
+                    && Ipv6Addr::from(row.ucLocalAddr) == *server.ip()
+                    && Ipv6Addr::from(row.ucRemoteAddr) == *client.ip()
+                    && u32::from_be(row.dwLocalScopeId) == server.scope_id()
+                    && u32::from_be(row.dwRemoteScopeId) == client.scope_id()
+                    && row.local_port() == server.port()
+                    && u16::from_be(row.dwRemotePort as u16) == client.port()
+            })
+        }
+        _ => None,
+    }
+}
+
+#[cfg(test)]
+#[test]
+fn dashboard_connection_rejects_a_peer_outside_the_job() -> crate::error::Result<()> {
+    use std::net::{TcpListener, TcpStream};
+
+    let job = JobObject::create_kill_on_close()?;
+    for host in ["127.0.0.1", "::1"] {
+        let addr = |error: std::io::Error| crate::error::AppError::io(error.to_string());
+        let listener = TcpListener::bind((host, 0)).map_err(addr)?;
+        let server_addr = listener.local_addr().map_err(addr)?;
+        let _client = TcpStream::connect(server_addr).map_err(addr)?;
+        let (_server, client_addr) = listener.accept().map_err(addr)?;
+        assert_eq!(
+            connection_owner(server_addr, client_addr),
+            Some(std::process::id())
+        );
+        assert!(!job.owns_connection(server_addr, client_addr));
+    }
+    Ok(())
+}
+
+fn find_listener<Row: OwnerPidRow>(port: u16) -> Option<u32> {
+    find_tcp_owner::<Row>(TCP_TABLE_OWNER_PID_LISTENER, |row| row.local_port() == port)
 }
 
 /// Get PID listening on the given port via Windows API (checks both IPv4 and IPv6).

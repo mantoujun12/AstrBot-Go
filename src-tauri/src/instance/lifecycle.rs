@@ -132,6 +132,8 @@ pub struct LaunchResult {
     pub dashboard_enabled: bool,
     #[cfg(target_os = "windows")]
     pub job_object: crate::process::JobObject,
+    #[cfg(target_os = "windows")]
+    pub launch_exited: std::sync::Arc<std::sync::atomic::AtomicBool>,
 }
 
 fn cancel_startup_due_to_shutdown(
@@ -389,11 +391,17 @@ pub async fn launch_instance(
     // Wait for child process in background and report early-exit signal
     let instance_id_wait = instance_id.to_string();
     let (exit_tx, mut exit_rx) = oneshot::channel::<std::result::Result<ExitStatus, String>>();
+    #[cfg(target_os = "windows")]
+    let launch_exited = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
+    #[cfg(target_os = "windows")]
+    let wait_exited = std::sync::Arc::clone(&launch_exited);
     tokio::spawn(async move {
         let wait_result = child
             .wait()
             .await
             .map_err(|e| format!("Failed to wait for process exit: {}", e));
+        #[cfg(target_os = "windows")]
+        wait_exited.store(true, std::sync::atomic::Ordering::Release);
         match &wait_result {
             Ok(status) => log::info!(
                 "Instance {} process exited (status: {})",
@@ -476,6 +484,8 @@ pub async fn launch_instance(
                 dashboard_enabled,
                 #[cfg(target_os = "windows")]
                 job_object,
+                #[cfg(target_os = "windows")]
+                launch_exited,
             })
         }
         exit_result = &mut exit_rx => {

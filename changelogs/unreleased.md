@@ -24,6 +24,7 @@
 - Prevent instance discovery from launching an untrusted executable lookup tool.
 - Restrict instance configuration file permissions on Unix when saving or copying configurations.
 - Prevent dashboard chat from reusing a cached sign-in token after the dashboard address or credentials change.
+- Verify the local dashboard connection on Windows before sending automatic sign-in credentials.
 
 ## 中文
 
@@ -51,3 +52,4 @@
 - 防止实例发现运行不可信的可执行文件查找工具。
 - 在 Unix 上保存或复制实例配置时，限制配置文件的访问权限。
 - 修复控制面板地址或凭据更改后，聊天仍可能复用旧登录令牌的问题。
+- 在 Windows 上发送自动登录凭据前，验证本地仪表盘连接。
