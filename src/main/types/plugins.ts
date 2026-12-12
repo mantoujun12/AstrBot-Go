@@ -5,6 +5,7 @@
  */
 
 export interface PluginMarketCategory {
+  id: string;
   name: string;
   icon: string;
 }

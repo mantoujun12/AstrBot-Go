@@ -40,6 +40,7 @@ const BACKUP_PREFIX: &str = ".plugin-backup-";
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct PluginMarketCategory {
+    pub id: String,
     pub name: String,
     pub icon: String,
 }
@@ -105,6 +106,7 @@ pub async fn fetch_market_page(
     page_size: i64,
     search: Option<&str>,
     category: Option<&str>,
+    sort: Option<&str>,
 ) -> Result<PluginMarketPage> {
     let page = page.max(1);
     let page_size = page_size.clamp(1, MARKET_MAX_PAGE_SIZE);
@@ -121,6 +123,12 @@ pub async fn fetch_market_page(
         }
         if let Some(category) = category.map(str::trim).filter(|s| !s.is_empty()) {
             pairs.append_pair("category", category);
+        }
+        if let Some(sort) = sort
+            .map(str::trim)
+            .filter(|s| matches!(*s, "downloads" | "stars" | "updated"))
+        {
+            pairs.append_pair("sort", sort);
         }
     }
 
