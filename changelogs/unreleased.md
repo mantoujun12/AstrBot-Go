@@ -18,6 +18,7 @@
 - Prevent malformed HTML attributes in chat replies and reasoning from becoming inline event handlers.
 - Prevent custom npm registry settings from being interpreted as commands in Windows Node.js wrappers.
 - Prevent Windows data directory names from being interpreted as commands by the Node.js PowerShell wrappers.
+- Restrict Unix Node.js wrappers to their owner to protect private npm registry settings.
 
 ## 中文
 
@@ -39,3 +40,4 @@
 - 防止聊天回复和推理内容中的异常 HTML 属性被解析为内联事件处理程序。
 - 防止 Windows 下的 Node.js 包装脚本将自定义 npm 镜像源设置解释为命令。
 - 防止 Node.js PowerShell 包装脚本将 Windows 数据目录名称解释为命令。
+- 将 Unix 上 Node.js 包装脚本的访问权限限制为仅所有者可用，以保护私有 npm 软件源设置。
