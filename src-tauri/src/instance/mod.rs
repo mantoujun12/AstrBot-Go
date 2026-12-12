@@ -34,7 +34,7 @@ pub use skills::{
     InstancePluginSkill, InstanceSkill, SkillDirEntry, SkillFileRequest, SkillZipInstall,
 };
 
-pub(crate) use health::check_instance_health;
+pub(crate) use health::{available_disk_bytes, check_instance_health, DISK_CRITICAL_BYTES};
 
 // Re-export CRUD operations
 pub use crud::{create_instance, delete_instance, list_instances, update_instance};

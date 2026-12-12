@@ -23,13 +23,19 @@ pub(crate) fn unique_sibling_path(path: &Path, tag: &str) -> Result<PathBuf> {
 
 /// Create a new unique sibling file, retrying if a UUID collides.
 pub(crate) fn create_unique_sibling_file(path: &Path, tag: &str) -> Result<(PathBuf, File)> {
+    create_unique_sibling_file_with_options(path, tag, OpenOptions::new())
+}
+
+/// Create a unique sibling file with caller-specified creation options.
+pub(crate) fn create_unique_sibling_file_with_options(
+    path: &Path,
+    tag: &str,
+    mut options: OpenOptions,
+) -> Result<(PathBuf, File)> {
+    options.write(true).create_new(true);
     for _ in 0..8 {
         let candidate = unique_sibling_path(path, tag)?;
-        match OpenOptions::new()
-            .write(true)
-            .create_new(true)
-            .open(&candidate)
-        {
+        match options.open(&candidate) {
             Ok(file) => return Ok((candidate, file)),
             Err(error) if error.kind() == io::ErrorKind::AlreadyExists => {}
             Err(error) => {
