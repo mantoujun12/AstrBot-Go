@@ -17,6 +17,7 @@
 - Keep chat attachments and clipboard uploads bound to their original instance when switching instances.
 - Prevent malformed HTML attributes in chat replies and reasoning from becoming inline event handlers.
 - Prevent custom npm registry settings from being interpreted as commands in Windows Node.js wrappers.
+- Prevent Windows data directory names from being interpreted as commands by the Node.js PowerShell wrappers.
 
 ## 中文
 
@@ -37,3 +38,4 @@
 - 切换实例时，聊天附件和剪贴板上传仅发送到原实例。
 - 防止聊天回复和推理内容中的异常 HTML 属性被解析为内联事件处理程序。
 - 防止 Windows 下的 Node.js 包装脚本将自定义 npm 镜像源设置解释为命令。
+- 防止 Node.js PowerShell 包装脚本将 Windows 数据目录名称解释为命令。
