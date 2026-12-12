@@ -5,6 +5,7 @@
 //! the instance must be stopped because AstrBot caches this data in memory.
 
 use super::AppState;
+use crate::config::load_config;
 use crate::error::{AppError, Result};
 use crate::i18n::current_locale;
 use crate::instance::data_manage;
@@ -219,8 +220,9 @@ pub async fn install_instance_plugin(
 ) -> Result<InstancePlugin> {
     let _guard = state.process_manager.acquire_guard(&instance_id)?;
     let data_dir = data_dir_of(&instance_id)?;
-    let client = state.download_client()?;
-    plugins::install_plugin(&client, &data_dir, &request).await
+    let config = load_config()?;
+    let proxy = crate::network_config::proxy_settings(config.as_ref())?;
+    plugins::install_plugin(proxy, &data_dir, &request).await
 }
 
 #[tauri::command]

@@ -22,7 +22,10 @@ use crate::i18n::current_locale;
 use crate::instance::data_manage::{db_err, ensure_table, open_db};
 use crate::utils::fs_ops::{replace_dir_with_backup, DirReplaceError, DirRollback};
 use crate::utils::log_redact;
-use crate::utils::net::{ensure_success_status, fetch_json, send_get_opt};
+use crate::utils::net::{
+    build_https_download_client_with_proxy, ensure_success_status, fetch_json, send_get_opt,
+};
+use crate::utils::proxy::ProxySettings;
 
 /// Official AstrBot plugin market (AstrBot Cloud).
 const MARKET_URL: &str = "https://cloud.astrbot.app/api/v1/market/plugins";
@@ -422,7 +425,7 @@ fn forget_disabled_marker(data_dir: &Path, dir_name: &str) {
 /// identity, and an existing directory is only replaced when it is the same
 /// plugin.
 pub async fn install_plugin(
-    client: &Client,
+    proxy: Option<ProxySettings>,
     data_dir: &Path,
     request: &PluginInstallRequest,
 ) -> Result<InstancePlugin> {
@@ -434,6 +437,7 @@ pub async fn install_plugin(
             current_locale().plugin_download_url_not_https(),
         ));
     }
+    let client = build_https_download_client_with_proxy(proxy)?;
 
     let staging = data_dir
         .join("plugins")
@@ -441,7 +445,7 @@ pub async fn install_plugin(
     fs::create_dir_all(&staging)
         .map_err(|e| AppError::io(current_locale().staging_create_failed(&e.to_string())))?;
     let zip_path = staging.join("plugin.zip");
-    if let Err(error) = download_archive(client, download_url, &zip_path).await {
+    if let Err(error) = download_archive(&client, download_url, &zip_path).await {
         // The staging dir holds the partial zip; leaving it behind would
         // accumulate garbage next to the plugins.
         let _ = fs::remove_dir_all(&staging);
@@ -563,14 +567,6 @@ async fn download_archive(client: &Client, url: &str, dest: &Path) -> Result<()>
     ensure_success_status(&resp, |detail| {
         AppError::network(current_locale().plugin_download_http(&detail))
     })?;
-    // `send_get_opt` follows `Location` hops without re-checking the scheme,
-    // so a redirect could downgrade the transfer to plain HTTP. Only the
-    // final scheme is asserted; custom mirror hosts stay supported.
-    if resp.url().scheme() != "https" {
-        return Err(AppError::network(
-            current_locale().plugin_download_url_not_https(),
-        ));
-    }
 
     let mut file = fs::File::create(dest).map_err(|e| {
         AppError::io(current_locale().plugin_download_file_create_failed(&e.to_string()))

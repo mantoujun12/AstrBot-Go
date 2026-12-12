@@ -480,11 +480,24 @@ pub(crate) fn build_download_client_with_redirect_policy(
     proxy: Option<ProxySettings>,
     policy: Policy,
 ) -> Result<Client> {
-    build_client_builder(proxy)?
+    build_download_client_builder(proxy)?
         .redirect(policy)
-        .connect_timeout(Duration::from_secs(30))
         .build()
         .map_err(|e| AppError::network(current_locale().http_client_build_failed(&e.to_string())))
+}
+
+/// Apply HTTPS to both automatic redirects and requests issued by the manual redirect loop.
+pub(crate) fn build_https_download_client_with_proxy(
+    proxy: Option<ProxySettings>,
+) -> Result<Client> {
+    build_download_client_builder(proxy)?
+        .https_only(true)
+        .build()
+        .map_err(|e| AppError::network(current_locale().http_client_build_failed(&e.to_string())))
+}
+
+fn build_download_client_builder(proxy: Option<ProxySettings>) -> Result<reqwest::ClientBuilder> {
+    Ok(build_client_builder(proxy)?.connect_timeout(Duration::from_secs(30)))
 }
 
 fn build_reqwest_proxy(
@@ -626,6 +639,14 @@ pub(crate) async fn check_url(client: &Client, url: &str) -> Result<()> {
 #[cfg(test)]
 mod probe_tests {
     use super::*;
+
+    #[tokio::test]
+    async fn https_download_client_rejects_plain_http_before_connecting() -> Result<()> {
+        let client = build_https_download_client_with_proxy(None)?;
+        let result = send_get_opt(&client, "http://127.0.0.1:0/", false, Some(PROBE_TIMEOUT)).await;
+        assert!(matches!(result, Err(error) if error.is_builder()));
+        Ok(())
+    }
 
     #[test]
     fn extract_wheel_url_prefers_pure_python_wheel() {
