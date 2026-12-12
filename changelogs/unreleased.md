@@ -20,6 +20,7 @@
 - Prevent Windows data directory names from being interpreted as commands by the Node.js PowerShell wrappers.
 - Restrict Unix Node.js wrappers to their owner to protect private npm registry settings.
 - Mask initial dashboard passwords in instance logs and diagnostic bundles.
+- Prevent a cleared proxy password from being reused if keychain deletion fails.
 
 ## 中文
 
@@ -43,3 +44,4 @@
 - 防止 Node.js PowerShell 包装脚本将 Windows 数据目录名称解释为命令。
 - 将 Unix 上 Node.js 包装脚本的访问权限限制为仅所有者可用，以保护私有 npm 软件源设置。
 - 在实例日志和诊断包中遮盖 WebUI 初始密码。
+- 防止钥匙串删除失败时继续使用已清除的代理密码。
