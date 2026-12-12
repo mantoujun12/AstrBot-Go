@@ -1,6 +1,5 @@
 // Ported from AstrBot dashboard (MIT, CodedThemes); see src/chatui/LICENSE.
-import { computed, ref, shallowRef } from "vue";
-import { getChatInstance } from "@/api/adapter";
+import { computed, onScopeDispose, ref, shallowRef, watch, type Ref } from "vue";
 import { useModuleI18n } from "@/i18n/composables";
 import {
   uploadChatFile,
@@ -50,8 +49,11 @@ async function fileToBase64(file: File): Promise<string> {
   return btoa(binary);
 }
 
-export function useMediaHandling() {
+export function useMediaHandling(instance: Ref<string | null> | undefined) {
   const { tm } = useModuleI18n("features/chat");
+  // The host mounts a fresh Chat for each target. Pending work belongs to this mount.
+  const instanceId = instance?.value;
+  let disposed = false;
   const stagedFiles = ref<StagedFileInfo[]>([]);
   const failedUploads = shallowRef<FailedUploadEntry[]>([]);
   const activeUploads = shallowRef<ActiveUploadEntry[]>([]);
@@ -94,6 +96,7 @@ export function useMediaHandling() {
   async function uploadStagedFile(
     file: File,
   ): Promise<StagedFileInfo | undefined> {
+    if (!instanceId || disposed) return undefined;
     const signature = fileSignature(file);
     if (isDuplicate(signature)) return undefined;
     if (file.size > MAX_UPLOAD_BYTES) {
@@ -108,31 +111,45 @@ export function useMediaHandling() {
     activeUploads.value = [...activeUploads.value, entry];
     try {
       const base64 = await fileToBase64(file);
-      const uploaded = await uploadChatFile(getChatInstance(), {
+      if (disposed) return undefined;
+      const uploaded = await uploadChatFile(instanceId, {
         filename: file.name,
         contentType: file.type || "application/octet-stream",
         base64,
       });
+      if (disposed) return undefined;
       return stageUploaded(file, uploaded, signature);
     } catch (error) {
+      if (disposed) return undefined;
       failedUploads.value = [
         ...failedUploads.value,
         { file, signature, error: toUserMessage(error) },
       ];
       return undefined;
     } finally {
-      activeUploads.value = activeUploads.value.filter((item) => item !== entry);
+      if (!disposed) {
+        activeUploads.value = activeUploads.value.filter((item) => item !== entry);
+      }
     }
   }
 
-  async function handlePaste(event: ClipboardEvent): Promise<void> {
+  async function handleFilesSelected(files: FileList | File[]): Promise<void> {
+    for (const file of Array.from(files)) {
+      if (disposed) break;
+      await uploadStagedFile(file);
+    }
+  }
+
+  function handlePaste(event: ClipboardEvent): Promise<void> | undefined {
     const items = event.clipboardData?.items;
-    if (!items) return;
+    if (!items || !instanceId || disposed) return;
+    const files: File[] = [];
     for (const item of items) {
       if (!item.type.startsWith("image/")) continue;
       const file = item.getAsFile();
-      if (file) await uploadStagedFile(file);
+      if (file) files.push(file);
     }
+    return handleFilesSelected(files);
   }
 
   function revokePreview(file: StagedFileInfo): void {
@@ -192,8 +209,14 @@ export function useMediaHandling() {
   }
 
   function cleanupMediaCache(): void {
+    disposed = true;
+    activeUploads.value = [];
+    failedUploads.value = [];
     clearStaged();
   }
+
+  if (instance) watch(instance, cleanupMediaCache, { flush: "sync" });
+  onScopeDispose(cleanupMediaCache);
 
   const stagedImagesUrl = computed(() =>
     stagedFiles.value
@@ -216,8 +239,7 @@ export function useMediaHandling() {
     stagedNonImageFiles,
     failedUploadViews,
     activeUploadViews,
-    processAndUploadImage: uploadStagedFile,
-    processAndUploadFile: uploadStagedFile,
+    handleFilesSelected,
     handlePaste,
     removeImage,
     removeAudio,
@@ -225,6 +247,5 @@ export function useMediaHandling() {
     retryFailedUpload,
     discardFailedUpload,
     clearStaged,
-    cleanupMediaCache,
   };
 }

@@ -21,8 +21,8 @@ import { useTaskStore } from "../stores/tasks";
 import { showErrorToast } from "../stores/toast";
 import type { InstanceStatus, TaskKind, TaskStatus } from "../types/launcher";
 import {
+  instanceWebuiSessionOrigin,
   instanceWebuiUrl,
-  normalizeInstanceHost,
 } from "../utils/instanceWebui";
 import {
   registerEmbeddedWebuiFrame,
@@ -155,12 +155,24 @@ const sessionToastShown = ref(false);
 async function injectWebuiSession(): Promise<void> {
   const target = instance.value;
   const frame = iframeRef.value;
-  if (!target || !frame || target.state !== "running") {
+  if (!target || !frame || !showIframe.value) {
     return;
   }
-  const frameOrigin = `http://${normalizeInstanceHost(target.configured_host)}:${target.port}`;
   try {
+    const frameOrigin = instanceWebuiSessionOrigin(target);
+    if (frameOrigin === null) {
+      return;
+    }
+    const frameUrl = webuiUrl.value;
     const session = await getWebuiSession(target.id);
+    if (
+      iframeRef.value !== frame ||
+      !showIframe.value ||
+      instance.value?.id !== target.id ||
+      webuiUrl.value !== frameUrl
+    ) {
+      return;
+    }
     frame.contentWindow?.postMessage(
       {
         type: "astrbot-go-webui-session",

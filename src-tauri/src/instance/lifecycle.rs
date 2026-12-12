@@ -27,7 +27,7 @@ use crate::process::{
 use crate::utils::log_bus as log_channel;
 use crate::utils::log_level::classify_log_line;
 use crate::utils::log_persist::{self, DIAGNOSTIC_TAIL_LINES};
-use crate::utils::log_redact;
+use crate::utils::log_redact::{self, DEFAULT_PASSWORD_LABEL};
 use crate::utils::paths::{
     get_instance_core_dir, get_instance_venv_dir, get_uv_cache_dir, get_venv_python,
 };
@@ -38,7 +38,6 @@ use crate::process::STARTUP_TIMEOUT_SECS;
 
 const STARTUP_COMPLETION_MARKERS: &[&str] = &["AstrBot started.", "AstrBot 启动完成"];
 const DEFAULT_USERNAME_LABEL: &str = "Initial username";
-const DEFAULT_PASSWORD_LABEL: &str = "Initial password";
 const DEFAULT_EXPECTED_USERNAME: &str = "astrbot";
 const CREDENTIAL_VALUE_PREFIXES: &[&str] = &[":", "："];
 #[derive(Clone, Serialize)]
@@ -428,6 +427,8 @@ pub async fn launch_instance(
         let mut credentials_detector = DefaultCredentialsDetector::default();
         while let Ok(Some(line)) = stdout_reader.next_line().await {
             let level = classify_log_line(&line, false);
+            // The log bus masks passwords before sending to any log sink.
+            // Only the credential notification below needs the original value.
             log_channel::emit_log(&instance_id_stdout, level, &line);
             if let Some(credentials) =
                 credentials_detector.push_line(&instance_id_stdout, &instance_name, &line)

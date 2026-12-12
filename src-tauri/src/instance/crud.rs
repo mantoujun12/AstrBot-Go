@@ -1,6 +1,6 @@
 //! Instance CRUD operations.
 
-use tauri::AppHandle;
+use tauri::{AppHandle, Manager as _};
 
 use super::deploy::{
     deploy_instance_core_with_version, emit_progress, ensure_webui_for_version_after_restore,
@@ -12,6 +12,7 @@ use crate::config::{
 };
 use crate::error::{AppError, Result};
 use crate::i18n::current_locale;
+use crate::network::dashboard_chat::DashboardAuthState;
 use crate::process::{InstanceRuntimeInfo, InstanceState, ProcessManager};
 use crate::utils::log_redact;
 use crate::utils::paths::{get_instance_core_dir, get_instance_dir, get_instance_venv_dir};
@@ -71,17 +72,26 @@ fn update_instance_config(
     auto_restart_notify: Option<bool>,
     dashboard_username: Option<&str>,
     dashboard_password: Option<&str>,
+    app_handle: &AppHandle,
 ) -> Result<()> {
     let id = instance_id.to_string();
     let name_owned = name.map(ToOwned::to_owned);
     let version_owned = version.map(ToOwned::to_owned);
     let host_owned = host.map(normalize_instance_host);
 
-    with_manifest_mut(move |manifest| {
+    let auth_changed = with_manifest_mut(move |manifest| {
         let instance = manifest
             .instances
             .get_mut(&id)
             .ok_or_else(|| AppError::instance_not_found(&id))?;
+
+        let auth_changed = host_owned
+            .as_ref()
+            .is_some_and(|host| *host != instance.host)
+            || port.is_some_and(|port| port != instance.port)
+            || dashboard_username
+                .is_some_and(|username| username.trim() != instance.dashboard_username)
+            || dashboard_password.is_some();
 
         if let Some(ref n) = name_owned {
             instance.name = n.clone();
@@ -108,8 +118,14 @@ fn update_instance_config(
             instance.auto_restart_notify = v;
         }
         apply_dashboard_credentials(&id, instance, dashboard_username, dashboard_password);
-        Ok(())
-    })
+        Ok(auth_changed)
+    })?;
+    if auth_changed {
+        app_handle
+            .state::<DashboardAuthState>()
+            .invalidate(instance_id);
+    }
+    Ok(())
 }
 
 pub(super) fn normalize_instance_host(host: &str) -> String {
@@ -410,6 +426,7 @@ pub async fn update_instance(
             auto_restart_notify,
             dashboard_username,
             dashboard_password,
+            app_handle,
         )?;
 
         emit_progress(
@@ -434,6 +451,7 @@ pub async fn update_instance(
             auto_restart_notify,
             dashboard_username,
             dashboard_password,
+            app_handle,
         )
     }
 }
