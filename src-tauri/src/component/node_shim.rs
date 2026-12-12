@@ -102,7 +102,11 @@ fn generate_sh_shim(
     env_vars: &[(OsString, OsString)],
     path_dirs: &[PathBuf],
 ) -> Result<()> {
+    use std::io::Write as _;
     use std::os::unix::ffi::OsStrExt as _;
+    use std::os::unix::fs::{OpenOptionsExt as _, PermissionsExt as _};
+
+    use crate::utils::fs_ops::unique_sibling_path;
 
     let mut script = String::from("#!/bin/sh\n");
 
@@ -136,16 +140,33 @@ fn generate_sh_shim(
     ));
 
     let path = shim_dir.join(tool);
-    std::fs::write(&path, &script).map_err(|e| {
-        AppError::io(format!(
+    // The script may contain private registry settings. Write to a new
+    // owner-only file, then replace the old shim without reusing its mode.
+    let temp = unique_sibling_path(&path, "shim")?;
+    let mut file = std::fs::OpenOptions::new()
+        .write(true)
+        .create_new(true)
+        .mode(0o600)
+        .open(&temp)
+        .map_err(|e| {
+            AppError::io(format!(
+                "Failed to create shim {}: {}",
+                log_redact::path_name(&path),
+                e
+            ))
+        })?;
+    if let Err(e) = file
+        .write_all(script.as_bytes())
+        .and_then(|()| file.set_permissions(std::fs::Permissions::from_mode(0o700)))
+        .and_then(|()| std::fs::rename(&temp, &path))
+    {
+        let _ = std::fs::remove_file(&temp);
+        return Err(AppError::io(format!(
             "Failed to write shim {}: {}",
             log_redact::path_name(&path),
             e
-        ))
-    })?;
-
-    // chmod +x
-    set_executable(&path)?;
+        )));
+    }
 
     Ok(())
 }
@@ -247,25 +268,42 @@ fn shell_escape(s: &str) -> String {
     s.replace('\'', "'\\''")
 }
 
-#[cfg(not(target_os = "windows"))]
-fn set_executable(path: &std::path::Path) -> Result<()> {
+#[cfg(all(test, unix))]
+mod tests {
+    use super::*;
+    use std::fs;
     use std::os::unix::fs::PermissionsExt as _;
-    let mut perms = std::fs::metadata(path)
-        .map_err(|e| {
-            AppError::io(format!(
-                "Failed to read permissions for {}: {}",
-                log_redact::path_name(path),
-                e
-            ))
-        })?
-        .permissions();
-    perms.set_mode(0o755);
-    std::fs::set_permissions(path, perms).map_err(|e| {
-        AppError::io(format!(
-            "Failed to set permissions for {}: {}",
-            log_redact::path_name(path),
-            e
-        ))
-    })?;
-    Ok(())
+    use std::path::Path;
+
+    #[test]
+    fn unix_shim_is_private_on_creation_and_legacy_replacement() -> Result<()> {
+        let dir = std::env::temp_dir().join(format!("astrbot-node-shim-{}", uuid::Uuid::new_v4()));
+        fs::create_dir(&dir)?;
+        let result = (|| -> Result<_> {
+            let path = dir.join("npm");
+            let registry = "https://example.invalid/private-registry";
+            let env_vars = [("npm_config_registry".into(), registry.into())];
+            let real_bin = Path::new("/bin/sh");
+
+            generate_sh_shim(&dir, "npm", real_bin, &env_vars, &[])?;
+            let new_mode = fs::metadata(&path)?.permissions().mode() & 0o777;
+
+            fs::write(&path, "old wrapper")?;
+            fs::set_permissions(&path, fs::Permissions::from_mode(0o755))?;
+            generate_sh_shim(&dir, "npm", real_bin, &env_vars, &[])?;
+            let replaced_mode = fs::metadata(&path)?.permissions().mode() & 0o777;
+            let output = std::process::Command::new(&path)
+                .args(["-c", r#"printf '%s' "$npm_config_registry""#])
+                .output()?;
+            Ok((new_mode, replaced_mode, output))
+        })();
+        let cleanup = fs::remove_dir_all(&dir);
+        let (new_mode, replaced_mode, output) = result?;
+        cleanup?;
+        assert_eq!(new_mode, 0o700);
+        assert_eq!(replaced_mode, 0o700);
+        assert!(output.status.success());
+        assert_eq!(output.stdout, b"https://example.invalid/private-registry");
+        Ok(())
+    }
 }
