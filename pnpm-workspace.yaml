@@ -1,2 +1,4 @@
 allowBuilds:
   '@parcel/watcher': true
+patchedDependencies:
+  stream-markdown-parser@1.2.33: patches/stream-markdown-parser@1.2.33.patch
