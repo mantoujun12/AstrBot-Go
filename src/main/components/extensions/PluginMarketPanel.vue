@@ -3,7 +3,6 @@ import { computed, onBeforeUnmount, ref, watch } from "vue";
 import { useI18n } from "vue-i18n";
 import ConfirmDialog from "../common/ConfirmDialog.vue";
 import EmptyState from "../common/EmptyState.vue";
-import TargetInstanceList from "./TargetInstanceList.vue";
 import faviconUrl from "../../assets/favicon.svg";
 import { openExternalUrl } from "../../services/app";
 import { toUserMessage } from "../../services/errors";
@@ -12,20 +11,26 @@ import {
   installInstancePlugin,
   listInstancePlugins,
 } from "../../services/plugins";
-import { useLauncherStore } from "../../stores/launcher";
 import { showErrorToast, showToast } from "../../stores/toast";
 import { isSamePlugin } from "../../utils/plugins";
-import type { InstanceStatus } from "../../types/launcher";
-import type { PluginMarketItem } from "../../types/plugins";
+import type { InstancePlugin, PluginMarketItem } from "../../types/plugins";
+
+type MarketSort = "default" | "downloads" | "stars" | "updated";
 
 const MARKET_PAGE_SIZE = 30;
 
-const { t } = useI18n();
-const { instances } = useLauncherStore();
+const props = defineProps<{
+  instanceId: string | null;
+  instanceName: string;
+  canManage: boolean;
+  search: string;
+}>();
 
-const search = ref("");
-const category = ref<string>("");
-const categories = ref<{ name: string; icon: string; count: number }[]>([]);
+const { t } = useI18n();
+
+const category = ref<string>("all");
+const categories = ref<{ id: string; name: string }[]>([]);
+const sort = ref<MarketSort>("default");
 
 const loading = ref(false);
 const error = ref<string | null>(null);
@@ -34,27 +39,31 @@ const total = ref(0);
 const page = ref(1);
 
 const pendingInstall = ref<PluginMarketItem | null>(null);
-const installTarget = ref<string | null>(null);
 const installing = ref(false);
-const preparingTargets = ref(false);
-/** Stopped instances that already have the pending plugin, by instance id. */
-const targetInstalled = ref<Map<string, boolean>>(new Map());
 
-const stoppedInstances = computed<InstanceStatus[]>(() =>
-  instances.value.filter((instance) => instance.state === "stopped"),
-);
+/** Installed plugins of the shared target instance, for card badges. */
+const installedPlugins = ref<InstancePlugin[]>([]);
 
 const totalPages = computed(() =>
   Math.max(1, Math.ceil(total.value / MARKET_PAGE_SIZE)),
 );
 
 const categoryItems = computed(() => [
-  { title: t("plugins.allCategories"), value: "" },
-  ...categories.value.map((entry) => ({
-    title: `${entry.name} (${formatCount(entry.count)})`,
-    value: entry.name,
-  })),
+  { title: t("plugins.allCategories"), value: "all" },
+  ...categories.value.map((entry) => ({ title: entry.name, value: entry.id })),
 ]);
+
+const sortItems = computed<{ title: string; value: MarketSort }[]>(() => [
+  { title: t("plugins.sort.default"), value: "default" },
+  { title: t("plugins.sort.downloads"), value: "downloads" },
+  { title: t("plugins.sort.stars"), value: "stars" },
+  { title: t("plugins.sort.updated"), value: "updated" },
+]);
+
+/** Install is possible only with a selected, stopped target instance. */
+const canInstall = computed(
+  () => props.instanceId !== null && props.canManage && !installing.value,
+);
 
 function pluginTitle(item: PluginMarketItem): string {
   return item.display_name?.trim() || item.name;
@@ -76,16 +85,16 @@ async function load(): Promise<void> {
     const result = await fetchPluginMarket(
       page.value,
       MARKET_PAGE_SIZE,
-      search.value.trim() || undefined,
-      category.value || undefined,
+      props.search.trim() || undefined,
+      category.value === "all" ? undefined : category.value,
+      sort.value === "default" ? undefined : sort.value,
     );
     if (generation !== loadGeneration) {
       return;
     }
     categories.value = result.categories.map((entry) => ({
+      id: entry.id,
       name: entry.name,
-      icon: entry.icon,
-      count: result.category_counts[entry.name] ?? 0,
     }));
     total.value = result.total;
     items.value = result.items;
@@ -102,6 +111,10 @@ async function load(): Promise<void> {
 
 function goToPage(target: number): void {
   page.value = Math.min(Math.max(target, 1), totalPages.value);
+  void load();
+}
+
+function retry(): void {
   void load();
 }
 
@@ -124,44 +137,47 @@ function onLogoError(event: Event): void {
   }
 }
 
-async function confirmInstall(item: PluginMarketItem): Promise<void> {
+async function loadTargetInstalled(): Promise<void> {
+  if (!props.instanceId) {
+    installedPlugins.value = [];
+    return;
+  }
+  try {
+    installedPlugins.value = await listInstancePlugins(props.instanceId);
+  } catch {
+    // Badges are cosmetic; a failed lookup just shows install buttons.
+    installedPlugins.value = [];
+  }
+}
+
+function isInstalled(item: PluginMarketItem): boolean {
+  return installedPlugins.value.some((plugin) => isSamePlugin(plugin, item));
+}
+
+function confirmInstall(item: PluginMarketItem): void {
   if (!item.download_url || installing.value) {
     return;
   }
   pendingInstall.value = item;
-  installTarget.value = null;
-  targetInstalled.value = new Map();
-
-  // Mark the stopped instances that already have this plugin.
-  preparingTargets.value = true;
-  const checks = stoppedInstances.value.map(async (instance) => {
-    try {
-      const installed = await listInstancePlugins(instance.id);
-      targetInstalled.value.set(
-        instance.id,
-        installed.some((plugin) => isSamePlugin(plugin, item)),
-      );
-    } catch {
-      targetInstalled.value.set(instance.id, false);
-    }
-  });
-  await Promise.all(checks);
-  preparingTargets.value = false;
 }
 
 async function performInstall(): Promise<void> {
   const item = pendingInstall.value;
-  const instanceId = installTarget.value;
-  if (!item || !instanceId) {
+  const target = props.instanceId;
+  if (!item || !target || installing.value) {
     return;
   }
   installing.value = true;
   try {
-    await installInstancePlugin(instanceId, {
+    const plugin = await installInstancePlugin(target, {
       download_url: item.download_url ?? "",
     });
     showToast(t("plugins.toasts.installed", { name: pluginTitle(item) }));
     pendingInstall.value = null;
+    installedPlugins.value = [
+      ...installedPlugins.value.filter((entry) => entry.dir_name !== plugin.dir_name),
+      plugin,
+    ];
   } catch (requestError) {
     showErrorToast(requestError);
   } finally {
@@ -169,9 +185,18 @@ async function performInstall(): Promise<void> {
   }
 }
 
+watch(
+  () => props.instanceId,
+  () => {
+    pendingInstall.value = null;
+    void loadTargetInstalled();
+  },
+  { immediate: true },
+);
+
 let searchTimer: ReturnType<typeof setTimeout> | undefined;
 
-watch(search, () => {
+watch(() => props.search, () => {
   clearTimeout(searchTimer);
   searchTimer = setTimeout(() => {
     goToPage(1);
@@ -179,6 +204,10 @@ watch(search, () => {
 });
 
 watch(category, () => {
+  goToPage(1);
+});
+
+watch(sort, () => {
   goToPage(1);
 });
 
@@ -192,25 +221,44 @@ void load();
 <template>
   <div class="plugin-market">
     <div class="plugin-market__filters">
-      <v-text-field
-        v-model="search"
-        :label="t('plugins.search')"
-        prepend-inner-icon="mdi-magnify"
-        variant="outlined"
-        density="compact"
-        hide-details
-        clearable
-        class="plugin-market__search"
-      />
-      <v-select
-        v-model="category"
-        :items="categoryItems"
-        :label="t('plugins.category')"
-        variant="outlined"
-        density="compact"
-        hide-details
-        class="plugin-market__category"
-      />
+      <div class="plugin-market__categories" role="group" :aria-label="t('plugins.category')">
+        <v-chip-group v-model="category" mandatory filter selected-class="text-primary">
+          <v-chip
+            v-for="item in categoryItems"
+            :key="item.value"
+            :value="item.value"
+            size="small"
+            variant="tonal"
+          >
+            {{ item.title }}
+          </v-chip>
+        </v-chip-group>
+      </div>
+      <div class="plugin-market__sort">
+        <v-select
+          v-model="sort"
+          :items="sortItems"
+          :label="t('plugins.sort.label')"
+          variant="outlined"
+          density="compact"
+          hide-details
+          class="plugin-market__sort-select"
+        />
+        <v-tooltip location="top" :text="t('plugins.refresh')">
+          <template #activator="{ props: tooltipProps }">
+            <v-btn
+              v-bind="tooltipProps"
+              icon="mdi-refresh"
+              variant="text"
+              size="small"
+              :loading="loading"
+              :disabled="loading"
+              :aria-label="t('plugins.refresh')"
+              @click="retry()"
+            />
+          </template>
+        </v-tooltip>
+      </div>
     </div>
 
     <v-progress-linear
@@ -228,6 +276,11 @@ void load();
       density="comfortable"
     >
       {{ error }}
+      <template #append>
+        <v-btn variant="text" size="small" color="primary" @click="retry()">
+          {{ t("common.actions.retry") }}
+        </v-btn>
+      </template>
     </v-alert>
     <EmptyState
       v-else-if="items.length === 0"
@@ -271,7 +324,7 @@ void load();
               <p class="plugin-card__author">{{ item.author }}</p>
             </div>
           </div>
-          <p class="plugin-card__desc">{{ item.description }}</p>
+          <p class="plugin-card__desc">{{ item.description || "—" }}</p>
           <div class="plugin-card__meta">
             <span
               class="page-nums plugin-card__stat"
@@ -304,21 +357,38 @@ void load();
             <v-spacer />
             <v-btn
               v-if="item.repository_url"
-              variant="text"
+              variant="tonal"
+              color="primary"
               size="small"
+              prepend-icon="mdi-github"
               :aria-label="t('plugins.openRepo')"
               @click="openRepo(item.repository_url)"
             >
               {{ t("plugins.repo") }}
             </v-btn>
-            <v-btn
-              color="primary"
-              variant="tonal"
-              size="small"
-              :disabled="!item.download_url || installing"
-              @click="confirmInstall(item)"
+            <v-tooltip
+              v-if="!isInstalled(item)"
+              location="top"
+              :text="!instanceId ? t('extensions.noInstance') : t('plugins.instanceRunning')"
+              :disabled="canInstall"
             >
-              {{ t("plugins.install") }}
+              <template #activator="{ props: tooltipProps }">
+                <div>
+                  <v-btn
+                    v-bind="tooltipProps"
+                    color="primary"
+                    variant="flat"
+                    size="small"
+                    :disabled="!canInstall"
+                    @click="confirmInstall(item)"
+                  >
+                    {{ t("plugins.install") }}
+                  </v-btn>
+                </div>
+              </template>
+            </v-tooltip>
+            <v-btn v-else color="success" variant="flat" size="small" disabled>
+              {{ t("plugins.installed") }}
             </v-btn>
           </div>
         </article>
@@ -339,52 +409,45 @@ void load();
       :title="t('plugins.installConfirm.title')"
       :message="
         pendingInstall
-          ? t('plugins.installConfirm.pickInstance', {
+          ? t('plugins.installConfirm.message', {
               name: pluginTitle(pendingInstall),
+              instance: instanceName,
             })
           : ''
       "
       :confirm-label="t('plugins.install')"
-      :confirm-disabled="installTarget === null"
-      :loading="installing || preparingTargets"
+      :confirm-disabled="!instanceId"
+      :loading="installing"
       max-width="520"
       @update:model-value="(value: boolean) => !value && (pendingInstall = null)"
       @confirm="performInstall"
-    >
-      <TargetInstanceList
-        :instances="instances"
-        v-model="installTarget"
-      >
-        <template #append="{ instance }">
-          <v-chip
-            v-if="targetInstalled.get(instance.id)"
-            size="x-small"
-            variant="tonal"
-            color="success"
-          >
-            {{ t("plugins.installed") }}
-          </v-chip>
-        </template>
-      </TargetInstanceList>
-    </ConfirmDialog>
+    />
   </div>
 </template>
 
 <style scoped>
 .plugin-market__filters {
   display: flex;
+  align-items: center;
   gap: 12px;
   flex-wrap: wrap;
   margin-bottom: 12px;
 }
 
-.plugin-market__search {
-  flex: 1 1 220px;
+.plugin-market__categories {
+  flex: 1 1 320px;
+  min-width: 0;
 }
 
-.plugin-market__category {
-  flex: 1 1 200px;
-  max-width: 280px;
+.plugin-market__sort {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  flex: 0 0 auto;
+}
+
+.plugin-market__sort-select {
+  width: 180px;
 }
 
 .plugin-market__progress {
