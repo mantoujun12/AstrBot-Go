@@ -18,7 +18,7 @@ use semver::Version;
 use serde::{Deserialize, Serialize};
 
 use super::types::ComponentId;
-use super::{nodejs, python, uv, version};
+use super::{common, nodejs, python, uv, version};
 use crate::config::{load_config, AppConfig};
 use crate::error::{AppError, Result};
 use crate::github::fetch_python_releases;
@@ -366,10 +366,7 @@ fn gather_installed_versions() -> InstalledVersions {
     }
 }
 
-pub async fn check_component_updates(
-    client: &Client,
-    force_refresh: bool,
-) -> Result<ComponentUpdateCheckResult> {
+pub async fn check_component_updates(force_refresh: bool) -> Result<ComponentUpdateCheckResult> {
     let config = load_config()?;
     let check_enabled = config.check_component_update;
 
@@ -395,10 +392,11 @@ pub async fn check_component_updates(
         });
     }
 
+    let client = common::runtime_client(Some(config.as_ref()))?;
     let (nodejs_latest, uv_latest, python_latest) = tokio::join!(
-        resolve_latest_nodejs(client, config.as_ref(), force_refresh),
-        resolve_latest_uv(client, force_refresh),
-        resolve_latest_python(client, config.as_ref(), force_refresh),
+        resolve_latest_nodejs(&client, config.as_ref(), force_refresh),
+        resolve_latest_uv(&client, force_refresh),
+        resolve_latest_python(&client, config.as_ref(), force_refresh),
     );
 
     Ok(ComponentUpdateCheckResult {

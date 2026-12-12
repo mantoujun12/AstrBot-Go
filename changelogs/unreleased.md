@@ -26,6 +26,7 @@
 - Prevent dashboard chat from reusing a cached sign-in token after the dashboard address or credentials change.
 - Verify the local dashboard connection on Windows before sending automatic sign-in credentials.
 - Require HTTPS at every redirect hop when installing or updating plugins.
+- Require HTTPS for runtime downloads, including mirrors and redirects.
 
 ## 中文
 
@@ -55,3 +56,4 @@
 - 修复控制面板地址或凭据更改后，聊天仍可能复用旧登录令牌的问题。
 - 在 Windows 上发送自动登录凭据前，验证本地仪表盘连接。
 - 安装或更新插件时，要求每次重定向都使用 HTTPS。
+- 运行组件下载必须使用 HTTPS，包括镜像和重定向。
