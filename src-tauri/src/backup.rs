@@ -15,6 +15,7 @@ use crate::archive::{extract_tar_gz_mapped, extract_zip_mapped, validate_zip_arc
 use crate::config::{load_manifest, with_manifest_mut, BackupInfo, BackupMetadata, InstanceConfig};
 use crate::error::{AppError, Result};
 use crate::i18n::{current_locale, Locale};
+use crate::instance::{available_disk_bytes, DISK_CRITICAL_BYTES};
 use crate::utils::archive_path::parse_entry_rel_path;
 use crate::utils::fs_ops;
 use crate::utils::log_redact;
@@ -29,6 +30,8 @@ const RESTORE_ROLLBACK_PREFIX: &str = ".restore-rollback-";
 const BACKUP_NOTE_MAX_CHARS: usize = 200;
 
 static BACKUP_ARCHIVE_LOCK: Lazy<Mutex<()>> = Lazy::new(|| Mutex::new(()));
+// Concurrent tar restores must not budget the same free space.
+static TAR_RESTORE_LOCK: Mutex<()> = Mutex::new(());
 
 /// Check if a backup path is in tar.gz format.
 fn is_tar_gz(path: &Path) -> bool {
@@ -579,11 +582,25 @@ fn extract_backup_data_to(backup_path: &Path, staging_root: &Path) -> Result<()>
     };
 
     if is_tar_gz(backup_path) {
-        extract_tar_gz_mapped(backup_path, staging_root, routing)
+        let _lock = lock_mutex_recover(&TAR_RESTORE_LOCK, "TAR_RESTORE_LOCK");
+        extract_tar_gz_mapped(
+            backup_path,
+            staging_root,
+            Some(restore_available_bytes),
+            routing,
+        )
     } else {
         extract_zip_mapped(backup_path, staging_root, routing)
     }
     .map_err(|e| AppError::backup(format!("Failed to extract backup: {}", e)))
+}
+
+fn restore_available_bytes(staging_root: &Path) -> Result<u64> {
+    let available = available_disk_bytes(staging_root)
+        .map_err(|e| AppError::io(format!("Could not check restore staging space: {e}")))?;
+    available
+        .checked_sub(DISK_CRITICAL_BYTES)
+        .ok_or_else(|| AppError::io("Not enough free disk space to restore the backup"))
 }
 
 /// Owns the directory swap performed while restoring instance data.
@@ -757,7 +774,7 @@ fn prepare_data_swap(backup_path: &Path, instance_dir: &Path, core_dir: &Path) -
     let staging_root =
         instance_dir.join(format!("{RESTORE_STAGING_PREFIX}{}", uuid::Uuid::new_v4()));
     if let Err(error) = extract_backup_data_to(backup_path, &staging_root) {
-        let _ = fs::remove_dir_all(&staging_root);
+        fs_ops::remove_dir_logged(&staging_root, "restore staging directory");
         return Err(error);
     }
 
@@ -1048,6 +1065,7 @@ mod tests {
             "old"
         );
         assert!(!instance_dir.join("escape.txt").exists());
+        assert_eq!(fs::read_dir(&instance_dir)?.count(), 1);
         Ok(())
     }
 

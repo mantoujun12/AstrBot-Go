@@ -66,8 +66,13 @@ fn create_symlink(
     ))
 }
 
-fn create_hard_link(target: &Path, link_path: &Path) -> Result<()> {
+fn create_hard_link(
+    target: &Path,
+    link_path: &Path,
+    before_copy: impl FnOnce(u64) -> Result<()>,
+) -> Result<()> {
     if let Err(e) = fs::hard_link(target, link_path) {
+        before_copy(fs::metadata(target)?.len())?;
         log::warn!("hard_link failed ({e}), falling back to copy");
         fs::copy(target, link_path).map_err(|e| {
             AppError::io(format!(
@@ -134,7 +139,11 @@ pub(super) fn create_queued_symlinks(pending: Vec<QueuedSymlink>) -> Result<()> 
     Ok(())
 }
 
-pub(super) fn create_hard_link_entry(out_path: &Path, resolved_target: &Path) -> Result<()> {
+pub(super) fn create_hard_link_entry(
+    out_path: &Path,
+    resolved_target: &Path,
+    before_copy: impl FnOnce(u64) -> Result<()>,
+) -> Result<()> {
     let parent = out_path
         .parent()
         .ok_or_else(|| AppError::io("entry has no parent directory"))?;
@@ -144,5 +153,5 @@ pub(super) fn create_hard_link_entry(out_path: &Path, resolved_target: &Path) ->
             log_redact::path_name(parent)
         ))
     })?;
-    create_hard_link(resolved_target, out_path)
+    create_hard_link(resolved_target, out_path, before_copy)
 }
