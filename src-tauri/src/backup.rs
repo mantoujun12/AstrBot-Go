@@ -27,6 +27,10 @@ const RESTORE_STAGING_PREFIX: &str = ".restore-staging-";
 const RESTORE_ROLLBACK_PREFIX: &str = ".restore-rollback-";
 /// Longest accepted backup note, counted in characters rather than bytes.
 const BACKUP_NOTE_MAX_CHARS: usize = 200;
+// Metadata is a small manifest. The TAR budget is separate so preceding entries
+// and GNU/PAX headers can be scanned without removing legacy format support.
+const BACKUP_METADATA_MAX_BYTES: usize = 64 * 1024;
+const TAR_METADATA_SCAN_MAX_BYTES: u64 = 8 * 1024 * 1024;
 
 static BACKUP_ARCHIVE_LOCK: Lazy<Mutex<()>> = Lazy::new(|| Mutex::new(()));
 
@@ -136,6 +140,7 @@ fn write_backup_archive(file: File, metadata: &BackupMetadata, data_dir: &Path) 
 
     let metadata_toml = toml::to_string_pretty(metadata)
         .map_err(|e| AppError::backup(format!("Failed to serialize metadata: {}", e)))?;
+    check_backup_metadata_size(metadata_toml.len())?;
     let options = zip::write::SimpleFileOptions::default();
     writer
         .start_file("backup.toml", options)
@@ -462,9 +467,17 @@ fn read_backup_metadata(backup_path: &Path) -> Result<BackupMetadata> {
 fn read_backup_metadata_tar_gz(backup_path: &Path) -> Result<BackupMetadata> {
     let file = File::open(backup_path)
         .map_err(|e| AppError::backup(format!("Failed to open backup: {}", e)))?;
-    let decoder = GzDecoder::new(file);
-    let mut archive = Archive::new(decoder);
+    // Limit the decompressed stream before tar can buffer extension records or
+    // skip preceding entries. The extra byte distinguishes exhaustion from EOF.
+    let mut archive = Archive::new(GzDecoder::new(file).take(TAR_METADATA_SCAN_MAX_BYTES + 1));
+    let metadata = scan_tar_backup_metadata(&mut archive);
+    if archive.into_inner().limit() == 0 {
+        return Err(AppError::backup("TAR backup metadata scan limit exceeded"));
+    }
+    metadata
+}
 
+fn scan_tar_backup_metadata(archive: &mut Archive<impl io::Read>) -> Result<BackupMetadata> {
     for entry in archive
         .entries()
         .map_err(|e| AppError::backup(e.to_string()))?
@@ -473,12 +486,7 @@ fn read_backup_metadata_tar_gz(backup_path: &Path) -> Result<BackupMetadata> {
         let path = entry.path().map_err(|e| AppError::backup(e.to_string()))?;
 
         if path.to_str() == Some("backup.toml") {
-            let mut content = String::new();
-            entry
-                .read_to_string(&mut content)
-                .map_err(|e| AppError::backup(e.to_string()))?;
-            return toml::from_str(&content)
-                .map_err(|e| AppError::backup(format!("Failed to parse metadata: {}", e)));
+            return parse_backup_metadata(&mut entry);
         }
     }
 
@@ -495,12 +503,26 @@ fn read_backup_metadata_zip(backup_path: &Path) -> Result<BackupMetadata> {
         .by_name("backup.toml")
         .map_err(|e| AppError::backup(format!("backup.toml not found: {}", e)))?;
 
-    let mut content = String::new();
-    entry
-        .read_to_string(&mut content)
-        .map_err(|e| AppError::backup(e.to_string()))?;
+    parse_backup_metadata(&mut entry)
+}
 
-    toml::from_str(&content)
+fn check_backup_metadata_size(size: usize) -> Result<()> {
+    if size > BACKUP_METADATA_MAX_BYTES {
+        return Err(AppError::backup("Backup metadata size limit exceeded"));
+    }
+    Ok(())
+}
+
+fn parse_backup_metadata(reader: impl io::Read) -> Result<BackupMetadata> {
+    let mut content = Vec::new();
+    reader
+        .take(BACKUP_METADATA_MAX_BYTES as u64 + 1)
+        .read_to_end(&mut content)
+        .map_err(|e| AppError::backup(e.to_string()))?;
+    check_backup_metadata_size(content.len())?;
+    let content = std::str::from_utf8(&content).map_err(|e| AppError::backup(e.to_string()))?;
+
+    toml::from_str(content)
         .map_err(|e| AppError::backup(format!("Failed to parse metadata: {}", e)))
 }
 
@@ -994,12 +1016,7 @@ mod tests {
         assert!(path.exists());
         validate_zip_archive(&path)?;
 
-        let file = File::open(&path)?;
-        let mut archive = zip::ZipArchive::new(file)?;
-        let mut entry = archive.by_name("backup.toml")?;
-        let mut content = String::new();
-        entry.read_to_string(&mut content)?;
-        let metadata: BackupMetadata = toml::from_str(&content)?;
+        let metadata = read_backup_metadata(&path)?;
 
         assert_eq!(metadata.instance_id, "inst1");
         assert_eq!(metadata.instance_name, "Test instance");
@@ -1008,6 +1025,84 @@ mod tests {
         assert!(!metadata.auto_generated);
         assert_eq!(metadata.note, "手动备份");
         assert!(!metadata.created_at.is_empty());
+        Ok(())
+    }
+
+    fn append_tar_file(
+        writer: &mut tar::Builder<impl io::Write>,
+        path: &str,
+        data: &[u8],
+    ) -> io::Result<()> {
+        let mut header = tar::Header::new_ustar();
+        header.set_mode(0o644);
+        header.set_size(data.len() as u64);
+        writer.append_data(&mut header, path, data)
+    }
+
+    #[test]
+    fn zip_and_tar_metadata_enforce_the_byte_limit() -> Result<()> {
+        let dir = TestDir::new("metadata-limit")?;
+        let zip_path = dir.path().join("backup.zip");
+        let tar_path = dir.path().join("backup.tar.gz");
+        let mut metadata =
+            b"created_at = '2026-01-01'\ninstance_name = 'Test'\ninstance_id = 'inst1'\nversion = '4.0.0'\n"
+                .to_vec();
+        metadata.resize(BACKUP_METADATA_MAX_BYTES, b' ');
+
+        for excess in [0, 1] {
+            metadata.resize(BACKUP_METADATA_MAX_BYTES + excess, b' ');
+            write_backup_zip(&zip_path, &[("backup.toml", &metadata)])?;
+            let encoder = flate2::write::GzEncoder::new(
+                File::create(&tar_path)?,
+                flate2::Compression::none(),
+            );
+            let mut writer = tar::Builder::new(encoder);
+            // Preserve legacy path resolution through a PAX extension.
+            writer.append_pax_extensions([("path", b"backup.toml".as_slice())])?;
+            append_tar_file(&mut writer, "metadata", &metadata)?;
+            writer.into_inner()?.finish()?;
+
+            for path in [&zip_path, &tar_path] {
+                let result = read_backup_metadata(path);
+                if excess == 0 {
+                    assert_eq!(result?.instance_id, "inst1");
+                } else {
+                    assert!(
+                        matches!(result, Err(error) if error.to_string().contains("metadata size limit exceeded"))
+                    );
+                }
+            }
+        }
+        Ok(())
+    }
+
+    #[test]
+    fn tar_scan_budget_covers_skipped_files_and_extension_records() -> Result<()> {
+        let dir = TestDir::new("tar-scan-limit")?;
+        let padding = vec![b'a'; TAR_METADATA_SCAN_MAX_BYTES as usize];
+
+        for extension in [false, true] {
+            let path = dir.path().join("backup.tar.gz");
+            let encoder =
+                flate2::write::GzEncoder::new(File::create(&path)?, flate2::Compression::none());
+            let mut writer = tar::Builder::new(encoder);
+            if extension {
+                writer.append_pax_extensions([("comment", padding.as_slice())])?;
+            } else {
+                append_tar_file(&mut writer, "data/file", &padding)?;
+            }
+            append_tar_file(
+                &mut writer,
+                "backup.toml",
+                b"created_at = '2026-01-01'\ninstance_name = 'Test'\ninstance_id = 'inst1'\nversion = '4.0.0'\n",
+            )?;
+            writer.into_inner()?.finish()?;
+
+            let result = read_backup_metadata(&path);
+            assert!(
+                matches!(result, Err(error) if error.to_string().contains("metadata scan limit exceeded"))
+            );
+        }
         Ok(())
     }
 
