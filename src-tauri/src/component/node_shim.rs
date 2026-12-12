@@ -160,11 +160,12 @@ fn generate_cmd_shim(
     env_vars: &[(OsString, OsString)],
     path_dirs: &[PathBuf],
 ) -> Result<()> {
-    let mut script = String::from("@echo off\r\n");
+    let mut script = String::from("@echo off\r\nsetlocal DisableDelayedExpansion\r\n");
 
     for (key, val) in env_vars {
+        // The caller supplies fixed environment variable names.
         let key_str = key.to_string_lossy();
-        let val_str = val.to_string_lossy();
+        let val_str = cmd_quoted_literal(&val.to_string_lossy())?;
         script.push_str(&format!("set \"{}={}\"\r\n", key_str, val_str));
     }
 
@@ -173,11 +174,12 @@ fn generate_cmd_shim(
         if i > 0 {
             path_prefix.push(';');
         }
-        path_prefix.push_str(&dir.display().to_string());
+        path_prefix.push_str(&cmd_quoted_literal(&dir.to_string_lossy())?);
     }
     script.push_str(&format!("set \"PATH={};%PATH%\"\r\n", path_prefix));
 
-    script.push_str(&format!("\"{}\" %*\r\n", real_bin.display()));
+    let real_bin = cmd_quoted_literal(&real_bin.to_string_lossy())?;
+    script.push_str(&format!("\"{}\" %*\r\n", real_bin));
 
     let path = shim_dir.join(format!("{}.cmd", tool));
     std::fs::write(&path, &script).map_err(|e| {
@@ -191,9 +193,21 @@ fn generate_cmd_shim(
     Ok(())
 }
 
+#[cfg(any(target_os = "windows", test))]
+fn cmd_quoted_literal(value: &str) -> Result<String> {
+    // Keep data within one quoted batch token. DisableDelayedExpansion keeps
+    // exclamation marks literal; percent signs still need batch escaping.
+    if value.contains('"') || value.chars().any(char::is_control) {
+        return Err(AppError::config(
+            "Windows Node.js shims cannot use values containing double quotes or control characters",
+        ));
+    }
+    Ok(value.replace('%', "%%"))
+}
+
 // ── Windows: ps1 shim ──────────────────────────────────────────────────────
 
-#[cfg(any(target_os = "windows", test))]
+#[cfg(target_os = "windows")]
 fn generate_ps1_shim(
     shim_dir: &std::path::Path,
     tool: &str,
@@ -201,7 +215,7 @@ fn generate_ps1_shim(
     env_vars: &[(OsString, OsString)],
     path_dirs: &[PathBuf],
 ) -> Result<()> {
-    // Windows PowerShell needs a BOM to read non-ASCII paths as UTF-8.
+    // A UTF-8 BOM makes Windows PowerShell read Unicode literals correctly.
     let mut script = String::from("\u{feff}");
 
     for (key, val) in env_vars {
@@ -210,7 +224,7 @@ fn generate_ps1_shim(
         script.push_str(&format!(
             "$env:{} = '{}'\r\n",
             key_str,
-            escape_ps1_literal(&val_str)
+            ps1_single_quoted_literal(&val_str)
         ));
     }
 
@@ -219,17 +233,14 @@ fn generate_ps1_shim(
         if i > 0 {
             path_prefix.push(';');
         }
-        path_prefix.push_str(&dir.display().to_string());
+        path_prefix.push_str(&ps1_single_quoted_literal(&dir.to_string_lossy()));
     }
     // Keep a trailing ';' so the concatenation is always well-formed.
-    script.push_str(&format!(
-        "$env:PATH = '{};' + $env:PATH\r\n",
-        escape_ps1_literal(&path_prefix)
-    ));
+    script.push_str(&format!("$env:PATH = '{};' + $env:PATH\r\n", path_prefix));
 
     script.push_str(&format!(
         "& '{}' @args\r\n",
-        escape_ps1_literal(&real_bin.to_string_lossy())
+        ps1_single_quoted_literal(&real_bin.to_string_lossy())
     ));
 
     let path = shim_dir.join(format!("{}.ps1", tool));
@@ -244,20 +255,20 @@ fn generate_ps1_shim(
     Ok(())
 }
 
-// ── Helpers ────────────────────────────────────────────────────────────────
-
 #[cfg(any(target_os = "windows", test))]
-fn escape_ps1_literal(value: &str) -> String {
-    let mut escaped = String::with_capacity(value.len());
+fn ps1_single_quoted_literal(value: &str) -> String {
+    let mut literal = String::with_capacity(value.len());
     for ch in value.chars() {
-        // PowerShell treats these Unicode punctuation marks as single quotes too.
-        if matches!(ch, '\'' | '\u{2018}'..='\u{201b}') {
-            escaped.push(ch);
+        // PowerShell also recognizes the four typographic single quotes.
+        if matches!(ch, '\'' | '\u{2018}' | '\u{2019}' | '\u{201a}' | '\u{201b}') {
+            literal.push(ch);
         }
-        escaped.push(ch);
+        literal.push(ch);
     }
-    escaped
+    literal
 }
+
+// ── Helpers ────────────────────────────────────────────────────────────────
 
 #[cfg(not(target_os = "windows"))]
 fn shell_escape(s: &str) -> String {
@@ -289,36 +300,27 @@ fn set_executable(path: &std::path::Path) -> Result<()> {
 
 #[cfg(test)]
 mod tests {
-    use super::{generate_ps1_shim, PathBuf};
-    use crate::error::{AppError, Result};
+    use super::{cmd_quoted_literal, ps1_single_quoted_literal};
+    use crate::error::Result;
 
     #[test]
-    fn powershell_shim_preserves_quoted_paths_as_literals() -> Result<()> {
-        let shim_dir = std::env::temp_dir().join(format!("astrbot-shim-{}", uuid::Uuid::new_v4()));
-        std::fs::create_dir(&shim_dir)?;
-        let node = std::path::Path::new("C:\\O'Brien\\node.exe");
-        let shim = generate_ps1_shim(
-            &shim_dir,
-            "node",
-            node,
-            &[("NODE_PATH".into(), "C:\\O\u{2019}Brien".into())],
-            &[
-                PathBuf::from("C:\\O'Brien\\bin"),
-                PathBuf::from("C:\\quotes\u{2018}\u{2019}\u{201a}\u{201b}"),
-            ],
-        )
-        .and_then(|()| std::fs::read_to_string(shim_dir.join("node.ps1")).map_err(AppError::from));
-        std::fs::remove_dir_all(&shim_dir)?;
+    fn cmd_literals_reject_quote_and_line_breaks() {
+        for value in ["a\"b", "a\rb", "a\nb", "a\0b"] {
+            assert!(cmd_quoted_literal(value).is_err());
+        }
+    }
 
+    #[test]
+    fn cmd_literals_preserve_registry_url_syntax() -> Result<()> {
         assert_eq!(
-            shim?,
-            concat!(
-                "\u{feff}$env:NODE_PATH = 'C:\\O\u{2019}\u{2019}Brien'\r\n",
-                "$env:PATH = 'C:\\O''Brien\\bin;C:\\quotes",
-                "\u{2018}\u{2018}\u{2019}\u{2019}\u{201a}\u{201a}\u{201b}\u{201b};' + $env:PATH\r\n",
-                "& 'C:\\O''Brien\\node.exe' @args\r\n",
-            )
+            cmd_quoted_literal("https://registry.example/a%20b?flag=1&name=hi!")?,
+            "https://registry.example/a%%20b?flag=1&name=hi!"
         );
         Ok(())
+    }
+
+    #[test]
+    fn powershell_literals_escape_typographic_quotes() {
+        assert_eq!(ps1_single_quoted_literal("a'‘’‚‛b"), "a''‘‘’’‚‚‛‛b");
     }
 }
