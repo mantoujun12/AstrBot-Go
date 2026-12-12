@@ -1,94 +1,97 @@
-use std::io;
 use std::path::{Component, Path, PathBuf};
+use std::{fs, io};
 
 use crate::error::{AppError, Result};
 use crate::utils::archive_path::{
     has_windows_drive_prefix, normalize_entry_path, parse_entry_rel_path,
 };
-use crate::utils::log_redact;
 
 fn first_segment(path: &str) -> Option<&str> {
     path.split('/').next()
 }
 
-/// Canonicalize the longest existing prefix of a path, appending any remaining components.
-fn canonicalize_longest_prefix(path: &Path) -> Result<PathBuf> {
-    let mut normalized = PathBuf::new();
-    for component in path.components() {
-        match component {
-            Component::Prefix(prefix) => normalized.push(prefix.as_os_str()),
-            Component::RootDir => normalized.push(component.as_os_str()),
-            Component::CurDir => {}
-            Component::Normal(segment) => normalized.push(segment),
-            Component::ParentDir => {
-                if !normalized.pop() && !normalized.has_root() {
-                    return Err(AppError::io(format!(
-                        "failed to normalize path {}: parent traversal escapes root",
-                        log_redact::path_name(path)
-                    )));
-                }
-            }
-        }
-    }
-
-    let mut current = normalized.clone();
-    let mut suffix_parts: Vec<std::ffi::OsString> = Vec::new();
-
-    loop {
-        match current.canonicalize() {
-            Ok(canonical) => {
-                let mut result = canonical;
-                for part in suffix_parts.into_iter().rev() {
-                    result.push(part);
-                }
-                return Ok(result);
-            }
-            Err(error) if error.kind() == io::ErrorKind::NotFound => match current.file_name() {
-                Some(name) => {
-                    suffix_parts.push(name.to_owned());
-                    if !current.pop() {
-                        return Err(AppError::io(format!(
-                            "failed to canonicalize path {}: reached filesystem root",
-                            log_redact::path_name(&normalized)
-                        )));
-                    }
-                }
-                None => {
-                    return Err(AppError::io(format!(
-                        "failed to canonicalize path {}: reached filesystem root",
-                        log_redact::path_name(&normalized)
-                    )));
-                }
-            },
-            Err(error) => {
-                return Err(AppError::io(format!(
-                    "failed to canonicalize path {}: {error}",
-                    log_redact::path_name(&current)
-                )));
-            }
-        }
-    }
+fn escaping_path() -> AppError {
+    AppError::io("archive contains path escaping destination — not a legitimate archive")
 }
 
-/// Verify that `path` resolves to a location within `base_dir`, returning the canonical path.
+/// Resolve an existing path or a missing suffix within the destination.
 pub(crate) fn resolve_within_dir(base_dir: &Path, path: &Path) -> Result<PathBuf> {
-    let canonical_base = base_dir
-        .canonicalize()
-        .map_err(|e| AppError::io(format!("failed to canonicalize base dir: {e}")))?;
-    let candidate = if path.is_absolute() {
-        path.to_path_buf()
+    let base = base_dir.canonicalize()?;
+    let relative = if path.is_absolute() {
+        path.strip_prefix(base_dir)
+            .or_else(|_| path.strip_prefix(&base))
+            .map_err(|_| escaping_path())?
     } else {
-        canonical_base.join(path)
+        path
     };
-    let canonical_candidate = canonicalize_longest_prefix(&candidate)?;
-
-    if !canonical_candidate.starts_with(&canonical_base) {
-        return Err(AppError::io(
-            "archive contains path escaping destination — not a legitimate archive",
-        ));
+    let mut resolved = base.clone();
+    let mut missing = false;
+    let mut components = relative.components().peekable();
+    while let Some(component) = components.next() {
+        match component {
+            Component::CurDir => {}
+            Component::Normal(name) => {
+                // Do not let PathBuf::push reinterpret a segment as a drive
+                // prefix or let Win32 normalize an ambiguous component.
+                #[cfg(windows)]
+                if name.to_string_lossy().contains(':')
+                    || name.to_string_lossy().ends_with(['.', ' '])
+                {
+                    return Err(escaping_path());
+                }
+                resolved.push(name);
+                if !missing {
+                    match fs::symlink_metadata(&resolved) {
+                        Ok(_) => {
+                            resolved = resolved.canonicalize()?;
+                            if !resolved.starts_with(&base) {
+                                return Err(escaping_path());
+                            }
+                            if components.peek().is_some() && !resolved.is_dir() {
+                                return Err(AppError::io("path component is not a directory"));
+                            }
+                        }
+                        Err(error) if error.kind() == io::ErrorKind::NotFound => missing = true,
+                        Err(error) => return Err(error.into()),
+                    }
+                }
+            }
+            Component::ParentDir if !missing && resolved != base => {
+                // Resolve the preceding component before processing "..".
+                resolved.pop();
+            }
+            _ => return Err(escaping_path()),
+        }
     }
 
-    Ok(canonical_candidate)
+    Ok(resolved)
+}
+
+/// Join a link target without normalizing parent steps in a verbatim path
+/// (Windows canonical paths use a verbatim prefix).
+pub(super) fn join_relative_link_target(
+    canonical_base: &Path,
+    parent: &Path,
+    target: &Path,
+) -> Result<PathBuf> {
+    let parent = parent
+        .strip_prefix(canonical_base)
+        .map_err(|_| escaping_path())?;
+    Ok(parent.join(target))
+}
+
+/// Verify that a removal names a real directory below its collection root.
+pub(crate) fn resolve_dir_for_removal(base: &Path, path: &Path) -> Result<PathBuf> {
+    let resolved = resolve_within_dir(base, path)?;
+    if resolved == base.canonicalize()?
+        || !fs::symlink_metadata(base)?.is_dir()
+        || !fs::symlink_metadata(path)?.is_dir()
+    {
+        return Err(AppError::io(
+            "refusing to remove a collection root or directory alias",
+        ));
+    }
+    Ok(resolved)
 }
 
 pub(super) fn has_windows_path_prefix(path: &Path) -> bool {
@@ -101,7 +104,7 @@ pub(super) fn validate_rel_link_target(target: &Path, kind: &str) -> Result<()> 
     if target.as_os_str().is_empty() {
         return Err(AppError::io(format!("{kind} target path is empty")));
     }
-    if target.is_absolute() {
+    if target.has_root() {
         return Err(AppError::io(format!(
             "absolute {kind} targets are not allowed in archives",
         )));
@@ -254,6 +257,24 @@ mod tests {
         let inside = base.join("data").join("config.json");
         let resolved = resolve_within_dir(&base, &inside)?;
         assert!(resolved.starts_with(base.canonicalize()?));
+        Ok(())
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn resolve_parent_after_following_directory_symlink() -> Result<()> {
+        use std::os::unix::fs::symlink;
+
+        let dir = TestDir::new()?;
+        let base = dir.path().canonicalize()?;
+        fs::create_dir_all(base.join("real/nested"))?;
+        symlink("real/nested", base.join("alias"))?;
+
+        assert_eq!(
+            resolve_within_dir(&base, Path::new("alias/../file"))?,
+            base.join("real/file")
+        );
+        assert!(resolve_dir_for_removal(&base, &base.join("alias")).is_err());
         Ok(())
     }
 

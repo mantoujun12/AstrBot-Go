@@ -57,7 +57,7 @@ pub(super) fn clear_pycache_recursive(dir: &Path) -> Result<()> {
         return Ok(());
     }
 
-    let mut iter = WalkDir::new(dir).into_iter();
+    let mut iter = WalkDir::new(dir).follow_root_links(false).into_iter();
 
     while let Some(entry) = iter.next() {
         let entry = entry.map_err(|e| AppError::io(e.to_string()))?;

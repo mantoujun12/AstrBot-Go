@@ -8,9 +8,10 @@ use crate::utils::archive_path::parse_entry_rel_path;
 use super::extract::write_entry;
 use super::links::{create_hard_link_entry, create_queued_symlinks, queue_symlink, QueuedSymlink};
 use super::path::{
-    finalize_common_top_dir, resolve_within_dir, scan_common_top_dir, strip_common_top_dir,
-    validate_rel_link_target,
+    finalize_common_top_dir, join_relative_link_target, resolve_within_dir, scan_common_top_dir,
+    strip_common_top_dir, validate_rel_link_target,
 };
+use super::SymlinkPolicy;
 
 /// Extract tar.gz entries using a caller-provided destination resolver.
 ///
@@ -18,6 +19,7 @@ use super::path::{
 pub(crate) fn extract_tar_gz_mapped<F>(
     archive_path: &Path,
     dest_dir: &Path,
+    symlinks: SymlinkPolicy,
     mut destination_for: F,
 ) -> Result<()>
 where
@@ -63,11 +65,12 @@ where
         let entry_type = entry.header().entry_type();
         match entry_type {
             tar::EntryType::Symlink => {
+                symlinks.check()?;
                 let target = entry
                     .link_name()
                     .map_err(|e| AppError::io(e.to_string()))?
                     .ok_or_else(|| AppError::io("symlink entry missing link target"))?;
-                let pending = queue_symlink(&resolved_out_path, target.as_ref(), dest_dir)?;
+                let pending = queue_symlink(&resolved_out_path, target.as_ref())?;
                 pending_symlinks.push(pending);
             }
             tar::EntryType::Link => {
@@ -82,23 +85,26 @@ where
                 let target_path = target.as_ref();
                 validate_rel_link_target(target_path, "hard link")?;
 
-                let mut candidates = Vec::new();
-                if let Some(mapped) = destination_for(target_str) {
-                    candidates.push(resolve_within_dir(dest_dir, &mapped)?);
-                }
-                let parent = resolved_out_path
-                    .parent()
-                    .ok_or_else(|| AppError::io("hard link entry has no parent directory"))?;
-                candidates.push(resolve_within_dir(dest_dir, &parent.join(target_path))?);
-
-                let resolved_target = candidates
-                    .into_iter()
-                    .find(|candidate| extracted_files.contains(candidate))
-                    .ok_or_else(|| {
-                        AppError::io(
+                let mapped_target = destination_for(target_str)
+                    .map(|mapped| resolve_within_dir(dest_dir, &mapped))
+                    .transpose()?
+                    .filter(|candidate| extracted_files.contains(candidate));
+                let resolved_target = if let Some(mapped) = mapped_target {
+                    mapped
+                } else {
+                    let parent = resolved_out_path
+                        .parent()
+                        .ok_or_else(|| AppError::io("hard link entry has no parent directory"))?;
+                    let base = dest_dir.canonicalize()?;
+                    let relative = join_relative_link_target(&base, parent, target_path)?;
+                    let candidate = resolve_within_dir(&base, &relative)?;
+                    if !extracted_files.contains(&candidate) {
+                        return Err(AppError::io(
                             "hard link target is unsafe or was not extracted earlier in the archive",
-                        )
-                    })?;
+                        ));
+                    }
+                    candidate
+                };
 
                 create_hard_link_entry(&resolved_out_path, &resolved_target)?;
 
@@ -135,7 +141,7 @@ where
         }
     }
 
-    create_queued_symlinks(pending_symlinks)?;
+    create_queued_symlinks(dest_dir, pending_symlinks)?;
 
     Ok(())
 }
@@ -169,7 +175,11 @@ pub(crate) fn validate_tar_gz_archive(archive_path: &Path) -> Result<()> {
 }
 
 /// Extract tar.gz archive to dest_dir, stripping the top-level directory from the archive.
-pub(crate) fn extract_tar_gz_flat(archive_path: &Path, dest_dir: &Path) -> Result<()> {
+pub(crate) fn extract_tar_gz_flat(
+    archive_path: &Path,
+    dest_dir: &Path,
+    symlinks: SymlinkPolicy,
+) -> Result<()> {
     // First pass: find the common top-level directory.
     let file = fs::File::open(archive_path).map_err(|error| AppError::io(error.to_string()))?;
     let decoder = flate2::read::GzDecoder::new(file);
@@ -202,7 +212,7 @@ pub(crate) fn extract_tar_gz_flat(archive_path: &Path, dest_dir: &Path) -> Resul
 
     let top_dir = finalize_common_top_dir(top_dir_candidate, top_dir_saw_nested, top_dir_valid);
 
-    extract_tar_gz_mapped(archive_path, dest_dir, |raw_path| {
+    extract_tar_gz_mapped(archive_path, dest_dir, symlinks, |raw_path| {
         let relative = parse_entry_rel_path(raw_path)?;
         let stripped = strip_common_top_dir(&relative, top_dir.as_deref())?;
         Some(dest_dir.join(stripped))
