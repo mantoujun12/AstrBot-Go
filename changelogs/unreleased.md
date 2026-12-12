@@ -31,6 +31,7 @@
 - Keep archive extraction inside its destination and prevent imported links from redirecting skill writes or instance cleanup.
 - Strip special permission bits from files extracted from TAR and ZIP archives while preserving ordinary permissions.
 - Limit archive expansion during imports, restores, and component installs.
+- Reject oversized symbolic link targets during ZIP extraction to prevent excessive memory use.
 
 ## 中文
 
@@ -65,3 +66,4 @@
 - 将归档解压限制在目标目录内，防止导入的链接重定向技能写入或实例清理操作。
 - 解压 TAR 和 ZIP 归档时移除文件的特殊权限位，同时保留普通权限。
 - 限制导入、还原和安装组件时的归档解压大小。
+- 解压 ZIP 时拒绝过长的符号链接目标，避免占用过多内存。
