@@ -39,7 +39,7 @@ const PLUGIN_EXTRACTION_LIMITS: ExtractionLimits = ExtractionLimits {
     entry_bytes: DOWNLOAD_MAX_BYTES,
     total_bytes: 2 * DOWNLOAD_MAX_BYTES,
 };
-/// metadata.yaml is a short manifest, never a data file.
+/// `metadata.yaml` is a short manifest, never a data file.
 const METADATA_MAX_BYTES: u64 = 1024 * 1024;
 /// Bounds a stalled archive download so it cannot hold the instance lifecycle
 /// guard forever.
