@@ -13,9 +13,9 @@ use std::ffi::OsString;
 use std::path::Path;
 use std::sync::Mutex;
 
-use reqwest::Client;
 use tauri::AppHandle;
 
+use crate::config::load_config;
 use crate::error::{AppError, Result};
 use crate::utils::paths::{get_component_dir, get_node_exe_path, get_nodejs_shim_dir};
 
@@ -92,15 +92,15 @@ fn build_runtime_statuses(id: ComponentId) -> Vec<RuntimeStatus> {
 
 /// Install a component by id, dispatching to the appropriate sub-module.
 pub async fn install_component(
-    client: &Client,
     id: ComponentId,
     app_handle: Option<&AppHandle>,
 ) -> Result<ComponentActionResult> {
+    let client = common::runtime_client(load_config().ok().as_deref())?;
     log::info!("Installing component {:?}", id);
     let result = match id {
-        ComponentId::Python => python::install_component(client, app_handle).await,
-        ComponentId::Nodejs => nodejs::install_nodejs(client, app_handle).await,
-        ComponentId::UV => uv::install_uv(client, app_handle).await,
+        ComponentId::Python => python::install_component(&client, app_handle).await,
+        ComponentId::Nodejs => nodejs::install_nodejs(&client, app_handle).await,
+        ComponentId::UV => uv::install_uv(&client, app_handle).await,
     };
 
     match &result {
@@ -136,14 +136,14 @@ pub fn uninstall_component(id: ComponentId) -> Result<ComponentActionResult> {
 
 /// Reinstall a component by id, dispatching to the appropriate sub-module.
 pub async fn reinstall_component(
-    client: &Client,
     id: ComponentId,
     app_handle: Option<&AppHandle>,
 ) -> Result<ComponentActionResult> {
+    let client = common::runtime_client(load_config().ok().as_deref())?;
     let result = match id {
-        ComponentId::Python => python::reinstall_component(client, app_handle).await,
-        ComponentId::Nodejs => nodejs::reinstall_nodejs(client, app_handle).await,
-        ComponentId::UV => uv::reinstall_uv(client, app_handle).await,
+        ComponentId::Python => python::reinstall_component(&client, app_handle).await,
+        ComponentId::Nodejs => nodejs::reinstall_nodejs(&client, app_handle).await,
+        ComponentId::UV => uv::reinstall_uv(&client, app_handle).await,
     };
 
     version::invalidate_version_cache();

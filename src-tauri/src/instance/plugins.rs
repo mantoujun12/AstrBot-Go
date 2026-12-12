@@ -16,13 +16,19 @@ use reqwest::Client;
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value as JsonValue};
 
-use crate::archive::{extract_zip_flat, resolve_within_dir, validate_zip_archive};
+use crate::archive::{
+    extract_zip_flat, resolve_dir_for_removal, validate_zip_archive, ExtractionLimits,
+    SymlinkPolicy,
+};
 use crate::error::{AppError, Result};
 use crate::i18n::current_locale;
 use crate::instance::data_manage::{db_err, ensure_table, open_db};
 use crate::utils::fs_ops::{replace_dir_with_backup, DirReplaceError, DirRollback};
 use crate::utils::log_redact;
-use crate::utils::net::{ensure_success_status, fetch_json, send_get_opt};
+use crate::utils::net::{
+    build_https_download_client_with_proxy, ensure_success_status, fetch_json, send_get_opt,
+};
+use crate::utils::proxy::ProxySettings;
 
 /// Official AstrBot plugin market (AstrBot Cloud).
 const MARKET_URL: &str = "https://cloud.astrbot.app/api/v1/market/plugins";
@@ -40,6 +46,7 @@ const BACKUP_PREFIX: &str = ".plugin-backup-";
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct PluginMarketCategory {
+    pub id: String,
     pub name: String,
     pub icon: String,
 }
@@ -105,6 +112,7 @@ pub async fn fetch_market_page(
     page_size: i64,
     search: Option<&str>,
     category: Option<&str>,
+    sort: Option<&str>,
 ) -> Result<PluginMarketPage> {
     let page = page.max(1);
     let page_size = page_size.clamp(1, MARKET_MAX_PAGE_SIZE);
@@ -121,6 +129,12 @@ pub async fn fetch_market_page(
         }
         if let Some(category) = category.map(str::trim).filter(|s| !s.is_empty()) {
             pairs.append_pair("category", category);
+        }
+        if let Some(sort) = sort
+            .map(str::trim)
+            .filter(|s| matches!(*s, "downloads" | "stars" | "updated"))
+        {
+            pairs.append_pair("sort", sort);
         }
     }
 
@@ -348,10 +362,12 @@ pub fn uninstall_plugin(
     delete_data: bool,
 ) -> Result<()> {
     let dir = find_plugin_dir(data_dir, dir_name)?;
+    let resolved = resolve_dir_for_removal(&data_dir.join("plugins"), &dir)
+        .map_err(|e| AppError::io(current_locale().plugin_delete_failed(&e.to_string())))?;
     // Uninstall must work even when the metadata cannot be read back: a
     // corrupted YAML would otherwise make the plugin impossible to remove.
     // The data name falls back to the validated directory name.
-    let metadata = read_metadata(&dir).ok().flatten();
+    let metadata = read_metadata(&resolved).ok().flatten();
     let data_name = metadata
         .as_ref()
         .and_then(|m| m.name.clone())
@@ -361,10 +377,6 @@ pub fn uninstall_plugin(
         .filter(|n| validate_plugin_dir_name(n).is_ok())
         .unwrap_or_else(|| dir_name.to_string());
 
-    // Defense in depth: canonicalize before deleting so a validated name
-    // cannot point the removal outside the `plugins` root.
-    let resolved = resolve_within_dir(&data_dir.join("plugins"), &dir)
-        .map_err(|e| AppError::io(current_locale().plugin_delete_failed(&e.to_string())))?;
     fs::remove_dir_all(&resolved)
         .map_err(|e| AppError::io(current_locale().plugin_delete_failed(&e.to_string())))?;
 
@@ -382,7 +394,7 @@ pub fn uninstall_plugin(
         let plugin_data_root = data_dir.join("plugin_data");
         let plugin_data = plugin_data_root.join(&data_name);
         if plugin_data.is_dir() {
-            let resolved = resolve_within_dir(&plugin_data_root, &plugin_data)?;
+            let resolved = resolve_dir_for_removal(&plugin_data_root, &plugin_data)?;
             fs::remove_dir_all(&resolved).map_err(|e| {
                 AppError::io(current_locale().plugin_data_delete_failed(&e.to_string()))
             })?;
@@ -422,7 +434,7 @@ fn forget_disabled_marker(data_dir: &Path, dir_name: &str) {
 /// identity, and an existing directory is only replaced when it is the same
 /// plugin.
 pub async fn install_plugin(
-    client: &Client,
+    proxy: Option<ProxySettings>,
     data_dir: &Path,
     request: &PluginInstallRequest,
 ) -> Result<InstancePlugin> {
@@ -434,6 +446,7 @@ pub async fn install_plugin(
             current_locale().plugin_download_url_not_https(),
         ));
     }
+    let client = build_https_download_client_with_proxy(proxy)?;
 
     let staging = data_dir
         .join("plugins")
@@ -441,7 +454,7 @@ pub async fn install_plugin(
     fs::create_dir_all(&staging)
         .map_err(|e| AppError::io(current_locale().staging_create_failed(&e.to_string())))?;
     let zip_path = staging.join("plugin.zip");
-    if let Err(error) = download_archive(client, download_url, &zip_path).await {
+    if let Err(error) = download_archive(&client, download_url, &zip_path).await {
         // The staging dir holds the partial zip; leaving it behind would
         // accumulate garbage next to the plugins.
         let _ = fs::remove_dir_all(&staging);
@@ -488,7 +501,12 @@ fn finalize_install(data_dir: &Path, staging: &Path) -> Result<InstancePlugin> {
     let zip_path = staging.join("plugin.zip");
     validate_zip_archive(&zip_path)?;
     let extracted = staging.join("extracted");
-    extract_zip_flat(&zip_path, &extracted)?;
+    extract_zip_flat(
+        &zip_path,
+        &extracted,
+        SymlinkPolicy::Reject,
+        ExtractionLimits::default(),
+    )?;
     let plugin_root = locate_plugin_root(&extracted)?;
 
     let metadata = read_metadata(&plugin_root)?
@@ -563,14 +581,6 @@ async fn download_archive(client: &Client, url: &str, dest: &Path) -> Result<()>
     ensure_success_status(&resp, |detail| {
         AppError::network(current_locale().plugin_download_http(&detail))
     })?;
-    // `send_get_opt` follows `Location` hops without re-checking the scheme,
-    // so a redirect could downgrade the transfer to plain HTTP. Only the
-    // final scheme is asserted; custom mirror hosts stay supported.
-    if resp.url().scheme() != "https" {
-        return Err(AppError::network(
-            current_locale().plugin_download_url_not_https(),
-        ));
-    }
 
     let mut file = fs::File::create(dest).map_err(|e| {
         AppError::io(current_locale().plugin_download_file_create_failed(&e.to_string()))
