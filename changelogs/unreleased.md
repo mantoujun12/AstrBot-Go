@@ -23,6 +23,7 @@
 - Prevent a cleared proxy password from being reused if keychain deletion fails.
 - Prevent instance discovery from launching an untrusted executable lookup tool.
 - Restrict instance configuration file permissions on Unix when saving or copying configurations.
+- Prevent dashboard chat from reusing a cached sign-in token after the dashboard address or credentials change.
 
 ## 中文
 
@@ -49,3 +50,4 @@
 - 防止钥匙串删除失败时继续使用已清除的代理密码。
 - 防止实例发现运行不可信的可执行文件查找工具。
 - 在 Unix 上保存或复制实例配置时，限制配置文件的访问权限。
+- 修复控制面板地址或凭据更改后，聊天仍可能复用旧登录令牌的问题。
