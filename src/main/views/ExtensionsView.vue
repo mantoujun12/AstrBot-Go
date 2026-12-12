@@ -1,24 +1,83 @@
 <script setup lang="ts">
-import { ref } from "vue";
+import { computed, ref, watch } from "vue";
 import { useI18n } from "vue-i18n";
 import PageHeader from "../components/common/PageHeader.vue";
 import InstalledPluginsPanel from "../components/extensions/InstalledPluginsPanel.vue";
 import PluginMarketPanel from "../components/extensions/PluginMarketPanel.vue";
 import SkillsPanel from "../components/extensions/SkillsPanel.vue";
+import { useLauncherStore } from "../stores/launcher";
 
 type ExtensionTab = "plugins" | "skills";
-type PluginSubTab = "market" | "installed";
+type PluginSubTab = "installed" | "market";
 
 const { t } = useI18n();
+const { instances } = useLauncherStore();
 
 const tabs = [
   { value: "plugins", icon: "mdi-puzzle-outline", label: "extensions.tabs.plugins" },
   { value: "skills", icon: "mdi-lightning-bolt-outline", label: "extensions.tabs.skills" },
 ] as const satisfies readonly { value: ExtensionTab; icon: string; label: string }[];
 
+const pluginTabs = [
+  { value: "installed", label: "plugins.tabs.installed" },
+  { value: "market", label: "plugins.tabs.market" },
+] as const satisfies readonly { value: PluginSubTab; label: string }[];
+
 const activeTab = ref<ExtensionTab>("plugins");
-const pluginSubTab = ref<PluginSubTab>("market");
+const pluginSubTab = ref<PluginSubTab>("installed");
 const skillsPanel = ref<InstanceType<typeof SkillsPanel> | null>(null);
+
+/** One shared target instance for the market, installed, and skills panels. */
+const instanceId = ref<string | null>(null);
+
+watch(
+  instances,
+  (list) => {
+    if (instanceId.value && list.some((instance) => instance.id === instanceId.value)) {
+      return;
+    }
+    instanceId.value =
+      (list.find((instance) => instance.state === "stopped") ?? list[0])?.id ?? null;
+  },
+  { immediate: true },
+);
+
+const selectedInstance = computed(
+  () => instances.value.find((instance) => instance.id === instanceId.value) ?? null,
+);
+
+/** Installs, uninstalls, and skill edits require a stopped instance. */
+const canManage = computed(() => selectedInstance.value?.state === "stopped");
+
+const marketSearch = ref("");
+const installedSearch = ref("");
+
+/** Reads and writes the search query of the currently visible plugin sub-tab. */
+const pluginSearch = computed<string>({
+  get: () => (pluginSubTab.value === "market" ? marketSearch.value : installedSearch.value),
+  set: (value: string | null) => {
+    const next = value ?? "";
+    if (pluginSubTab.value === "market") {
+      marketSearch.value = next;
+    } else {
+      installedSearch.value = next;
+    }
+  },
+});
+
+const skillsSearch = ref("");
+
+/** The toolbar search edits the query of the currently visible tab. */
+const activeSearch = computed<string>({
+  get: () => (activeTab.value === "skills" ? skillsSearch.value : pluginSearch.value),
+  set: (value: string | null) => {
+    if (activeTab.value === "skills") {
+      skillsSearch.value = value ?? "";
+    } else {
+      pluginSearch.value = value ?? "";
+    }
+  },
+});
 </script>
 
 <template>
@@ -30,6 +89,7 @@ const skillsPanel = ref<InstanceType<typeof SkillsPanel> | null>(null);
           color="primary"
           variant="flat"
           prepend-icon="mdi-upload"
+          :disabled="!instanceId || !canManage"
           @click="skillsPanel?.openUpload()"
         >
           {{ t("skills.upload") }}
@@ -47,11 +107,13 @@ const skillsPanel = ref<InstanceType<typeof SkillsPanel> | null>(null);
           <button
             v-for="tab in tabs"
             :key="tab.value"
+            :id="`extensions-tab-${tab.value}`"
             type="button"
             class="extensions-view__tab"
             :class="{ 'extensions-view__tab--active': activeTab === tab.value }"
             role="tab"
             :aria-selected="activeTab === tab.value"
+            :aria-controls="`extensions-panel-${tab.value}`"
             @click="activeTab = tab.value"
           >
             <v-icon :icon="tab.icon" size="16" aria-hidden="true" />
@@ -59,30 +121,102 @@ const skillsPanel = ref<InstanceType<typeof SkillsPanel> | null>(null);
           </button>
         </nav>
       </div>
+      <v-text-field
+        v-model="activeSearch"
+        :label="activeTab === 'skills' ? t('skills.search') : t('plugins.search')"
+        prepend-inner-icon="mdi-magnify"
+        variant="outlined"
+        density="compact"
+        hide-details
+        clearable
+        class="extensions-view__search"
+      />
+      <v-select
+        v-model="instanceId"
+        :items="instances"
+        item-title="name"
+        item-value="id"
+        :label="t('plugins.instance')"
+        variant="outlined"
+        density="compact"
+        hide-details
+        class="extensions-view__instance"
+      />
     </div>
 
-    <template v-if="activeTab === 'plugins'">
-      <div class="extensions-view__switch-row">
-        <v-btn-toggle
-          v-model="pluginSubTab"
-          mandatory
-          divided
-          density="compact"
-          variant="outlined"
-          color="primary"
+    <v-alert
+      v-if="selectedInstance && !canManage"
+      type="warning"
+      variant="tonal"
+      density="comfortable"
+      class="extensions-view__banner"
+    >
+      {{
+        t(activeTab === "skills" ? "skills.instanceRunning" : "plugins.instanceRunning")
+      }}
+    </v-alert>
+
+    <div
+      v-if="activeTab === 'plugins'"
+      id="extensions-panel-plugins"
+      role="tabpanel"
+      aria-labelledby="extensions-tab-plugins"
+    >
+      <div class="extensions-view__subtabs-row">
+        <nav
+          class="extensions-view__subtabs"
+          role="tablist"
+          :aria-label="t('extensions.tabs.plugins')"
         >
-          <v-btn size="small" value="market">
-            {{ t("plugins.tabs.market") }}
-          </v-btn>
-          <v-btn size="small" value="installed">
-            {{ t("plugins.tabs.installed") }}
-          </v-btn>
-        </v-btn-toggle>
+          <button
+            v-for="tab in pluginTabs"
+            :key="tab.value"
+            :id="`extensions-plugin-tab-${tab.value}`"
+            type="button"
+            role="tab"
+            :aria-controls="`extensions-plugin-panel-${tab.value}`"
+            :aria-selected="pluginSubTab === tab.value"
+            :class="{ 'extensions-view__subtab--active': pluginSubTab === tab.value }"
+            @click="pluginSubTab = tab.value"
+          >
+            {{ t(tab.label) }}
+          </button>
+        </nav>
       </div>
-      <PluginMarketPanel v-if="pluginSubTab === 'market'" />
-      <InstalledPluginsPanel v-else />
-    </template>
-    <SkillsPanel v-else ref="skillsPanel" />
+      <div
+        :id="`extensions-plugin-panel-${pluginSubTab}`"
+        role="tabpanel"
+        :aria-labelledby="`extensions-plugin-tab-${pluginSubTab}`"
+      >
+        <PluginMarketPanel
+          v-if="pluginSubTab === 'market'"
+          :instance-id="instanceId"
+          :instance-name="selectedInstance?.name ?? ''"
+          :can-manage="canManage"
+          :search="marketSearch"
+        />
+        <InstalledPluginsPanel
+          v-else
+          :instance-id="instanceId"
+          :can-manage="canManage"
+          :search="installedSearch"
+        />
+      </div>
+    </div>
+    <div
+      v-else
+      id="extensions-panel-skills"
+      role="tabpanel"
+      aria-labelledby="extensions-tab-skills"
+    >
+      <SkillsPanel
+        ref="skillsPanel"
+        :instance-id="instanceId"
+        :instance-name="selectedInstance?.name ?? ''"
+        :can-manage="canManage"
+        :search="skillsSearch"
+      />
+    </div>
   </div>
 </template>
 
@@ -149,11 +283,61 @@ const skillsPanel = ref<InstanceType<typeof SkillsPanel> | null>(null);
   color: rgba(var(--v-theme-on-surface), 0.9);
 }
 
-.extensions-view__switch-row {
+.extensions-view__instance {
+  flex: 0 1 240px;
+  min-width: 180px;
+  max-width: 280px;
+}
+
+.extensions-view__banner {
+  margin-bottom: 12px;
+}
+
+.extensions-view__subtabs-row {
   display: flex;
   align-items: center;
   gap: 12px;
   flex-wrap: wrap;
   margin-bottom: 12px;
+}
+
+.extensions-view__subtabs {
+  display: flex;
+  align-items: flex-end;
+  gap: 0;
+}
+
+.extensions-view__subtabs button {
+  height: 42px;
+  padding: 0 10px;
+  border: 0;
+  border-bottom: 2px solid transparent;
+  background: none;
+  color: rgba(var(--v-theme-on-surface), 0.54);
+  font-family: inherit;
+  font-size: 1.125rem;
+  font-weight: 650;
+  cursor: pointer;
+}
+
+.extensions-view__subtabs button:hover {
+  color: rgba(var(--v-theme-on-surface), 0.78);
+}
+
+.extensions-view__subtabs button:focus-visible {
+  outline: 2px solid rgb(var(--v-theme-primary));
+  outline-offset: -2px;
+}
+
+.extensions-view__subtabs button.extensions-view__subtab--active {
+  color: rgba(var(--v-theme-on-surface), 0.92);
+  border-bottom-color: rgba(var(--v-theme-on-surface), 0.5);
+}
+
+.extensions-view__search {
+  flex: 0 1 320px;
+  min-width: 200px;
+  max-width: 320px;
+  margin-left: auto;
 }
 </style>
