@@ -1,13 +1,16 @@
 use std::fs;
-use std::io::Read as _;
 use std::path::{Path, PathBuf};
 
 use crate::error::{AppError, Result};
 use crate::utils::archive_path::parse_entry_rel_path;
 
-use super::extract::write_entry;
+use super::extract::{write_entry, ExtractionBudget};
 use super::links::{create_queued_symlinks, queue_symlink, QueuedSymlink};
 use super::path::{detect_common_top_dir, resolve_within_dir, strip_common_top_dir};
+
+// Limit both a single target and all target bodies retained until link creation.
+const MAX_SYMLINK_BYTES: u64 = 4 * 1024;
+const MAX_SYMLINK_BYTES_TOTAL: u64 = 1024 * 1024;
 
 /// Extract zip entries using a caller-provided destination resolver.
 ///
@@ -23,6 +26,8 @@ where
     fs::create_dir_all(dest_dir).map_err(|e| AppError::io(e.to_string()))?;
     let file = fs::File::open(archive_path).map_err(|e| AppError::io(e.to_string()))?;
     let mut archive = zip::ZipArchive::new(file).map_err(|e| AppError::io(e.to_string()))?;
+    let mut budget = ExtractionBudget::default();
+    let mut link_budget = ExtractionBudget::new(MAX_SYMLINK_BYTES, MAX_SYMLINK_BYTES_TOTAL);
     let mut pending_symlinks: Vec<QueuedSymlink> = Vec::new();
 
     for index in 0..archive.len() {
@@ -46,18 +51,19 @@ where
         };
         let resolved_out_path = resolve_within_dir(dest_dir, &out_path)?;
 
+        let declared_size = entry.size();
         if entry.is_symlink() {
-            let mut target = String::new();
-            entry
-                .read_to_string(&mut target)
-                .map_err(|e| AppError::io(e.to_string()))?;
-            let pending = queue_symlink(&resolved_out_path, Path::new(&target), dest_dir)?;
+            let mut target = Vec::new();
+            link_budget.copy_entry(&mut entry, &mut target, declared_size)?;
+            let target = std::str::from_utf8(&target)
+                .map_err(|_| AppError::io("ZIP symlink target is not valid UTF-8"))?;
+            let pending = queue_symlink(&resolved_out_path, Path::new(target), dest_dir)?;
             pending_symlinks.push(pending);
         } else {
             let is_dir = entry.is_dir();
             let unix_mode = entry.unix_mode();
-            let declared_size = if is_dir { None } else { Some(entry.size()) };
             write_entry(
+                &mut budget,
                 &resolved_out_path,
                 is_dir,
                 &mut entry,
@@ -194,6 +200,27 @@ mod tests {
             .set_len(len - 8)?;
 
         assert!(validate_zip_archive(&zip_path).is_err());
+        Ok(())
+    }
+
+    #[test]
+    fn extraction_rejects_oversized_symlink_target() -> Result<()> {
+        let dir = TestDir::new("link-limit")?;
+        let zip_path = dir.path().join("link.zip");
+        let mut writer = zip::ZipWriter::new(fs::File::create(&zip_path)?);
+        writer.add_symlink(
+            "link",
+            "a".repeat(MAX_SYMLINK_BYTES as usize + 1),
+            zip::write::SimpleFileOptions::default(),
+        )?;
+        writer.finish()?;
+
+        let dest = dir.path().join("dest");
+        assert!(matches!(
+            extract_zip_flat(&zip_path, &dest),
+            Err(error) if error.to_string().contains("exceeds extraction limit")
+        ));
+        assert!(!dest.join("link").exists());
         Ok(())
     }
 

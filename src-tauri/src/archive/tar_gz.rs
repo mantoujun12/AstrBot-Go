@@ -5,7 +5,7 @@ use std::path::{Path, PathBuf};
 use crate::error::{AppError, Result};
 use crate::utils::archive_path::parse_entry_rel_path;
 
-use super::extract::write_entry;
+use super::extract::{write_entry, ExtractionBudget};
 use super::links::{create_hard_link_entry, create_queued_symlinks, queue_symlink, QueuedSymlink};
 use super::path::{
     finalize_common_top_dir, resolve_within_dir, scan_common_top_dir, strip_common_top_dir,
@@ -27,6 +27,7 @@ where
     let file = fs::File::open(archive_path).map_err(|error| AppError::io(error.to_string()))?;
     let decoder = flate2::read::GzDecoder::new(file);
     let mut archive = tar::Archive::new(decoder);
+    let mut budget = ExtractionBudget::default();
     let mut extracted_files = HashSet::new();
     let mut pending_symlinks: Vec<QueuedSymlink> = Vec::new();
 
@@ -100,7 +101,7 @@ where
                         )
                     })?;
 
-                create_hard_link_entry(&resolved_out_path, &resolved_target)?;
+                create_hard_link_entry(&resolved_out_path, &resolved_target, &mut budget)?;
 
                 extracted_files.insert(resolved_out_path);
             }
@@ -111,17 +112,9 @@ where
                     )));
                 }
                 let unix_mode = entry.header().mode().ok();
-                let declared_size = if entry_type.is_file() {
-                    Some(
-                        entry
-                            .header()
-                            .size()
-                            .map_err(|error| AppError::io(error.to_string()))?,
-                    )
-                } else {
-                    None
-                };
+                let declared_size = entry.size();
                 write_entry(
+                    &mut budget,
                     &resolved_out_path,
                     entry_type.is_dir(),
                     &mut entry,

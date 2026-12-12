@@ -4,6 +4,7 @@ use std::path::{Path, PathBuf};
 use crate::error::{AppError, Result};
 use crate::utils::log_redact;
 
+use super::extract::{write_entry, ExtractionBudget};
 use super::path::{resolve_within_dir, validate_rel_link_target};
 
 #[derive(Clone, Copy)]
@@ -66,20 +67,6 @@ fn create_symlink(
     ))
 }
 
-fn create_hard_link(target: &Path, link_path: &Path) -> Result<()> {
-    if let Err(e) = fs::hard_link(target, link_path) {
-        log::warn!("hard_link failed ({e}), falling back to copy");
-        fs::copy(target, link_path).map_err(|e| {
-            AppError::io(format!(
-                "failed to copy {} to {}: {e}",
-                log_redact::path_name(target),
-                log_redact::path_name(link_path)
-            ))
-        })?;
-    }
-    Ok(())
-}
-
 fn resolve_relative_symlink_target(
     out_path: &Path,
     target: &Path,
@@ -134,7 +121,11 @@ pub(super) fn create_queued_symlinks(pending: Vec<QueuedSymlink>) -> Result<()> 
     Ok(())
 }
 
-pub(super) fn create_hard_link_entry(out_path: &Path, resolved_target: &Path) -> Result<()> {
+pub(super) fn create_hard_link_entry(
+    out_path: &Path,
+    resolved_target: &Path,
+    budget: &mut ExtractionBudget,
+) -> Result<()> {
     let parent = out_path
         .parent()
         .ok_or_else(|| AppError::io("entry has no parent directory"))?;
@@ -144,5 +135,12 @@ pub(super) fn create_hard_link_entry(out_path: &Path, resolved_target: &Path) ->
             log_redact::path_name(parent)
         ))
     })?;
-    create_hard_link(resolved_target, out_path)
+    if let Err(e) = fs::hard_link(resolved_target, out_path) {
+        log::warn!("hard_link failed ({e}), falling back to copy");
+        let mut source = fs::File::open(resolved_target)?;
+        let metadata = source.metadata()?;
+        write_entry(budget, out_path, false, &mut source, None, metadata.len())?;
+        fs::set_permissions(out_path, metadata.permissions())?;
+    }
+    Ok(())
 }
