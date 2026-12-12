@@ -12,6 +12,8 @@
 //! secret and the panel password still never reach the webview.
 
 mod sse;
+#[cfg(target_os = "windows")]
+mod windows_credentials;
 
 pub use sse::ChatStreamEvent;
 #[cfg(test)]
@@ -19,11 +21,12 @@ use sse::MAX_EVENT_BYTES;
 use sse::{map_sse_data, SseParser};
 
 use std::collections::HashMap;
-use std::sync::Mutex;
+use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
+use sha2::{Digest as _, Sha256};
 use tauri::ipc::Channel;
 use tauri::State;
 
@@ -47,7 +50,7 @@ const LIST_TIMEOUT: Duration = Duration::from_secs(30);
 const MAX_MEDIA_BYTES: usize = 32 << 20;
 const MAX_UPLOAD_BYTES: usize = 32 << 20;
 
-const TOKEN_LOCK_NAME: &str = "DashboardAuthState.tokens";
+const TOKEN_LOCK_NAME: &str = "DashboardSession.token";
 
 /// Methods the proxy may use on chat routes.
 const CHAT_METHODS: [&str; 4] = ["GET", "POST", "PATCH", "DELETE"];
@@ -61,27 +64,76 @@ const READ_ONLY_ROUTES: [&str; 6] = [
     "/api/v1/config-routes",
 ];
 
-/// Cached dashboard JWTs keyed by instance id. A missing entry means "log in
-/// on the next request"; a 401 drops it so the next attempt re-authenticates.
+/// One active authentication scope per instance. Replacing a scope detaches
+/// its token slot, so late logins or 401s can only modify the old slot.
 #[derive(Default)]
 pub struct DashboardAuthState {
-    tokens: Mutex<HashMap<String, String>>,
+    sessions: Mutex<HashMap<String, Arc<DashboardSession>>>,
+}
+
+#[derive(PartialEq, Eq)]
+struct DashboardScope {
+    base_url: String,
+    username: String,
+    password_digest: [u8; 32],
+}
+
+struct DashboardSession {
+    scope: DashboardScope,
+    token: Mutex<Option<String>>,
 }
 
 impl DashboardAuthState {
-    fn cached(&self, instance_id: &str) -> Option<String> {
-        lock_mutex_recover(&self.tokens, TOKEN_LOCK_NAME)
+    fn resolve(
+        &self,
+        instance_id: &str,
+        endpoint: impl FnOnce() -> Result<InstanceEndpoint>,
+    ) -> Result<(InstanceEndpoint, Arc<DashboardSession>)> {
+        // Order endpoint reads with invalidation so an older snapshot cannot
+        // install a new slot after the update invalidates it.
+        let mut sessions = lock_mutex_recover(&self.sessions, "DashboardAuthState.sessions");
+        let endpoint = endpoint()?;
+        let scope = DashboardScope {
+            base_url: dashboard_base_url(&endpoint.host, endpoint.port),
+            username: endpoint.username.trim().to_string(),
+            password_digest: Sha256::digest(endpoint.password.as_bytes()).into(),
+        };
+
+        if let Some(session) = sessions
             .get(instance_id)
-            .cloned()
+            .filter(|entry| entry.scope == scope)
+        {
+            return Ok((endpoint, Arc::clone(session)));
+        }
+
+        let session = Arc::new(DashboardSession {
+            scope,
+            token: Mutex::new(None),
+        });
+        sessions.insert(instance_id.to_string(), Arc::clone(&session));
+        drop(sessions);
+        Ok((endpoint, session))
     }
 
-    fn store(&self, instance_id: &str, token: &str) {
-        lock_mutex_recover(&self.tokens, TOKEN_LOCK_NAME)
-            .insert(instance_id.to_string(), token.to_string());
+    pub(crate) fn invalidate(&self, instance_id: &str) {
+        lock_mutex_recover(&self.sessions, "DashboardAuthState.sessions").remove(instance_id);
+    }
+}
+
+impl DashboardSession {
+    fn cached(&self) -> Option<String> {
+        lock_mutex_recover(&self.token, TOKEN_LOCK_NAME).clone()
     }
 
-    fn clear(&self, instance_id: &str) {
-        lock_mutex_recover(&self.tokens, TOKEN_LOCK_NAME).remove(instance_id);
+    fn store(&self, token: &str) {
+        *lock_mutex_recover(&self.token, TOKEN_LOCK_NAME) = Some(token.to_string());
+    }
+
+    fn clear(&self, token: &str) {
+        let mut cached = lock_mutex_recover(&self.token, TOKEN_LOCK_NAME);
+        if cached.as_deref() == Some(token) {
+            *cached = None;
+        }
     }
 }
 
@@ -163,6 +215,8 @@ struct InstanceEndpoint {
     port: u16,
     username: String,
     password: String,
+    #[cfg(target_os = "windows")]
+    managed: Option<(crate::process::ProcessManager, String)>,
 }
 
 /// Host, dial port, and stored dashboard credentials. The live port is
@@ -188,6 +242,8 @@ fn instance_endpoint(state: &AppState, instance_id: &str) -> Result<InstanceEndp
             &crate::utils::secrets::instance_dashboard_password_key(instance_id),
             &instance.dashboard_password,
         ),
+        #[cfg(target_os = "windows")]
+        managed: Some((state.process_manager.clone(), instance_id.to_string())),
     })
 }
 
@@ -323,45 +379,74 @@ async fn login(endpoint: &InstanceEndpoint, locale: Locale) -> Result<String> {
     if username.is_empty() || endpoint.password.is_empty() {
         return Err(AppError::network(locale.dashboard_credentials_missing()));
     }
-    let client = build_instance_client(&endpoint.host)?;
-    let resp = client
-        .post(format!(
-            "{}/api/auth/login",
-            dashboard_base_url(&endpoint.host, endpoint.port)
-        ))
-        .header("User-Agent", USER_AGENT)
-        .timeout(LIST_TIMEOUT)
-        .json(&serde_json::json!({
+    let (status, body) = credential_post(
+        endpoint,
+        "/api/auth/login",
+        None,
+        serde_json::json!({
             "username": username,
             "password": endpoint.password,
-        }))
-        .send()
-        .await
-        .map_err(|error| transport_error(error, locale))?;
-
-    let status = resp.status();
-    // The body is never logged: a successful login carries the JWT.
-    let body = resp
-        .text()
-        .await
-        .map_err(|_| AppError::network(locale.dashboard_login_failed()))?;
+        }),
+        LIST_TIMEOUT,
+        locale,
+    )
+    .await?;
     if status == reqwest::StatusCode::NOT_FOUND {
         return Err(AppError::network(locale.dashboard_unsupported_version()));
     }
     parse_login_response(&body, locale)
 }
 
+/// Each credential request on Windows loopback must use an authenticated
+/// connection, including the legacy login fallback and chat re-login.
+async fn credential_post(
+    endpoint: &InstanceEndpoint,
+    path: &str,
+    secret: Option<&str>,
+    body: Value,
+    timeout: Duration,
+    locale: Locale,
+) -> Result<(reqwest::StatusCode, String)> {
+    #[cfg(target_os = "windows")]
+    if is_loopback_host(&endpoint.host) {
+        return windows_credentials::post(endpoint, path, secret, body, timeout, locale).await;
+    }
+
+    let client = build_instance_client(&endpoint.host)?;
+    let mut request = client
+        .post(format!(
+            "{}{path}",
+            dashboard_base_url(&endpoint.host, endpoint.port)
+        ))
+        .header("User-Agent", USER_AGENT)
+        .timeout(timeout)
+        .json(&body);
+    if let Some(secret) = secret {
+        request = request.header(desktop_session::DESKTOP_SESSION_HEADER, secret);
+    }
+    let response = request
+        .send()
+        .await
+        .map_err(|error| transport_error(error, locale))?;
+    let status = response.status();
+    // The body is never logged: it can carry a JWT.
+    let body = response
+        .text()
+        .await
+        .map_err(|_| AppError::network(locale.dashboard_stream_error()))?;
+    Ok((status, body))
+}
+
 async fn token_for(
-    auth: &DashboardAuthState,
-    instance_id: &str,
+    session: &DashboardSession,
     endpoint: &InstanceEndpoint,
     locale: Locale,
 ) -> Result<String> {
-    if let Some(token) = auth.cached(instance_id) {
+    if let Some(token) = session.cached() {
         return Ok(token);
     }
     let token = login(endpoint, locale).await?;
-    auth.store(instance_id, &token);
+    session.store(&token);
     Ok(token)
 }
 
@@ -369,8 +454,7 @@ async fn token_for(
 /// cache is dropped, the credentials are exchanged again, and the request is
 /// retried exactly once; a second 401 is reported instead of looping.
 async fn authorized_send<F>(
-    auth: &DashboardAuthState,
-    instance_id: &str,
+    session: &DashboardSession,
     endpoint: &InstanceEndpoint,
     locale: Locale,
     build: F,
@@ -378,7 +462,7 @@ async fn authorized_send<F>(
 where
     F: Fn(&str) -> reqwest::RequestBuilder,
 {
-    let token = token_for(auth, instance_id, endpoint, locale).await?;
+    let token = token_for(session, endpoint, locale).await?;
     let first = build(&token)
         .send()
         .await
@@ -387,15 +471,15 @@ where
         return Ok(first);
     }
 
-    auth.clear(instance_id);
+    session.clear(&token);
     let token = login(endpoint, locale).await?;
-    auth.store(instance_id, &token);
+    session.store(&token);
     let retried = build(&token)
         .send()
         .await
         .map_err(|error| transport_error(error, locale))?;
     if retried.status() == reqwest::StatusCode::UNAUTHORIZED {
-        auth.clear(instance_id);
+        session.clear(&token);
         return Err(AppError::network(locale.dashboard_login_failed()));
     }
     Ok(retried)
@@ -493,33 +577,22 @@ fn parse_desktop_session_response(body: &str, locale: Locale) -> Result<(String,
 const DESKTOP_SESSION_TIMEOUT: Duration = Duration::from_secs(5);
 
 /// Exchange the launch secret for a dashboard JWT via the upstream
-/// desktop-session endpoint (v4.27.3+). Any failure — unsupported version,
-/// instance restarted outside the launcher, transient error — is the
-/// caller's cue to fall back to stored credentials.
+/// desktop-session endpoint (v4.27.3+). The legacy login fallback goes
+/// through the same credential transport and must verify its own connection.
 async fn desktop_session_exchange(
     endpoint: &InstanceEndpoint,
     secret: &str,
     locale: Locale,
 ) -> Result<(String, String)> {
-    let client = build_instance_client(&endpoint.host)?;
-    let resp = client
-        .post(format!(
-            "{}{}",
-            dashboard_base_url(&endpoint.host, endpoint.port),
-            desktop_session::DESKTOP_SESSION_ENDPOINT
-        ))
-        .header("User-Agent", USER_AGENT)
-        .header(desktop_session::DESKTOP_SESSION_HEADER, secret)
-        .timeout(DESKTOP_SESSION_TIMEOUT)
-        .json(&serde_json::json!({}))
-        .send()
-        .await
-        .map_err(|error| transport_error(error, locale))?;
-    // The body is never logged: it carries the JWT.
-    let body = resp
-        .text()
-        .await
-        .map_err(|_| AppError::network(locale.dashboard_stream_error()))?;
+    let (_, body) = credential_post(
+        endpoint,
+        desktop_session::DESKTOP_SESSION_ENDPOINT,
+        Some(secret),
+        serde_json::json!({}),
+        DESKTOP_SESSION_TIMEOUT,
+        locale,
+    )
+    .await?;
     parse_desktop_session_response(&body, locale)
 }
 
@@ -565,15 +638,19 @@ pub async fn get_webui_session(
         return Err(manual_login_required(locale));
     }
 
-    // Preferred: the desktop-managed exchange. A failure is not surfaced —
-    // the credential fallback below is the actionable path.
+    // Fall back for protocol failures, but stop when peer verification denied
+    // access. The legacy login must also verify its own separate connection.
     if let Some(secret) = secret.as_deref() {
-        if let Ok((token, username)) = desktop_session_exchange(&endpoint, secret, locale).await {
-            return Ok(WebuiSession {
-                token,
-                username,
-                source: SOURCE_DESKTOP.to_string(),
-            });
+        match desktop_session_exchange(&endpoint, secret, locale).await {
+            Ok((token, username)) => {
+                return Ok(WebuiSession {
+                    token,
+                    username,
+                    source: SOURCE_DESKTOP.to_string(),
+                });
+            }
+            Err(error) if error.kind() == ErrorKind::InstanceNotRunning => return Err(error),
+            Err(_) => {}
         }
     }
 
@@ -770,8 +847,7 @@ impl ChatSendMode {
 /// The WebUI always chats inside an existing session, so a new conversation is
 /// created first and its id becomes the session id of the streamed exchange.
 async fn create_session(
-    auth: &DashboardAuthState,
-    instance_id: &str,
+    session: &DashboardSession,
     endpoint: &InstanceEndpoint,
     client: &reqwest::Client,
     locale: Locale,
@@ -780,7 +856,7 @@ async fn create_session(
         "{}/api/v1/chat/sessions/new?platform_id=webchat",
         dashboard_base_url(&endpoint.host, endpoint.port)
     );
-    let resp = authorized_send(auth, instance_id, endpoint, locale, |token| {
+    let resp = authorized_send(session, endpoint, locale, |token| {
         client
             .get(&url)
             .bearer_auth(token)
@@ -1007,7 +1083,8 @@ pub async fn dashboard_api_request(
     let locale = current_locale();
     validate_proxy_target(&method, &path, locale)?;
 
-    let endpoint = instance_endpoint(&state, &instance_id)?;
+    let (endpoint, session) =
+        auth.resolve(&instance_id, || instance_endpoint(&state, &instance_id))?;
     let client = build_instance_client(&endpoint.host)?;
     let url = format!(
         "{}{path}",
@@ -1016,7 +1093,7 @@ pub async fn dashboard_api_request(
     let request_method = reqwest::Method::from_bytes(method.as_bytes())
         .map_err(|_| AppError::network(locale.dashboard_forbidden()))?;
 
-    let resp = authorized_send(&auth, &instance_id, &endpoint, locale, |token| {
+    let resp = authorized_send(&session, &endpoint, locale, |token| {
         let request = client
             .request(request_method.clone(), &url)
             .bearer_auth(token)
@@ -1059,13 +1136,14 @@ pub async fn chat_fetch_media(
     let locale = current_locale();
     validate_media_path(&path, locale)?;
 
-    let endpoint = instance_endpoint(&state, &instance_id)?;
+    let (endpoint, session) =
+        auth.resolve(&instance_id, || instance_endpoint(&state, &instance_id))?;
     let client = build_instance_client(&endpoint.host)?;
     let url = format!(
         "{}{path}",
         dashboard_base_url(&endpoint.host, endpoint.port)
     );
-    let mut resp = authorized_send(&auth, &instance_id, &endpoint, locale, |token| {
+    let mut resp = authorized_send(&session, &endpoint, locale, |token| {
         client
             .get(&url)
             .bearer_auth(token)
@@ -1152,13 +1230,14 @@ pub async fn chat_upload_file(
         .mime_str(content_type)
         .map_err(|_| AppError::network(locale.dashboard_forbidden()))?;
 
-    let endpoint = instance_endpoint(&state, &instance_id)?;
+    let (endpoint, session) =
+        auth.resolve(&instance_id, || instance_endpoint(&state, &instance_id))?;
     let client = build_instance_client(&endpoint.host)?;
     let url = format!(
         "{}/api/v1/files",
         dashboard_base_url(&endpoint.host, endpoint.port)
     );
-    let resp = authorized_send(&auth, &instance_id, &endpoint, locale, |token| {
+    let resp = authorized_send(&session, &endpoint, locale, |token| {
         let part = match reqwest::multipart::Part::bytes(bytes.clone())
             .file_name(filename.clone())
             .mime_str(content_type)
@@ -1268,7 +1347,8 @@ pub async fn chat_send_message(
         turn_id: turn_id.as_deref(),
         locale: request_locale.as_deref(),
     };
-    let endpoint = instance_endpoint(&state, &instance_id)?;
+    let (endpoint, session) =
+        auth.resolve(&instance_id, || instance_endpoint(&state, &instance_id))?;
     let client = build_instance_client(&endpoint.host)?;
 
     // Regenerate always targets an existing session and history message.
@@ -1281,7 +1361,7 @@ pub async fn chat_send_message(
 
     let session_id = match session_id {
         Some(session_id) => session_id,
-        None => match create_session(&auth, &instance_id, &endpoint, &client, locale).await {
+        None => match create_session(&session, &endpoint, &client, locale).await {
             Ok(session_id) => session_id,
             Err(error) => {
                 let _ = on_event.send(ChatStreamEvent::Error {
@@ -1320,7 +1400,7 @@ pub async fn chat_send_message(
             regenerate_payload(&request_options),
         ),
     };
-    let send_result = authorized_send(&auth, &instance_id, &endpoint, locale, |token| {
+    let send_result = authorized_send(&session, &endpoint, locale, |token| {
         client
             .post(&url)
             .bearer_auth(token)
@@ -1373,10 +1453,11 @@ pub async fn chat_resume_run(
     if run_id.is_empty() {
         return Err(AppError::network(locale.dashboard_forbidden()));
     }
-    let endpoint = instance_endpoint(&state, &instance_id)?;
+    let (endpoint, session) =
+        auth.resolve(&instance_id, || instance_endpoint(&state, &instance_id))?;
     let client = build_instance_client(&endpoint.host)?;
     let url = resume_run_url(&endpoint.host, endpoint.port, run_id);
-    let send_result = authorized_send(&auth, &instance_id, &endpoint, locale, |token| {
+    let send_result = authorized_send(&session, &endpoint, locale, |token| {
         client
             .get(&url)
             .bearer_auth(token)
@@ -1770,7 +1851,53 @@ mod tests {
             port: 6185,
             username: username.to_string(),
             password: password.to_string(),
+            #[cfg(target_os = "windows")]
+            managed: None,
         }
+    }
+
+    #[test]
+    fn cached_token_is_bound_to_the_effective_endpoint_and_credentials() -> Result<()> {
+        let auth = DashboardAuthState::default();
+        let (_, original) = auth.resolve("instance", || Ok(test_endpoint("user", "pass")))?;
+        original.store("original-token");
+        let (_, unchanged) = auth.resolve("instance", || Ok(test_endpoint(" user ", "pass")))?;
+        assert_eq!(unchanged.cached().as_deref(), Some("original-token"));
+
+        let mut different_host = test_endpoint("user", "pass");
+        different_host.host = "127.0.0.2".to_string();
+        let mut different_port = test_endpoint("user", "pass");
+        different_port.port = 6186;
+
+        for changed in [
+            different_host,
+            different_port,
+            test_endpoint("other-user", "pass"),
+            test_endpoint("user", "new-password"),
+            test_endpoint("user", ""),
+        ] {
+            let (_, previous) = auth.resolve("instance", || Ok(test_endpoint("user", "pass")))?;
+            previous.store("old-token");
+            let (_, current) = auth.resolve("instance", || Ok(changed))?;
+            assert_eq!(current.cached(), None);
+        }
+        Ok(())
+    }
+
+    #[test]
+    fn invalidated_login_cannot_refill_the_active_token_slot() -> Result<()> {
+        let auth = DashboardAuthState::default();
+        let (_, in_flight) = auth.resolve("instance", || Ok(test_endpoint("user", "pass")))?;
+        auth.invalidate("instance");
+
+        // Even if the effective settings are restored, this is a new slot.
+        let (_, current) = auth.resolve("instance", || Ok(test_endpoint("user", "pass")))?;
+        current.store("new-token");
+        in_flight.store("late-token");
+        in_flight.clear("late-token");
+        let (_, next) = auth.resolve("instance", || Ok(test_endpoint("user", "pass")))?;
+        assert_eq!(next.cached().as_deref(), Some("new-token"));
+        Ok(())
     }
 
     #[test]

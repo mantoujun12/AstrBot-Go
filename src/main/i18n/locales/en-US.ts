@@ -1168,7 +1168,7 @@ const enUS = {
       plugins: "Plugins",
       skills: "Skills",
     },
-    running: "Running",
+    noInstance: "Select an instance first.",
   },
   plugins: {
     instance: "Target instance",
@@ -1179,6 +1179,14 @@ const enUS = {
     search: "Search plugins",
     category: "Category",
     allCategories: "All categories",
+    refresh: "Refresh market",
+    sort: {
+      label: "Sort by",
+      default: "Default",
+      downloads: "Downloads",
+      stars: "Stars",
+      updated: "Recently updated",
+    },
     official: "Official",
     installed: "Installed",
     downloads: "Downloads {count}",
@@ -1192,16 +1200,16 @@ const enUS = {
     toggleAria: "Enable or disable {name}",
     instanceRunning:
       "The instance is running. Stop it before installing, uninstalling, or toggling plugins.",
-    noInstance: "Select an instance first.",
     market: {
       empty: "No plugins matched.",
     },
     installedList: {
       empty: "No plugins are installed on this instance.",
+      searchEmpty: "No installed plugins matched.",
     },
     installConfirm: {
       title: "Install plugin",
-      pickInstance: "Pick the target instance for {name}:",
+      message: "Install {name} to instance {instance}?",
     },
     uninstallConfirm: {
       title: "Uninstall plugin",
@@ -1224,7 +1232,6 @@ const enUS = {
     localTitle: "Local skills",
     instanceRunning:
       "The instance is running. Stop it before uploading, editing, or toggling skills.",
-    noInstance: "Select an instance first.",
     empty: "No local skills on this instance yet.",
     searchEmpty: "No skills matched.",
     edit: "Edit",
@@ -1233,25 +1240,23 @@ const enUS = {
       select: "Select",
       cancel: "Cancel selection",
       deleteSelected: "Delete selected ({count})",
+      selectAll: "Select all",
+      clearSelection: "Clear selection",
+      selectAria: "Select {name}",
     },
     batchConfirm: {
       title: "Delete skills",
       message: "Delete {count} selected skills?",
     },
-    table: {
-      name: "Name",
-      description: "Description",
-      enabled: "Enabled",
-    },
     pluginSkills: {
       title: "Plugin skills",
-      plugin: "Plugin",
       view: "View",
       builtin: "Built-in",
       empty: "No installed plugin provides skills.",
     },
     uploadDialog: {
       title: "Upload skill",
+      target: "Target instance",
       pickFile: "Choose ZIP file",
       noFile: "No file selected",
     },
@@ -1261,6 +1266,7 @@ const enUS = {
     },
     viewer: {
       up: "Go up",
+      content: "File content",
       noFile: "No file selected",
       unsaved: "Unsaved",
     },

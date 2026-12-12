@@ -10,12 +10,14 @@ export function fetchPluginMarket(
   pageSize: number,
   search?: string,
   category?: string,
+  sort?: string,
 ): Promise<PluginMarketPage> {
   return invoke<PluginMarketPage>("fetch_plugin_market", {
     page,
     pageSize,
     search: search ?? null,
     category: category ?? null,
+    sort: sort ?? null,
   });
 }
 

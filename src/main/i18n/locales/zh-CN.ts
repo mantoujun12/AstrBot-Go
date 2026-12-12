@@ -1143,7 +1143,7 @@ const zhCN = {
       "plugins": "插件",
       "skills": "技能"
     },
-    "running": "运行中"
+    "noInstance": "请先选择实例。"
   },
   "plugins": {
     "instance": "目标实例",
@@ -1154,6 +1154,14 @@ const zhCN = {
     "search": "搜索插件",
     "category": "分类",
     "allCategories": "全部分类",
+    "refresh": "刷新市场",
+    "sort": {
+      "label": "排序",
+      "default": "默认排序",
+      "downloads": "下载量",
+      "stars": "Star 数",
+      "updated": "最近更新"
+    },
     "official": "官方",
     "installed": "已安装",
     "downloads": "下载 {count}",
@@ -1166,16 +1174,16 @@ const zhCN = {
     "uninstall": "卸载",
     "toggleAria": "启用或停用 {name}",
     "instanceRunning": "实例正在运行，安装、卸载与启用停用需先停止实例。",
-    "noInstance": "请先选择实例。",
     "market": {
       "empty": "没有匹配的插件。"
     },
     "installedList": {
-      "empty": "该实例还没有安装插件。"
+      "empty": "该实例还没有安装插件。",
+      "searchEmpty": "没有匹配的已安装插件。"
     },
     "installConfirm": {
       "title": "安装插件",
-      "pickInstance": "选择安装 {name} 的目标实例："
+      "message": "将 {name} 安装到实例 {instance}？"
     },
     "uninstallConfirm": {
       "title": "卸载插件",
@@ -1197,7 +1205,6 @@ const zhCN = {
     "search": "搜索技能",
     "localTitle": "本地技能",
     "instanceRunning": "实例正在运行，上传、编辑与启用停用需先停止实例。",
-    "noInstance": "请先选择实例。",
     "empty": "该实例还没有本地技能。",
     "searchEmpty": "没有匹配的技能。",
     "edit": "编辑",
@@ -1205,26 +1212,24 @@ const zhCN = {
     "batch": {
       "select": "选择",
       "cancel": "取消选择",
-      "deleteSelected": "删除所选（{count}）"
+      "deleteSelected": "删除所选（{count}）",
+      "selectAll": "全选",
+      "clearSelection": "取消全选",
+      "selectAria": "选择 {name}"
     },
     "batchConfirm": {
       "title": "批量删除",
       "message": "删除选中的 {count} 个技能？"
     },
-    "table": {
-      "name": "名称",
-      "description": "描述",
-      "enabled": "启用"
-    },
     "pluginSkills": {
       "title": "插件技能",
-      "plugin": "所属插件",
       "view": "查看",
       "builtin": "内置",
       "empty": "已安装的插件没有提供技能。"
     },
     "uploadDialog": {
       "title": "上传技能",
+      "target": "目标实例",
       "pickFile": "选择 ZIP 文件",
       "noFile": "未选择文件"
     },
@@ -1234,6 +1239,7 @@ const zhCN = {
     },
     "viewer": {
       "up": "返回上级",
+      "content": "文件内容",
       "noFile": "未选择文件",
       "unsaved": "未保存"
     },
