@@ -32,6 +32,7 @@
 - Strip special permission bits from files extracted from TAR and ZIP archives while preserving ordinary permissions.
 - Limit archive expansion during imports, restores, and component installs.
 - Reject oversized symbolic link targets during ZIP extraction to prevent excessive memory use.
+- Limit decompression while reading backup metadata to protect the launcher from excessive memory use during backup discovery.
 
 ## 中文
 
@@ -67,3 +68,4 @@
 - 解压 TAR 和 ZIP 归档时移除文件的特殊权限位，同时保留普通权限。
 - 限制导入、还原和安装组件时的归档解压大小。
 - 解压 ZIP 时拒绝过长的符号链接目标，避免占用过多内存。
+- 限制读取备份元数据时的解压量，防止启动器在扫描备份时占用过多内存。
