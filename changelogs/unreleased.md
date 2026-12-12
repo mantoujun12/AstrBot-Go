@@ -35,6 +35,7 @@
 - Limit decompression while reading backup metadata to protect the launcher from excessive memory use during backup discovery.
 - Limit skill ZIP imports to 32 MiB per expanded entry and 128 MiB per archive.
 - Limit the expanded size of plugin archives and metadata reads during installation and updates.
+- Limit expanded ZIP and TAR file sizes and ZIP symlink targets to reduce disk and memory exhaustion during extraction.
 
 ## 中文
 
@@ -73,3 +74,4 @@
 - 限制读取备份元数据时的解压量，防止启动器在扫描备份时占用过多内存。
 - 导入技能 ZIP 时，解压后的单个条目最多为 32 MiB，整个压缩包最多为 128 MiB。
 - 限制插件安装和更新时的解压大小及元数据读取大小。
+- 限制 ZIP 和 TAR 文件的解压大小以及 ZIP 符号链接目标的长度，降低解压时耗尽磁盘空间或内存的风险。
