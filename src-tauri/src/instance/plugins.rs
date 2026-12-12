@@ -16,7 +16,9 @@ use reqwest::Client;
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value as JsonValue};
 
-use crate::archive::{extract_zip_flat, resolve_within_dir, validate_zip_archive};
+use crate::archive::{
+    extract_zip_flat, resolve_dir_for_removal, validate_zip_archive, SymlinkPolicy,
+};
 use crate::error::{AppError, Result};
 use crate::i18n::current_locale;
 use crate::instance::data_manage::{db_err, ensure_table, open_db};
@@ -348,10 +350,12 @@ pub fn uninstall_plugin(
     delete_data: bool,
 ) -> Result<()> {
     let dir = find_plugin_dir(data_dir, dir_name)?;
+    let resolved = resolve_dir_for_removal(&data_dir.join("plugins"), &dir)
+        .map_err(|e| AppError::io(current_locale().plugin_delete_failed(&e.to_string())))?;
     // Uninstall must work even when the metadata cannot be read back: a
     // corrupted YAML would otherwise make the plugin impossible to remove.
     // The data name falls back to the validated directory name.
-    let metadata = read_metadata(&dir).ok().flatten();
+    let metadata = read_metadata(&resolved).ok().flatten();
     let data_name = metadata
         .as_ref()
         .and_then(|m| m.name.clone())
@@ -361,10 +365,6 @@ pub fn uninstall_plugin(
         .filter(|n| validate_plugin_dir_name(n).is_ok())
         .unwrap_or_else(|| dir_name.to_string());
 
-    // Defense in depth: canonicalize before deleting so a validated name
-    // cannot point the removal outside the `plugins` root.
-    let resolved = resolve_within_dir(&data_dir.join("plugins"), &dir)
-        .map_err(|e| AppError::io(current_locale().plugin_delete_failed(&e.to_string())))?;
     fs::remove_dir_all(&resolved)
         .map_err(|e| AppError::io(current_locale().plugin_delete_failed(&e.to_string())))?;
 
@@ -382,7 +382,7 @@ pub fn uninstall_plugin(
         let plugin_data_root = data_dir.join("plugin_data");
         let plugin_data = plugin_data_root.join(&data_name);
         if plugin_data.is_dir() {
-            let resolved = resolve_within_dir(&plugin_data_root, &plugin_data)?;
+            let resolved = resolve_dir_for_removal(&plugin_data_root, &plugin_data)?;
             fs::remove_dir_all(&resolved).map_err(|e| {
                 AppError::io(current_locale().plugin_data_delete_failed(&e.to_string()))
             })?;
@@ -488,7 +488,7 @@ fn finalize_install(data_dir: &Path, staging: &Path) -> Result<InstancePlugin> {
     let zip_path = staging.join("plugin.zip");
     validate_zip_archive(&zip_path)?;
     let extracted = staging.join("extracted");
-    extract_zip_flat(&zip_path, &extracted)?;
+    extract_zip_flat(&zip_path, &extracted, SymlinkPolicy::Reject)?;
     let plugin_root = locate_plugin_root(&extracted)?;
 
     let metadata = read_metadata(&plugin_root)?
