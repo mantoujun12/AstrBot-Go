@@ -8,7 +8,7 @@
 //! rejects the operation before it can be clobbered on exit.
 
 use std::fs;
-use std::io::Write as _;
+use std::io::{Read as _, Write as _};
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
@@ -16,7 +16,9 @@ use reqwest::Client;
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value as JsonValue};
 
-use crate::archive::{extract_zip_flat, resolve_within_dir, validate_zip_archive};
+use crate::archive::{
+    extract_zip_flat_with_limits, resolve_within_dir, validate_zip_archive, ZipExtractionLimits,
+};
 use crate::error::{AppError, Result};
 use crate::i18n::current_locale;
 use crate::instance::data_manage::{db_err, ensure_table, open_db};
@@ -28,6 +30,11 @@ use crate::utils::net::{ensure_success_status, fetch_json, send_get_opt};
 const MARKET_URL: &str = "https://cloud.astrbot.app/api/v1/market/plugins";
 /// Plugins are small source archives; anything larger is rejected.
 const DOWNLOAD_MAX_BYTES: u64 = 256 * 1024 * 1024;
+const PLUGIN_EXTRACTION_LIMITS: ZipExtractionLimits = ZipExtractionLimits {
+    max_entry_bytes: DOWNLOAD_MAX_BYTES,
+    max_total_bytes: 2 * DOWNLOAD_MAX_BYTES,
+};
+const METADATA_MAX_BYTES: u64 = 1024 * 1024;
 /// Bounds a stalled archive download so it cannot hold the instance lifecycle
 /// guard forever.
 const DOWNLOAD_TIMEOUT: Duration = Duration::from_secs(600);
@@ -188,9 +195,20 @@ fn read_metadata(plugin_dir: &Path) -> Result<Option<PluginMetadata>> {
         if !path.is_file() {
             continue;
         }
-        let content = fs::read_to_string(&path).map_err(|e| {
+        let read_error = |e: std::io::Error| {
             AppError::io(current_locale().plugin_metadata_read_failed(&e.to_string()))
-        })?;
+        };
+        let mut content = String::new();
+        fs::File::open(&path)
+            .map_err(read_error)?
+            .take(METADATA_MAX_BYTES + 1)
+            .read_to_string(&mut content)
+            .map_err(read_error)?;
+        if content.len() as u64 > METADATA_MAX_BYTES {
+            return Err(AppError::io(current_locale().plugin_metadata_invalid(
+                &format!("metadata exceeds the {METADATA_MAX_BYTES}-byte size limit"),
+            )));
+        }
         let metadata: PluginMetadata = serde_yaml_ng::from_str(&content)
             .map_err(|e| AppError::io(current_locale().plugin_metadata_invalid(&e.to_string())))?;
         let mut metadata = metadata;
@@ -488,7 +506,7 @@ fn finalize_install(data_dir: &Path, staging: &Path) -> Result<InstancePlugin> {
     let zip_path = staging.join("plugin.zip");
     validate_zip_archive(&zip_path)?;
     let extracted = staging.join("extracted");
-    extract_zip_flat(&zip_path, &extracted)?;
+    extract_zip_flat_with_limits(&zip_path, &extracted, Some(PLUGIN_EXTRACTION_LIMITS))?;
     let plugin_root = locate_plugin_root(&extracted)?;
 
     let metadata = read_metadata(&plugin_root)?
@@ -931,6 +949,24 @@ mod tests {
 
         // Fresh installs are always fine.
         assert!(ensure_replaceable(&dir.path().join("plugins").join("new"), "new").is_ok());
+        Ok(())
+    }
+
+    #[test]
+    fn metadata_reader_rejects_oversized_valid_yaml() -> Result<()> {
+        let dir = TempDir::new("metadata-limit")?;
+        let path = dir.path().join("metadata.yml");
+        let mut content = b"name: my_plugin\n".to_vec();
+        content.resize(METADATA_MAX_BYTES as usize, b' ');
+        fs::write(&path, &content)?;
+        assert_eq!(
+            read_metadata(dir.path())?.and_then(|metadata| metadata.name),
+            Some("my_plugin".into())
+        );
+
+        content.push(b' ');
+        fs::write(&path, &content)?;
+        assert!(read_metadata(dir.path()).is_err());
         Ok(())
     }
 
