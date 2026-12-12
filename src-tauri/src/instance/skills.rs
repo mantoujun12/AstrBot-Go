@@ -12,18 +12,21 @@
 
 use std::collections::BTreeMap;
 use std::fs;
-use std::io::{BufRead, BufReader};
+use std::io::{BufRead, BufReader, Write as _};
 use std::path::{Path, PathBuf};
 
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value as JsonValue};
 
-use crate::archive::{extract_zip_mapped, resolve_within_dir, validate_zip_archive};
+use crate::archive::{
+    extract_zip_mapped, resolve_dir_for_removal, resolve_within_dir, validate_zip_archive,
+    SymlinkPolicy,
+};
 use crate::error::{AppError, Result};
 use crate::i18n::current_locale;
 use crate::instance::plugins::validate_plugin_dir_name;
 use crate::utils::archive_path::parse_entry_rel_path;
-use crate::utils::fs_ops::replace_file_atomically;
+use crate::utils::fs_ops::{create_unique_sibling_file, replace_file_atomically};
 
 const SKILLS_CONFIG_FILE: &str = "skills.json";
 const STAGING_PREFIX: &str = ".skill-install-";
@@ -159,11 +162,26 @@ fn save_skills_config(data_dir: &Path, config: &SkillsConfig) -> Result<()> {
     let raw = serde_json::to_string_pretty(&json!({ "skills": skills })).map_err(|e| {
         AppError::io(current_locale().skill_config_serialize_failed(&e.to_string()))
     })?;
-    let dest = skills_config_path(data_dir);
-    let temp = dest.with_extension("json.tmp-skill");
-    fs::write(&temp, raw)
-        .map_err(|e| AppError::io(current_locale().skill_config_write_failed(&e.to_string())))?;
-    replace_file_atomically(&temp, &dest)
+    replace_skill_file(&skills_config_path(data_dir), raw.as_bytes(), |error| {
+        current_locale().skill_config_write_failed(error)
+    })
+}
+
+fn replace_skill_file(
+    dest: &Path,
+    content: &[u8],
+    write_failed: impl FnOnce(&str) -> String,
+) -> Result<()> {
+    let (temp, mut file) = create_unique_sibling_file(dest, "skill")?;
+    let write_result = file.write_all(content);
+    drop(file);
+    let result = write_result
+        .map_err(|e| AppError::io(write_failed(&e.to_string())))
+        .and_then(|()| replace_file_atomically(&temp, dest));
+    if result.is_err() {
+        let _ = fs::remove_file(&temp);
+    }
+    result
 }
 
 #[derive(Deserialize)]
@@ -438,10 +456,9 @@ pub fn write_skill_file(
     if !file.is_file() {
         return Err(AppError::io(current_locale().skill_file_missing()));
     }
-    let temp = file.with_extension("tmp-skill-edit");
-    fs::write(&temp, content)
-        .map_err(|e| AppError::io(current_locale().skill_file_write_failed(&e.to_string())))?;
-    replace_file_atomically(&temp, &file)
+    replace_skill_file(&file, content.as_bytes(), |error| {
+        current_locale().skill_file_write_failed(error)
+    })
 }
 
 pub fn set_skill_active(data_dir: &Path, name: &str, active: bool) -> Result<()> {
@@ -455,7 +472,7 @@ pub fn delete_skill(data_dir: &Path, name: &str) -> Result<()> {
     let dir = find_skill_dir(data_dir, name)?;
     // Defense in depth: canonicalize before deleting so a validated name
     // cannot point the removal outside the `skills` root.
-    let resolved = resolve_within_dir(&skills_root(data_dir), &dir)
+    let resolved = resolve_dir_for_removal(&skills_root(data_dir), &dir)
         .map_err(|e| AppError::io(current_locale().skill_delete_failed(&e.to_string())))?;
     fs::remove_dir_all(&resolved)
         .map_err(|e| AppError::io(current_locale().skill_delete_failed(&e.to_string())))?;
@@ -498,7 +515,7 @@ fn install_zip_staged(
     name_hint: Option<&str>,
 ) -> Result<Vec<String>> {
     let extracted = staging.join("extracted");
-    extract_zip_mapped(zip_path, &extracted, |raw| {
+    extract_zip_mapped(zip_path, &extracted, SymlinkPolicy::Reject, |raw| {
         let relative = parse_entry_rel_path(raw)?;
         // macOS archives carry junk metadata at this path.
         if relative.components().next()?.as_os_str() == "__MACOSX" {
@@ -667,6 +684,23 @@ mod tests {
             std::io::Write::write_all(&mut writer, content.as_bytes())?;
         }
         writer.finish()?;
+        Ok(())
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn saving_config_leaves_old_temporary_name_untouched() -> Result<()> {
+        let dir = TempDir::new("config-temp")?;
+        let original = dir.path().join("original");
+        fs::write(&original, b"keep")?;
+        let old_temp = skills_config_path(dir.path()).with_extension("json.tmp-skill");
+        std::os::unix::fs::symlink(&original, &old_temp)?;
+
+        let mut config = SkillsConfig::default();
+        config.skills.insert("example".into(), true);
+        save_skills_config(dir.path(), &config)?;
+        assert_eq!(load_skills_config(dir.path()).skills, config.skills);
+        assert_eq!(fs::read(original)?, b"keep");
         Ok(())
     }
 

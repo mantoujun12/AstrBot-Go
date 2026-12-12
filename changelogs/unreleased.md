@@ -28,6 +28,7 @@
 - Require HTTPS at every redirect hop when installing or updating plugins.
 - Require HTTPS for runtime downloads, including mirrors and redirects.
 - Bound skill metadata reads when listing skills so a large SKILL.md body or header cannot exhaust launcher memory.
+- Keep archive extraction inside its destination and prevent imported links from redirecting skill writes or instance cleanup.
 
 ## 中文
 
@@ -59,3 +60,4 @@
 - 安装或更新插件时，要求每次重定向都使用 HTTPS。
 - 运行组件下载必须使用 HTTPS，包括镜像和重定向。
 - 列出技能时限制技能元数据的读取量，避免过大的 SKILL.md 正文或头部耗尽启动器内存。
+- 将归档解压限制在目标目录内，防止导入的链接重定向技能写入或实例清理操作。
