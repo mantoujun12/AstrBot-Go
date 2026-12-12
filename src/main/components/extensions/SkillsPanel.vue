@@ -2,10 +2,9 @@
 import { computed, ref, watch } from "vue";
 import { useDisplay } from "vuetify";
 import { useI18n } from "vue-i18n";
-import type { DataTableHeader } from "vuetify";
 import ConfirmDialog from "../common/ConfirmDialog.vue";
 import EmptyState from "../common/EmptyState.vue";
-import TargetInstanceList from "./TargetInstanceList.vue";
+import SkillRow from "./SkillRow.vue";
 import { pickSkillZip } from "../../services/app";
 import { toUserMessage } from "../../services/errors";
 import {
@@ -18,21 +17,23 @@ import {
   setInstanceSkillEnabled,
   writeInstanceSkillFile,
 } from "../../services/skills";
-import { useLauncherStore } from "../../stores/launcher";
 import { showErrorToast, showToast } from "../../stores/toast";
-import type { InstanceStatus } from "../../types/launcher";
 import type {
   InstancePluginSkill,
   InstanceSkill,
   SkillDirEntry,
 } from "../../types/skills";
 
+const props = defineProps<{
+  instanceId: string | null;
+  instanceName: string;
+  canManage: boolean;
+  search: string;
+}>();
+
 const { t } = useI18n();
 const { mdAndDown } = useDisplay();
-const { instances } = useLauncherStore();
 
-const instanceId = ref<string | null>(null);
-const search = ref("");
 const loading = ref(false);
 const loadError = ref<string | null>(null);
 const skills = ref<InstanceSkill[]>([]);
@@ -50,7 +51,6 @@ const pendingDelete = ref<InstanceSkill | null>(null);
 const deleting = ref(false);
 
 const uploadOpen = ref(false);
-const uploadTarget = ref<string | null>(null);
 const uploadFile = ref<{ path: string; nameHint: string } | null>(null);
 const uploading = ref(false);
 
@@ -71,34 +71,24 @@ const editorContent = ref("");
 const editorOriginal = ref("");
 const saving = ref(false);
 
-const selectedInstance = computed<InstanceStatus | null>(() => {
-  if (!instanceId.value) {
-    return null;
-  }
-  return instances.value.find((item) => item.id === instanceId.value) ?? null;
-});
-
-/** Skill edits write instance files, so a running instance rejects them. */
-const canManage = computed(() => selectedInstance.value?.state === "stopped");
-
 /** Plugin and builtin skills are read-only, matching upstream. */
 const editorEditable = computed(
   () =>
     editorPluginName.value === null &&
     !editorBuiltin.value &&
-    canManage.value &&
+    props.canManage &&
     !editorFileLoading.value,
 );
 
 const editorDirty = computed(() => editorContent.value !== editorOriginal.value);
 
 function matchesQuery(haystacks: string[]): boolean {
-  const query = search.value.trim().toLowerCase();
+  const query = props.search.trim().toLowerCase();
   return haystacks.some((value) => value.toLowerCase().includes(query));
 }
 
 const filteredSkills = computed(() => {
-  const query = search.value.trim();
+  const query = props.search.trim();
   if (!query) {
     return skills.value;
   }
@@ -108,7 +98,7 @@ const filteredSkills = computed(() => {
 });
 
 const filteredPluginSkills = computed(() => {
-  const query = search.value.trim();
+  const query = props.search.trim();
   if (!query) {
     return pluginSkills.value;
   }
@@ -117,43 +107,10 @@ const filteredPluginSkills = computed(() => {
   );
 });
 
-const localHeaders = computed<DataTableHeader[]>(() => {
-  const headers: DataTableHeader[] = [
-    { title: t("skills.table.name"), key: "name", sortable: false },
-    { title: t("skills.table.description"), key: "description", sortable: false },
-  ];
-  if (!batchMode.value) {
-    headers.push(
-      { title: t("skills.table.enabled"), key: "enabled", sortable: false, width: 90 },
-      {
-        title: t("instanceData.actionsColumn"),
-        key: "actions",
-        sortable: false,
-        align: "end",
-        width: 90,
-      },
-    );
-  }
-  return headers;
-});
-
-const pluginHeaders = computed<DataTableHeader[]>(() => [
-  { title: t("skills.table.name"), key: "name", sortable: false },
-  { title: t("skills.pluginSkills.plugin"), key: "plugin_name", sortable: false },
-  { title: t("skills.table.description"), key: "description", sortable: false },
-  {
-    title: t("instanceData.actionsColumn"),
-    key: "actions",
-    sortable: false,
-    align: "end",
-    width: 70,
-  },
-]);
-
 let loadGeneration = 0;
 
 async function loadSkills(): Promise<void> {
-  if (!instanceId.value) {
+  if (!props.instanceId) {
     skills.value = [];
     pluginSkills.value = [];
     pluginSkillsLoaded.value = false;
@@ -165,8 +122,8 @@ async function loadSkills(): Promise<void> {
   loadError.value = null;
   try {
     const [local, plugin] = await Promise.all([
-      listInstanceSkills(instanceId.value),
-      listInstancePluginSkills(instanceId.value),
+      listInstanceSkills(props.instanceId),
+      listInstancePluginSkills(props.instanceId),
     ]);
     if (generation === loadGeneration) {
       skills.value = local;
@@ -187,12 +144,12 @@ async function loadSkills(): Promise<void> {
 }
 
 async function toggleSkill(skill: InstanceSkill, enabled: boolean): Promise<void> {
-  if (!instanceId.value) {
+  if (!props.instanceId) {
     return;
   }
   togglingName.value = skill.name;
   try {
-    await setInstanceSkillEnabled(instanceId.value, skill.name, enabled);
+    await setInstanceSkillEnabled(props.instanceId, skill.name, enabled);
     skill.active = enabled;
   } catch (requestError) {
     showErrorToast(requestError);
@@ -207,7 +164,7 @@ async function openViewer(
   pluginName: string | null,
   builtin: boolean,
 ): Promise<void> {
-  if (!instanceId.value) {
+  if (!props.instanceId) {
     return;
   }
   editorSkillName.value = skillName;
@@ -239,13 +196,13 @@ function fileRequest(path: string) {
 }
 
 async function loadEditorEntries(): Promise<void> {
-  if (!instanceId.value) {
+  if (!props.instanceId) {
     return;
   }
   editorFilesLoading.value = true;
   editorFilesError.value = null;
   try {
-    editorEntries.value = await listInstanceSkillFiles(instanceId.value, fileRequest(editorSubPath.value));
+    editorEntries.value = await listInstanceSkillFiles(props.instanceId, fileRequest(editorSubPath.value));
   } catch (error) {
     editorEntries.value = [];
     editorFilesError.value = toUserMessage(error);
@@ -264,13 +221,13 @@ function openEditorEntry(entry: SkillDirEntry): void {
 }
 
 async function openEditorFile(entry: SkillDirEntry): Promise<void> {
-  if (!instanceId.value) {
+  if (!props.instanceId) {
     return;
   }
   editorFileLoading.value = true;
   editorFileError.value = null;
   try {
-    const content = await readInstanceSkillFile(instanceId.value, fileRequest(entry.path));
+    const content = await readInstanceSkillFile(props.instanceId, fileRequest(entry.path));
     editorFilePath.value = entry.path;
     editorOriginal.value = content;
     editorContent.value = content;
@@ -291,14 +248,14 @@ function goUp(): void {
 }
 
 async function saveEditor(): Promise<void> {
-  if (!instanceId.value || !editorEditable.value || !editorDirty.value) {
+  if (!props.instanceId || !editorEditable.value || !editorDirty.value) {
     editorOpen.value = false;
     return;
   }
   saving.value = true;
   try {
     await writeInstanceSkillFile(
-      instanceId.value,
+      props.instanceId,
       fileRequest(editorFilePath.value),
       editorContent.value,
     );
@@ -313,7 +270,7 @@ async function saveEditor(): Promise<void> {
 }
 
 function confirmDelete(skill: InstanceSkill): void {
-  if (!canManage.value) {
+  if (!props.canManage) {
     return;
   }
   pendingDelete.value = skill;
@@ -321,12 +278,12 @@ function confirmDelete(skill: InstanceSkill): void {
 
 async function performDelete(): Promise<void> {
   const skill = pendingDelete.value;
-  if (!skill || !instanceId.value) {
+  if (!skill || !props.instanceId) {
     return;
   }
   deleting.value = true;
   try {
-    await deleteInstanceSkill(instanceId.value, skill.name);
+    await deleteInstanceSkill(props.instanceId, skill.name);
     showToast(t("skills.toasts.deleted", { name: skill.name }));
     pendingDelete.value = null;
     await loadSkills();
@@ -342,6 +299,28 @@ function toggleBatchMode(): void {
   selectedNames.value = [];
 }
 
+function setSelected(name: string, selected: boolean): void {
+  if (selected) {
+    if (!selectedNames.value.includes(name)) {
+      selectedNames.value = [...selectedNames.value, name];
+    }
+    return;
+  }
+  selectedNames.value = selectedNames.value.filter((entry) => entry !== name);
+}
+
+const allSelected = computed(
+  () =>
+    filteredSkills.value.length > 0 &&
+    filteredSkills.value.every((skill) => selectedNames.value.includes(skill.name)),
+);
+
+function toggleSelectAll(): void {
+  selectedNames.value = allSelected.value
+    ? []
+    : filteredSkills.value.map((skill) => skill.name);
+}
+
 function confirmBatchDelete(): void {
   if (selectedNames.value.length > 0) {
     batchConfirm.value = true;
@@ -349,7 +328,7 @@ function confirmBatchDelete(): void {
 }
 
 async function performBatchDelete(): Promise<void> {
-  if (!instanceId.value || batchDeleting.value) {
+  if (!props.instanceId || batchDeleting.value) {
     return;
   }
   batchDeleting.value = true;
@@ -357,7 +336,7 @@ async function performBatchDelete(): Promise<void> {
   let failed = 0;
   for (const name of names) {
     try {
-      await deleteInstanceSkill(instanceId.value, name);
+      await deleteInstanceSkill(props.instanceId, name);
     } catch {
       failed += 1;
     }
@@ -375,7 +354,6 @@ async function performBatchDelete(): Promise<void> {
 }
 
 function openUpload(): void {
-  uploadTarget.value = null;
   uploadFile.value = null;
   uploadOpen.value = true;
 }
@@ -393,7 +371,7 @@ async function pickFile(): Promise<void> {
 
 async function performUpload(): Promise<void> {
   const file = uploadFile.value;
-  const target = uploadTarget.value;
+  const target = props.instanceId;
   if (!file || !target) {
     return;
   }
@@ -405,12 +383,7 @@ async function performUpload(): Promise<void> {
     });
     showToast(t("skills.toasts.installed", { names: installed.join(", ") }));
     uploadOpen.value = false;
-    if (instanceId.value === target) {
-      await loadSkills();
-    } else {
-      // The instance watcher reloads the skills for the new selection.
-      instanceId.value = target;
-    }
+    await loadSkills();
   } catch (requestError) {
     showErrorToast(requestError);
   } finally {
@@ -418,52 +391,26 @@ async function performUpload(): Promise<void> {
   }
 }
 
-watch(instanceId, () => {
-  void loadSkills();
-});
+watch(
+  () => props.instanceId,
+  () => {
+    batchMode.value = false;
+    selectedNames.value = [];
+    pendingDelete.value = null;
+    uploadOpen.value = false;
+    void loadSkills();
+  },
+  { immediate: true },
+);
 
 defineExpose({ openUpload });
 </script>
 
 <template>
   <div class="skills-panel">
-    <div class="skills-panel__controls">
-      <v-select
-        v-model="instanceId"
-        :items="instances"
-        item-title="name"
-        item-value="id"
-        :label="t('skills.instance')"
-        variant="outlined"
-        density="compact"
-        hide-details
-        class="skills-panel__instance"
-      />
-      <v-text-field
-        v-model="search"
-        :label="t('skills.search')"
-        prepend-inner-icon="mdi-magnify"
-        variant="outlined"
-        density="compact"
-        hide-details
-        clearable
-        class="skills-panel__search"
-      />
-    </div>
-
-    <v-alert
-      v-if="selectedInstance && !canManage"
-      type="warning"
-      variant="tonal"
-      density="comfortable"
-      class="skills-panel__banner"
-    >
-      {{ t("skills.instanceRunning") }}
-    </v-alert>
-
     <EmptyState
       v-if="!instanceId"
-      :text="t('skills.noInstance')"
+      :text="t('extensions.noInstance')"
       icon="mdi-cursor-default-click-outline"
     />
     <template v-else>
@@ -477,6 +424,11 @@ defineExpose({ openUpload });
       />
       <v-alert v-else-if="loadError" type="error" variant="tonal" density="comfortable">
         {{ loadError }}
+        <template #append>
+          <v-btn variant="text" size="small" color="primary" @click="loadSkills()">
+            {{ t("common.actions.retry") }}
+          </v-btn>
+        </template>
       </v-alert>
       <template v-else>
         <div class="page-section">
@@ -505,6 +457,18 @@ defineExpose({ openUpload });
                 <v-btn
                   variant="text"
                   size="small"
+                  :disabled="batchDeleting || filteredSkills.length === 0"
+                  @click="toggleSelectAll()"
+                >
+                  {{
+                    allSelected
+                      ? t("skills.batch.clearSelection")
+                      : t("skills.batch.selectAll")
+                  }}
+                </v-btn>
+                <v-btn
+                  variant="text"
+                  size="small"
                   color="error"
                   :disabled="selectedNames.length === 0"
                   @click="confirmBatchDelete()"
@@ -519,74 +483,62 @@ defineExpose({ openUpload });
             :text="t(search.trim() ? 'skills.searchEmpty' : 'skills.empty')"
             :icon="search.trim() ? 'mdi-magnify' : 'mdi-lightning-bolt-outline'"
           />
-          <div v-else class="page-table-card">
-            <v-data-table
-              v-model="selectedNames"
-              :headers="localHeaders"
-              :items="filteredSkills"
-              item-value="name"
-              :show-select="batchMode"
-              hide-default-footer
-              :items-per-page="-1"
-              disable-sort
-              hover
-              :no-data-text="t('skills.searchEmpty')"
+          <div v-else class="skills-panel__list">
+            <SkillRow
+              v-for="skill in filteredSkills"
+              :key="skill.name"
+              :title="skill.name"
+              :description="skill.description"
+              :selectable="batchMode"
+              :selected="selectedNames.includes(skill.name)"
+              :select-aria="t('skills.batch.selectAria', { name: skill.name })"
+              @update:selected="(value: boolean) => setSelected(skill.name, value)"
             >
-              <template #item.name="{ item }">
-                <span class="page-anywhere">{{ item.name }}</span>
+              <template #actions>
+                <v-tooltip location="top">
+                  <template #activator="{ props: tooltipProps }">
+                    <v-btn
+                      v-bind="tooltipProps"
+                      icon="mdi-pencil-outline"
+                      variant="tonal"
+                      size="small"
+                      color="primary"
+                      :aria-label="t('skills.edit')"
+                      :disabled="!canManage"
+                      @click="openViewer(skill.name, null, false)"
+                    />
+                  </template>
+                  {{ t("skills.edit") }}
+                </v-tooltip>
+                <v-tooltip location="top">
+                  <template #activator="{ props: tooltipProps }">
+                    <v-btn
+                      v-bind="tooltipProps"
+                      icon="mdi-delete-outline"
+                      variant="tonal"
+                      size="small"
+                      color="error"
+                      :aria-label="t('common.actions.delete')"
+                      :disabled="!canManage"
+                      @click="confirmDelete(skill)"
+                    />
+                  </template>
+                  {{ t("common.actions.delete") }}
+                </v-tooltip>
               </template>
-              <template #item.description="{ item }">
-                <span class="page-anywhere">{{ item.description || "—" }}</span>
-              </template>
-              <template #item.enabled="{ item }">
+              <template #control>
                 <v-switch
-                  :model-value="item.active"
+                  :model-value="skill.active"
                   inset
                   color="primary"
                   hide-details
                   density="compact"
-                  :disabled="!canManage || togglingName === item.name"
-                  :aria-label="t('skills.toggleAria', { name: item.name })"
-                  @update:model-value="
-                    (value: unknown) => toggleSkill(item, value === true)
-                  "
+                  :disabled="!canManage || togglingName === skill.name"
+                  :aria-label="t('skills.toggleAria', { name: skill.name })"
+                  @update:model-value="(value: unknown) => toggleSkill(skill, value === true)"
                 />
               </template>
-              <template #item.actions="{ item }">
-                <div class="page-row skills-panel__row-actions">
-                  <v-tooltip location="top">
-                    <template #activator="{ props: tooltipProps }">
-                      <v-btn
-                        v-bind="tooltipProps"
-                        icon="mdi-pencil-outline"
-                        variant="text"
-                        size="small"
-                        color="primary"
-                        :aria-label="t('skills.edit')"
-                        :disabled="!canManage"
-                        @click="openViewer(item.name, null, false)"
-                      />
-                    </template>
-                    {{ t("skills.edit") }}
-                  </v-tooltip>
-                  <v-tooltip location="top">
-                    <template #activator="{ props: tooltipProps }">
-                      <v-btn
-                        v-bind="tooltipProps"
-                        icon="mdi-delete-outline"
-                        variant="text"
-                        size="small"
-                        color="error"
-                        :aria-label="t('common.actions.delete')"
-                        :disabled="!canManage"
-                        @click="confirmDelete(item)"
-                      />
-                    </template>
-                    {{ t("common.actions.delete") }}
-                  </v-tooltip>
-                </div>
-              </template>
-            </v-data-table>
+            </SkillRow>
           </div>
         </div>
 
@@ -594,51 +546,48 @@ defineExpose({ openUpload });
           <div class="page-section-head">
             <span class="page-section-title">{{ t("skills.pluginSkills.title") }}</span>
           </div>
-          <div class="page-table-card">
-            <v-data-table
-              :headers="pluginHeaders"
-              :items="filteredPluginSkills"
-              item-value="name"
-              hide-default-footer
-              :items-per-page="-1"
-              disable-sort
-              hover
-              :no-data-text="
-                t(search.trim() ? 'skills.searchEmpty' : 'skills.pluginSkills.empty')
-              "
+          <EmptyState
+            v-if="filteredPluginSkills.length === 0"
+            :text="t(search.trim() ? 'skills.searchEmpty' : 'skills.pluginSkills.empty')"
+            icon="mdi-magnify"
+          />
+          <div v-else class="skills-panel__list">
+            <SkillRow
+              v-for="skill in filteredPluginSkills"
+              :key="`${skill.plugin_name}:${skill.name}`"
+              :title="skill.name"
+              :description="skill.description"
+              :selectable="false"
             >
-              <template #item.name="{ item }">
-                <span class="page-anywhere">{{ item.name }}</span>
+              <template #chips>
+                <v-chip size="x-small" variant="tonal">
+                  {{ skill.plugin_name }}
+                </v-chip>
+                <v-chip
+                  v-if="skill.builtin"
+                  size="x-small"
+                  variant="tonal"
+                  color="secondary"
+                >
+                  {{ t("skills.pluginSkills.builtin") }}
+                </v-chip>
               </template>
-              <template #item.plugin_name="{ item }">
-                <span class="skills-panel__plugin-cell">
-                  <span class="page-anywhere">{{ item.plugin_name }}</span>
-                  <v-chip v-if="item.builtin" size="x-small" variant="tonal">
-                    {{ t("skills.pluginSkills.builtin") }}
-                  </v-chip>
-                </span>
+              <template #actions>
+                <v-tooltip location="top">
+                  <template #activator="{ props: tooltipProps }">
+                    <v-btn
+                      v-bind="tooltipProps"
+                      icon="mdi-eye-outline"
+                      variant="tonal"
+                      size="small"
+                      :aria-label="t('skills.pluginSkills.view')"
+                      @click="openViewer(skill.name, skill.plugin_name, skill.builtin)"
+                    />
+                  </template>
+                  {{ t("skills.pluginSkills.view") }}
+                </v-tooltip>
               </template>
-              <template #item.description="{ item }">
-                <span class="page-anywhere">{{ item.description || "—" }}</span>
-              </template>
-              <template #item.actions="{ item }">
-                <div class="page-row skills-panel__row-actions">
-                  <v-tooltip location="top">
-                    <template #activator="{ props: tooltipProps }">
-                      <v-btn
-                        v-bind="tooltipProps"
-                        icon="mdi-eye-outline"
-                        variant="text"
-                        size="small"
-                        :aria-label="t('skills.pluginSkills.view')"
-                        @click="openViewer(item.name, item.plugin_name, item.builtin)"
-                      />
-                    </template>
-                    {{ t("skills.pluginSkills.view") }}
-                  </v-tooltip>
-                </div>
-              </template>
-            </v-data-table>
+            </SkillRow>
           </div>
         </div>
       </template>
@@ -674,14 +623,16 @@ defineExpose({ openUpload });
       :model-value="uploadOpen"
       :title="t('skills.uploadDialog.title')"
       :confirm-label="t('skills.upload')"
-      :confirm-disabled="uploadTarget === null || uploadFile === null"
+      :confirm-disabled="!instanceId || !canManage || uploadFile === null"
       :loading="uploading"
       max-width="520"
       @update:model-value="(value: boolean) => !value && (uploadOpen = false)"
       @confirm="performUpload"
     >
       <div class="skills-panel__upload">
-        <TargetInstanceList :instances="instances" v-model="uploadTarget" />
+        <p class="skills-panel__upload-target">
+          {{ t("skills.uploadDialog.target") }}: {{ instanceName }}
+        </p>
         <div class="skills-panel__upload-file">
           <v-btn
             variant="outlined"
@@ -715,7 +666,7 @@ defineExpose({ openUpload });
             icon="mdi-close"
             variant="text"
             :disabled="saving"
-            :aria-label="t('common.actions.cancel')"
+            :aria-label="t('common.actions.close')"
             @click="editorOpen = false"
           />
         </div>
@@ -786,6 +737,7 @@ defineExpose({ openUpload });
               v-else
               v-model="editorContent"
               :readonly="!editorEditable"
+              :aria-label="t('skills.viewer.content')"
               variant="outlined"
               rows="24"
               no-resize
@@ -816,49 +768,26 @@ defineExpose({ openUpload });
 </template>
 
 <style scoped>
-.skills-panel__controls {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 12px;
-  flex-wrap: wrap;
-  margin-bottom: 12px;
-}
-
-.skills-panel__instance {
-  max-width: 280px;
-  flex: 1 1 200px;
-}
-
-.skills-panel__search {
-  max-width: 280px;
-  flex: 1 1 200px;
-}
-
-.skills-panel__banner {
-  margin-bottom: 12px;
-}
-
 .skills-panel__progress {
   margin-bottom: 12px;
 }
 
-.skills-panel__row-actions {
-  justify-content: flex-end;
-  gap: 2px;
-}
-
-.skills-panel__plugin-cell {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  min-width: 0;
+.skills-panel__list {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
 }
 
 .skills-panel__upload {
   display: flex;
   flex-direction: column;
   gap: 12px;
+}
+
+.skills-panel__upload-target {
+  margin: 0;
+  font-size: 0.8125rem;
+  color: rgba(var(--v-theme-on-surface), 0.7);
 }
 
 .skills-panel__upload-file {

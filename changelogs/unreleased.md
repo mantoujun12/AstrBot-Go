@@ -3,6 +3,7 @@
 ### Changed
 
 - Show the instance WebUI's central status as the active task's live step message (reusing Tasks view copy) instead of a loading spinner; the only remaining spinner is the toolbar one.
+- Align the Extensions page with the upstream AstrBot dashboard: one shared target instance for plugins and skills, text sub-tabs with a shared search, market category chips with sort options, installed plugin cards with icon actions, and skills rendered as outlined rows with batch select-all.
 
 ### Fixed
 
@@ -12,6 +13,13 @@
 
 ### Security
 
+- Send automatic dashboard sign-in tokens only to the local WebUI.
+- Keep chat attachments and clipboard uploads bound to their original instance when switching instances.
+- Prevent malformed HTML attributes in chat replies and reasoning from becoming inline event handlers.
+- Prevent custom npm registry settings from being interpreted as commands in Windows Node.js wrappers.
+- Prevent Windows data directory names from being interpreted as commands by the Node.js PowerShell wrappers.
+- Restrict Unix Node.js wrappers to their owner to protect private npm registry settings.
+- Mask initial dashboard passwords in instance logs and diagnostic bundles.
 - Prevent a cleared proxy password from being reused if keychain deletion fails.
 
 ## 中文
@@ -19,6 +27,7 @@
 ### 变更
 
 - 实例 WebUI 中央状态改为显示当前任务的实时步骤消息（复用任务界面文案），不再显示中央加载动画；加载动画仅保留地址栏左侧一个。
+- 扩展页与上游 AstrBot 仪表盘对齐：插件与技能共用一个目标实例，文字子标签页搭配共享搜索框，插件市场提供分类标签与排序选项，已安装插件卡片改为图标操作，技能改为带全选的行式列表。
 
 ### 修复
 
@@ -28,4 +37,11 @@
 
 ### 安全
 
+- 仅向本机 WebUI 发送自动登录令牌。
+- 切换实例时，聊天附件和剪贴板上传仅发送到原实例。
+- 防止聊天回复和推理内容中的异常 HTML 属性被解析为内联事件处理程序。
+- 防止 Windows 下的 Node.js 包装脚本将自定义 npm 镜像源设置解释为命令。
+- 防止 Node.js PowerShell 包装脚本将 Windows 数据目录名称解释为命令。
+- 将 Unix 上 Node.js 包装脚本的访问权限限制为仅所有者可用，以保护私有 npm 软件源设置。
+- 在实例日志和诊断包中遮盖 WebUI 初始密码。
 - 防止钥匙串删除失败时继续使用已清除的代理密码。
