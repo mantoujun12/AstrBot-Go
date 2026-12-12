@@ -6,8 +6,9 @@
 //! [`InstanceSourceRegistry`], and the unified discovery command returns the
 //! merged instance list together with the registered source metadata.
 
+use std::ffi::OsStr;
 use std::net::{IpAddr, Ipv4Addr, SocketAddr, TcpStream};
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 use std::sync::mpsc::RecvTimeoutError;
 use std::sync::LazyLock;
@@ -185,8 +186,7 @@ impl InstanceSource for LauncherManagedSource {
     }
 }
 
-/// Upper bound for each discovery subprocess (`where`/`which`, `docker ps`,
-/// `uv tool list`).
+/// Upper bound for each discovery subprocess (e.g. `docker ps`).
 pub(crate) const COMMAND_TIMEOUT: Duration = Duration::from_secs(5);
 
 /// Default TCP connect timeout for WebUI liveness probes.
@@ -203,7 +203,10 @@ pub(crate) const CONNECT_TIMEOUT: Duration = Duration::from_secs(1);
 ///
 /// The child is owned by the waiter thread, so the timeout path can kill it
 /// by PID without contending with `wait()` for a shared mutex.
-pub(crate) fn run_capped(program: &str, args: &[&str]) -> Option<String> {
+pub(crate) fn run_capped(program: &Path, args: &[&str]) -> Option<String> {
+    if !program.is_absolute() {
+        return None;
+    }
     let mut command = Command::new(program);
     command
         .args(args)
@@ -221,7 +224,7 @@ pub(crate) fn run_capped(program: &str, args: &[&str]) -> Option<String> {
     let mut child = match command.spawn() {
         Ok(child) => child,
         Err(error) => {
-            log::debug!("discovery: `{program}` unavailable: {error}");
+            log::debug!("discovery helper unavailable: {error}");
             return None;
         }
     };
@@ -258,22 +261,13 @@ pub(crate) fn run_capped(program: &str, args: &[&str]) -> Option<String> {
     Some(text)
 }
 
-/// Forcefully terminate a spawned discovery child by PID. Resolves the
-/// platform termination tool from a fixed system location instead of the
-/// OS search order or [`locate_program`], so a binary dropped next to the
-/// launcher cannot shadow it and the timeout path cannot recurse into
-/// another capped command (`kill_process` -> `locate_program` ->
-/// `run_capped` -> `kill_process`). If the tool is absent, the child is
-/// left running and a warning is logged rather than risking the wrong
-/// process.
+/// Forcefully terminate a spawned discovery child by PID using a fixed
+/// system location so OS executable search cannot shadow the terminator.
 ///
 /// `status()` blocks until the helper exits, reaping it instead of leaking a
 /// zombie (a bare `spawn()` without `wait()` would leave one behind on every
 /// timeout).
 fn kill_process(pid: u32) {
-    // Fixed system path: resolving the terminator through `locate_program`
-    // would recurse when the discovery helper being capped is the locator
-    // (`where`/`which`) itself.
     #[cfg(windows)]
     let Some(tool) = std::env::var_os("SystemRoot")
         .map(|root| PathBuf::from(root).join(r"System32\taskkill.exe"))
@@ -302,43 +296,59 @@ fn kill_process(pid: u32) {
     let _ = command.status();
 }
 
-/// Resolve an external program to an absolute path, or `None` when it is
-/// absent. Uses `where` on Windows and `which` elsewhere.
-///
-/// Matches inside the launcher's current working directory are rejected:
-/// on Windows relative PATH entries are searched implicitly, so a dropped-in
-/// executable next to the launcher must not be executed automatically.
+/// Resolve a discovery CLI using only absolute PATH entries, without
+/// launching a locator or using the OS's implicit executable search.
 pub(crate) fn locate_program(name: &str) -> Option<PathBuf> {
-    let (locator, arg) = if cfg!(windows) {
-        ("where", name)
-    } else {
-        ("which", name)
-    };
-    let text = run_capped(locator, &[arg])?;
-    text.lines()
-        .map(str::trim)
-        .filter(|line| !line.is_empty())
-        .map(PathBuf::from)
-        .find(|path| is_trusted_location(path))
+    find_program(
+        name,
+        &std::env::var_os("PATH")?,
+        &std::env::current_dir().ok()?,
+    )
 }
 
-/// Reject relative paths and matches inside the launcher's working
-/// directory (the implicit Windows search target).
-fn is_trusted_location(path: &std::path::Path) -> bool {
-    if !path.is_absolute() {
+fn find_program(name: &str, path: &OsStr, cwd: &Path) -> Option<PathBuf> {
+    // All discovery callers use fixed executable names.
+    #[cfg(windows)]
+    let exe_name = format!("{name}.exe");
+    #[cfg(windows)]
+    let name = exe_name.as_str();
+
+    let canonical_cwd = comparable_path(cwd.canonicalize().ok()?);
+    let cwd = comparable_path(cwd.to_path_buf());
+    std::env::split_paths(path)
+        .filter(|dir| dir.is_absolute())
+        .find_map(|dir| {
+            let candidate = dir.join(name);
+            if !is_executable_file(&candidate) || comparable_path(dir.clone()).starts_with(&cwd) {
+                return None;
+            }
+            // Reject both entries under the working directory and symlinks
+            // into it. Preserve the selected name for tools that use argv[0].
+            let dir = comparable_path(dir.canonicalize().ok()?);
+            let target = comparable_path(candidate.canonicalize().ok()?);
+            (!dir.starts_with(&canonical_cwd) && !target.starts_with(&canonical_cwd))
+                .then_some(candidate)
+        })
+}
+
+fn is_executable_file(path: &Path) -> bool {
+    if !path.is_file() {
         return false;
     }
-    if let Ok(cwd) = std::env::current_dir() {
-        // Compare canonicalized forms so a differently-cased or
-        // `\\?\`-prefixed match cannot slip past the rejection.
-        let cwd = comparable_path(std::fs::canonicalize(&cwd).unwrap_or(cwd));
-        let candidate =
-            comparable_path(std::fs::canonicalize(path).unwrap_or_else(|_| path.to_path_buf()));
-        if candidate.starts_with(&cwd) {
+    #[cfg(any(target_os = "linux", target_os = "macos"))]
+    {
+        use std::os::unix::ffi::OsStrExt as _;
+
+        let Ok(path) = std::ffi::CString::new(path.as_os_str().as_bytes()) else {
             return false;
-        }
+        };
+        // SAFETY: path is a live, NUL-terminated string for the call.
+        unsafe { libc::access(path.as_ptr(), libc::X_OK) == 0 }
     }
-    true
+    #[cfg(not(any(target_os = "linux", target_os = "macos")))]
+    {
+        true
+    }
 }
 
 /// Normalize a canonical path for the working-directory comparison:
@@ -541,6 +551,46 @@ mod tests {
     }
 
     #[test]
+    fn discovery_resolves_only_eligible_absolute_path_entries() -> Result<()> {
+        let root = std::env::temp_dir().join(format!("discovery-path-{}", nanoid::nanoid!()));
+        let cwd = root.join("cwd");
+        let installed = root.join("installed");
+        let symlink_dir = root.join("symlink");
+        for dir in [&cwd, &installed, &symlink_dir] {
+            std::fs::create_dir_all(dir)?;
+        }
+        let filename = if cfg!(windows) {
+            "docker.exe"
+        } else {
+            "docker"
+        };
+        for dir in [&cwd, &installed] {
+            let candidate = dir.join(filename);
+            std::fs::write(&candidate, [])?;
+            #[cfg(unix)]
+            {
+                use std::os::unix::fs::PermissionsExt as _;
+                std::fs::set_permissions(&candidate, std::fs::Permissions::from_mode(0o700))?;
+            }
+        }
+        #[cfg(unix)]
+        std::os::unix::fs::symlink(cwd.join(filename), symlink_dir.join(filename))?;
+
+        let path =
+            std::env::join_paths([Path::new(""), Path::new("../installed"), &cwd, &symlink_dir])
+                .map_err(|error| AppError::other(error.to_string()))?;
+        let rejected = find_program("docker", &path, &cwd);
+        let path = std::env::join_paths(std::env::split_paths(&path).chain([installed.clone()]))
+            .map_err(|error| AppError::other(error.to_string()))?;
+        let selected = find_program("docker", &path, &cwd);
+        std::fs::remove_dir_all(&root)?;
+
+        assert_eq!(rejected, None);
+        assert_eq!(selected, Some(installed.join(filename)));
+        Ok(())
+    }
+
+    #[test]
     fn run_capped_returns_stdout_and_discards_stderr() -> Result<()> {
         #[cfg(windows)]
         let (program, args) = (
@@ -560,7 +610,9 @@ mod tests {
         // 70 KiB on stderr would previously fill the unread 64 KiB pipe and
         // stall the child on write until the 5 s timeout kill reported it
         // unavailable; a discarded stderr must let it exit normally.
-        let text = run_capped(program, &args)
+        let program = locate_program(program)
+            .ok_or_else(|| AppError::other("discovery test interpreter unavailable"))?;
+        let text = run_capped(&program, &args)
             .ok_or_else(|| AppError::other("chatty-stderr child reported unavailable"))?;
         assert!(text.contains("ok"));
         Ok(())

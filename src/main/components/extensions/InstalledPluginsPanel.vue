@@ -4,6 +4,7 @@ import { useI18n } from "vue-i18n";
 import ConfirmDialog from "../common/ConfirmDialog.vue";
 import EmptyState from "../common/EmptyState.vue";
 import faviconUrl from "../../assets/favicon.svg";
+import { openExternalUrl } from "../../services/app";
 import { toUserMessage } from "../../services/errors";
 import {
   fetchPluginMarket,
@@ -12,16 +13,18 @@ import {
   setInstancePluginEnabled,
   uninstallInstancePlugin,
 } from "../../services/plugins";
-import { useLauncherStore } from "../../stores/launcher";
 import { showErrorToast, showToast } from "../../stores/toast";
 import { isSamePlugin } from "../../utils/plugins";
-import type { InstanceStatus } from "../../types/launcher";
 import type { InstancePlugin } from "../../types/plugins";
 
-const { t } = useI18n();
-const { instances } = useLauncherStore();
+const props = defineProps<{
+  instanceId: string | null;
+  canManage: boolean;
+  search: string;
+}>();
 
-const instanceId = ref<string | null>(null);
+const { t } = useI18n();
+
 const loading = ref(false);
 const error = ref<string | null>(null);
 const installed = ref<InstancePlugin[]>([]);
@@ -34,20 +37,22 @@ const uninstalling = ref(false);
 const uninstallDeleteConfig = ref(false);
 const uninstallDeleteData = ref(false);
 
-const selectedInstance = computed<InstanceStatus | null>(() => {
-  if (!instanceId.value) {
-    return null;
+const filtered = computed(() => {
+  const query = props.search.trim().toLowerCase();
+  if (!query) {
+    return installed.value;
   }
-  return instances.value.find((item) => item.id === instanceId.value) ?? null;
+  return installed.value.filter((plugin) =>
+    [plugin.name, plugin.author ?? "", plugin.dir_name, plugin.desc ?? ""].some(
+      (value) => value.toLowerCase().includes(query),
+    ),
+  );
 });
-
-/** Installs write instance files, so a running instance rejects them. */
-const canManage = computed(() => selectedInstance.value?.state === "stopped");
 
 let loadGeneration = 0;
 
 async function loadInstalled(): Promise<void> {
-  if (!instanceId.value) {
+  if (!props.instanceId) {
     installed.value = [];
     return;
   }
@@ -56,7 +61,7 @@ async function loadInstalled(): Promise<void> {
   loading.value = true;
   error.value = null;
   try {
-    const result = await listInstancePlugins(instanceId.value);
+    const result = await listInstancePlugins(props.instanceId);
     if (generation === loadGeneration) {
       installed.value = result;
     }
@@ -72,13 +77,24 @@ async function loadInstalled(): Promise<void> {
   }
 }
 
+async function openRepo(url: string | null): Promise<void> {
+  if (!url) {
+    return;
+  }
+  try {
+    await openExternalUrl(url);
+  } catch (cause) {
+    showErrorToast(cause);
+  }
+}
+
 async function togglePlugin(plugin: InstancePlugin, enabled: boolean): Promise<void> {
-  if (!instanceId.value) {
+  if (!props.instanceId) {
     return;
   }
   togglingDir.value = plugin.dir_name;
   try {
-    await setInstancePluginEnabled(instanceId.value, plugin.dir_name, enabled);
+    await setInstancePluginEnabled(props.instanceId, plugin.dir_name, enabled);
     plugin.enabled = enabled;
   } catch (requestError) {
     showErrorToast(requestError);
@@ -88,7 +104,7 @@ async function togglePlugin(plugin: InstancePlugin, enabled: boolean): Promise<v
 }
 
 function confirmUninstall(plugin: InstancePlugin): void {
-  if (!canManage.value) {
+  if (!props.canManage) {
     return;
   }
   uninstallDeleteConfig.value = false;
@@ -98,13 +114,13 @@ function confirmUninstall(plugin: InstancePlugin): void {
 
 async function performUninstall(): Promise<void> {
   const plugin = pendingUninstall.value;
-  if (!plugin || !instanceId.value) {
+  if (!plugin || !props.instanceId) {
     return;
   }
   uninstalling.value = true;
   try {
     await uninstallInstancePlugin(
-      instanceId.value,
+      props.instanceId,
       plugin.dir_name,
       uninstallDeleteConfig.value,
       uninstallDeleteData.value,
@@ -120,7 +136,7 @@ async function performUninstall(): Promise<void> {
 }
 
 async function checkUpdate(plugin: InstancePlugin): Promise<void> {
-  if (!canManage.value || !instanceId.value || updatingDir.value) {
+  if (!props.canManage || !props.instanceId || updatingDir.value) {
     return;
   }
   updatingDir.value = plugin.dir_name;
@@ -135,7 +151,7 @@ async function checkUpdate(plugin: InstancePlugin): Promise<void> {
       showToast(t("plugins.toasts.upToDate", { version: match.latest_version }));
       return;
     }
-    await installInstancePlugin(instanceId.value, {
+    await installInstancePlugin(props.instanceId, {
       download_url: match.download_url,
     });
     showToast(
@@ -152,40 +168,21 @@ async function checkUpdate(plugin: InstancePlugin): Promise<void> {
   }
 }
 
-watch(instanceId, () => {
-  void loadInstalled();
-});
+watch(
+  () => props.instanceId,
+  () => {
+    pendingUninstall.value = null;
+    void loadInstalled();
+  },
+  { immediate: true },
+);
 </script>
 
 <template>
   <div class="installed-plugins">
-    <div class="installed-plugins__controls">
-      <v-select
-        v-model="instanceId"
-        :items="instances"
-        item-title="name"
-        item-value="id"
-        :label="t('plugins.instance')"
-        variant="outlined"
-        density="compact"
-        hide-details
-        class="installed-plugins__instance"
-      />
-    </div>
-
-    <v-alert
-      v-if="selectedInstance && !canManage"
-      type="warning"
-      variant="tonal"
-      density="comfortable"
-      class="installed-plugins__banner"
-    >
-      {{ t("plugins.instanceRunning") }}
-    </v-alert>
-
     <EmptyState
       v-if="!instanceId"
-      :text="t('plugins.noInstance')"
+      :text="t('extensions.noInstance')"
       icon="mdi-cursor-default-click-outline"
     />
     <template v-else>
@@ -198,15 +195,25 @@ watch(instanceId, () => {
       />
       <v-alert v-else-if="error" type="error" variant="tonal" density="comfortable">
         {{ error }}
+        <template #append>
+          <v-btn variant="text" size="small" color="primary" @click="loadInstalled()">
+            {{ t("common.actions.retry") }}
+          </v-btn>
+        </template>
       </v-alert>
       <EmptyState
         v-else-if="installed.length === 0"
         :text="t('plugins.installedList.empty')"
         icon="mdi-puzzle-outline"
       />
+      <EmptyState
+        v-else-if="filtered.length === 0"
+        :text="t('plugins.installedList.searchEmpty')"
+        icon="mdi-magnify"
+      />
       <div v-else class="installed-plugins__grid">
         <article
-          v-for="plugin in installed"
+          v-for="plugin in filtered"
           :key="plugin.dir_name"
           class="plugin-card page-card"
         >
@@ -214,9 +221,18 @@ watch(instanceId, () => {
             <img :src="faviconUrl" alt="" class="plugin-card__logo" />
             <div class="plugin-card__heading">
               <div class="plugin-card__title-row">
-                <p class="plugin-card__title">{{ plugin.name }}</p>
-                <v-chip v-if="plugin.version" size="x-small" variant="tonal">
+                <p class="plugin-card__title" :title="plugin.name">{{ plugin.name }}</p>
+                <span v-if="plugin.version" class="plugin-card__version">
                   v{{ plugin.version }}
+                </span>
+                <v-chip
+                  v-if="plugin.astrbot_version"
+                  size="x-small"
+                  variant="tonal"
+                  color="warning"
+                  :title="t('plugins.requiresVersion')"
+                >
+                  AstrBot {{ plugin.astrbot_version }}
                 </v-chip>
               </div>
               <p class="plugin-card__author">
@@ -238,24 +254,51 @@ watch(instanceId, () => {
           <p class="plugin-card__desc">{{ plugin.desc || "—" }}</p>
           <div class="plugin-card__actions">
             <v-spacer />
-            <v-btn
-              variant="text"
-              size="small"
-              :loading="updatingDir === plugin.dir_name"
-              :disabled="!canManage || updatingDir !== null"
-              @click="checkUpdate(plugin)"
-            >
+            <v-tooltip v-if="plugin.repo" location="top">
+              <template #activator="{ props: tooltipProps }">
+                <v-btn
+                  v-bind="tooltipProps"
+                  icon="mdi-github"
+                  variant="tonal"
+                  color="primary"
+                  size="small"
+                  :aria-label="t('plugins.openRepo')"
+                  @click="openRepo(plugin.repo)"
+                />
+              </template>
+              {{ t("plugins.openRepo") }}
+            </v-tooltip>
+            <v-tooltip location="top">
+              <template #activator="{ props: tooltipProps }">
+                <v-btn
+                  v-bind="tooltipProps"
+                  icon="mdi-update"
+                  variant="tonal"
+                  color="primary"
+                  size="small"
+                  :loading="updatingDir === plugin.dir_name"
+                  :disabled="!canManage || updatingDir !== null"
+                  :aria-label="t('plugins.update')"
+                  @click="checkUpdate(plugin)"
+                />
+              </template>
               {{ t("plugins.update") }}
-            </v-btn>
-            <v-btn
-              variant="text"
-              size="small"
-              color="error"
-              :disabled="!canManage"
-              @click="confirmUninstall(plugin)"
-            >
+            </v-tooltip>
+            <v-tooltip location="top">
+              <template #activator="{ props: tooltipProps }">
+                <v-btn
+                  v-bind="tooltipProps"
+                  icon="mdi-delete-outline"
+                  variant="tonal"
+                  color="error"
+                  size="small"
+                  :disabled="!canManage"
+                  :aria-label="t('plugins.uninstall')"
+                  @click="confirmUninstall(plugin)"
+                />
+              </template>
               {{ t("plugins.uninstall") }}
-            </v-btn>
+            </v-tooltip>
           </div>
         </article>
       </div>
@@ -296,27 +339,9 @@ watch(instanceId, () => {
 </template>
 
 <style scoped>
-.installed-plugins__controls {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 12px;
-  flex-wrap: wrap;
-  margin-bottom: 12px;
-}
-
-.installed-plugins__instance {
-  max-width: 280px;
-  flex: 1 1 200px;
-}
-
-.installed-plugins__banner {
-  margin-bottom: 12px;
-}
-
 .installed-plugins__grid {
   display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(300px, 1fr));
+  grid-template-columns: repeat(auto-fill, minmax(380px, 1fr));
   gap: 12px;
 }
 
