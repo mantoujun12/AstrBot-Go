@@ -2,7 +2,6 @@
 import { computed } from "vue";
 import type { DataTableHeader } from "vuetify";
 import { useI18n } from "vue-i18n";
-import { useDisplay } from "vuetify";
 import StatusChip from "../../common/StatusChip.vue";
 import InstanceStatusCell from "../InstanceStatusCell.vue";
 import InstanceRowActions from "./InstanceRowActions.vue";
@@ -66,7 +65,6 @@ const emit = defineEmits<{
 }>();
 
 const { t } = useI18n();
-const { mdAndDown } = useDisplay();
 
 const headers = computed<DataTableHeader[]>(() => {
   const visible: DataTableHeader[] = [
@@ -116,7 +114,6 @@ const headers = computed<DataTableHeader[]>(() => {
       v-model="selected"
       :headers="headers"
       :items="rows"
-      :mobile="mdAndDown"
       :item-selectable="isSelectable"
       item-value="id"
       show-select
