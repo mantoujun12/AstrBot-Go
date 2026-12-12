@@ -12,6 +12,8 @@
 //! secret and the panel password still never reach the webview.
 
 mod sse;
+#[cfg(target_os = "windows")]
+mod windows_credentials;
 
 pub use sse::ChatStreamEvent;
 #[cfg(test)]
@@ -163,6 +165,8 @@ struct InstanceEndpoint {
     port: u16,
     username: String,
     password: String,
+    #[cfg(target_os = "windows")]
+    managed: Option<(crate::process::ProcessManager, String)>,
 }
 
 /// Host, dial port, and stored dashboard credentials. The live port is
@@ -188,6 +192,8 @@ fn instance_endpoint(state: &AppState, instance_id: &str) -> Result<InstanceEndp
             &crate::utils::secrets::instance_dashboard_password_key(instance_id),
             &instance.dashboard_password,
         ),
+        #[cfg(target_os = "windows")]
+        managed: Some((state.process_manager.clone(), instance_id.to_string())),
     })
 }
 
@@ -323,32 +329,62 @@ async fn login(endpoint: &InstanceEndpoint, locale: Locale) -> Result<String> {
     if username.is_empty() || endpoint.password.is_empty() {
         return Err(AppError::network(locale.dashboard_credentials_missing()));
     }
-    let client = build_instance_client(&endpoint.host)?;
-    let resp = client
-        .post(format!(
-            "{}/api/auth/login",
-            dashboard_base_url(&endpoint.host, endpoint.port)
-        ))
-        .header("User-Agent", USER_AGENT)
-        .timeout(LIST_TIMEOUT)
-        .json(&serde_json::json!({
+    let (status, body) = credential_post(
+        endpoint,
+        "/api/auth/login",
+        None,
+        serde_json::json!({
             "username": username,
             "password": endpoint.password,
-        }))
-        .send()
-        .await
-        .map_err(|error| transport_error(error, locale))?;
-
-    let status = resp.status();
-    // The body is never logged: a successful login carries the JWT.
-    let body = resp
-        .text()
-        .await
-        .map_err(|_| AppError::network(locale.dashboard_login_failed()))?;
+        }),
+        LIST_TIMEOUT,
+        locale,
+    )
+    .await?;
     if status == reqwest::StatusCode::NOT_FOUND {
         return Err(AppError::network(locale.dashboard_unsupported_version()));
     }
     parse_login_response(&body, locale)
+}
+
+/// Each credential request on Windows loopback must use an authenticated
+/// connection, including the legacy login fallback and chat re-login.
+async fn credential_post(
+    endpoint: &InstanceEndpoint,
+    path: &str,
+    secret: Option<&str>,
+    body: Value,
+    timeout: Duration,
+    locale: Locale,
+) -> Result<(reqwest::StatusCode, String)> {
+    #[cfg(target_os = "windows")]
+    if is_loopback_host(&endpoint.host) {
+        return windows_credentials::post(endpoint, path, secret, body, timeout, locale).await;
+    }
+
+    let client = build_instance_client(&endpoint.host)?;
+    let mut request = client
+        .post(format!(
+            "{}{path}",
+            dashboard_base_url(&endpoint.host, endpoint.port)
+        ))
+        .header("User-Agent", USER_AGENT)
+        .timeout(timeout)
+        .json(&body);
+    if let Some(secret) = secret {
+        request = request.header(desktop_session::DESKTOP_SESSION_HEADER, secret);
+    }
+    let response = request
+        .send()
+        .await
+        .map_err(|error| transport_error(error, locale))?;
+    let status = response.status();
+    // The body is never logged: it can carry a JWT.
+    let body = response
+        .text()
+        .await
+        .map_err(|_| AppError::network(locale.dashboard_stream_error()))?;
+    Ok((status, body))
 }
 
 async fn token_for(
@@ -493,33 +529,22 @@ fn parse_desktop_session_response(body: &str, locale: Locale) -> Result<(String,
 const DESKTOP_SESSION_TIMEOUT: Duration = Duration::from_secs(5);
 
 /// Exchange the launch secret for a dashboard JWT via the upstream
-/// desktop-session endpoint (v4.27.3+). Any failure — unsupported version,
-/// instance restarted outside the launcher, transient error — is the
-/// caller's cue to fall back to stored credentials.
+/// desktop-session endpoint (v4.27.3+). The legacy login fallback goes
+/// through the same credential transport and must verify its own connection.
 async fn desktop_session_exchange(
     endpoint: &InstanceEndpoint,
     secret: &str,
     locale: Locale,
 ) -> Result<(String, String)> {
-    let client = build_instance_client(&endpoint.host)?;
-    let resp = client
-        .post(format!(
-            "{}{}",
-            dashboard_base_url(&endpoint.host, endpoint.port),
-            desktop_session::DESKTOP_SESSION_ENDPOINT
-        ))
-        .header("User-Agent", USER_AGENT)
-        .header(desktop_session::DESKTOP_SESSION_HEADER, secret)
-        .timeout(DESKTOP_SESSION_TIMEOUT)
-        .json(&serde_json::json!({}))
-        .send()
-        .await
-        .map_err(|error| transport_error(error, locale))?;
-    // The body is never logged: it carries the JWT.
-    let body = resp
-        .text()
-        .await
-        .map_err(|_| AppError::network(locale.dashboard_stream_error()))?;
+    let (_, body) = credential_post(
+        endpoint,
+        desktop_session::DESKTOP_SESSION_ENDPOINT,
+        Some(secret),
+        serde_json::json!({}),
+        DESKTOP_SESSION_TIMEOUT,
+        locale,
+    )
+    .await?;
     parse_desktop_session_response(&body, locale)
 }
 
@@ -565,15 +590,19 @@ pub async fn get_webui_session(
         return Err(manual_login_required(locale));
     }
 
-    // Preferred: the desktop-managed exchange. A failure is not surfaced —
-    // the credential fallback below is the actionable path.
+    // Fall back for protocol failures, but stop when peer verification denied
+    // access. The legacy login must also verify its own separate connection.
     if let Some(secret) = secret.as_deref() {
-        if let Ok((token, username)) = desktop_session_exchange(&endpoint, secret, locale).await {
-            return Ok(WebuiSession {
-                token,
-                username,
-                source: SOURCE_DESKTOP.to_string(),
-            });
+        match desktop_session_exchange(&endpoint, secret, locale).await {
+            Ok((token, username)) => {
+                return Ok(WebuiSession {
+                    token,
+                    username,
+                    source: SOURCE_DESKTOP.to_string(),
+                });
+            }
+            Err(error) if error.kind() == ErrorKind::InstanceNotRunning => return Err(error),
+            Err(_) => {}
         }
     }
 
@@ -1770,6 +1799,8 @@ mod tests {
             port: 6185,
             username: username.to_string(),
             password: password.to_string(),
+            #[cfg(target_os = "windows")]
+            managed: None,
         }
     }
 
