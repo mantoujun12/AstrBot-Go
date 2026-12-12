@@ -189,6 +189,7 @@ pub async fn fetch_plugin_market(
     page_size: Option<i64>,
     search: Option<String>,
     category: Option<String>,
+    sort: Option<String>,
     state: State<'_, AppState>,
 ) -> Result<PluginMarketPage> {
     let client = state.client();
@@ -198,6 +199,7 @@ pub async fn fetch_plugin_market(
         page_size.unwrap_or(30),
         search.as_deref(),
         category.as_deref(),
+        sort.as_deref(),
     )
     .await
 }
