@@ -74,6 +74,7 @@ function formatCount(value: number): string {
 }
 
 let loadGeneration = 0;
+let installedGeneration = 0;
 
 /** Fetch the current page, replacing the grid instead of appending. */
 async function load(): Promise<void> {
@@ -138,15 +139,21 @@ function onLogoError(event: Event): void {
 }
 
 async function loadTargetInstalled(): Promise<void> {
-  if (!props.instanceId) {
-    installedPlugins.value = [];
+  const target = props.instanceId;
+  // Drop the previous instance's badges right away so a slow response
+  // cannot paint them onto the new target.
+  installedPlugins.value = [];
+  const generation = ++installedGeneration;
+  if (!target) {
     return;
   }
   try {
-    installedPlugins.value = await listInstancePlugins(props.instanceId);
+    const installed = await listInstancePlugins(target);
+    if (generation === installedGeneration) {
+      installedPlugins.value = installed;
+    }
   } catch {
     // Badges are cosmetic; a failed lookup just shows install buttons.
-    installedPlugins.value = [];
   }
 }
 
@@ -174,10 +181,12 @@ async function performInstall(): Promise<void> {
     });
     showToast(t("plugins.toasts.installed", { name: pluginTitle(item) }));
     pendingInstall.value = null;
-    installedPlugins.value = [
-      ...installedPlugins.value.filter((entry) => entry.dir_name !== plugin.dir_name),
-      plugin,
-    ];
+    if (props.instanceId === target) {
+      installedPlugins.value = [
+        ...installedPlugins.value.filter((entry) => entry.dir_name !== plugin.dir_name),
+        plugin,
+      ];
+    }
   } catch (requestError) {
     showErrorToast(requestError);
   } finally {
