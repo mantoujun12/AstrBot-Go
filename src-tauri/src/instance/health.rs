@@ -12,7 +12,7 @@ use crate::utils::paths::{
 };
 
 const DISK_WARNING_BYTES: u64 = 1024 * 1024 * 1024;
-const DISK_CRITICAL_BYTES: u64 = 256 * 1024 * 1024;
+pub(crate) const DISK_CRITICAL_BYTES: u64 = 256 * 1024 * 1024;
 const COMMAND_TIMEOUT: Duration = Duration::from_secs(15);
 const CONNECT_TIMEOUT: Duration = Duration::from_secs(1);
 const REQUIREMENTS_AUDIT_SCRIPT: &str = r#"
@@ -669,7 +669,7 @@ fn python_version(output: &std::process::Output) -> Option<String> {
         .find_map(|line| line.strip_prefix("Python ").map(ToOwned::to_owned))
 }
 
-fn available_disk_bytes(path: &Path) -> std::io::Result<u64> {
+pub(crate) fn available_disk_bytes(path: &Path) -> std::io::Result<u64> {
     #[cfg(target_os = "windows")]
     {
         use std::os::windows::ffi::OsStrExt as _;
@@ -677,6 +677,10 @@ fn available_disk_bytes(path: &Path) -> std::io::Result<u64> {
         use windows::Win32::Storage::FileSystem::GetDiskFreeSpaceExW;
 
         let mut path: Vec<u16> = path.as_os_str().encode_wide().collect();
+        // GetDiskFreeSpaceExW requires a trailing separator for UNC paths.
+        if !path.ends_with(&[u16::from(b'\\')]) && !path.ends_with(&[u16::from(b'/')]) {
+            path.push(u16::from(b'\\'));
+        }
         path.push(0);
         let mut available = 0u64;
         unsafe { GetDiskFreeSpaceExW(PCWSTR(path.as_ptr()), Some(&mut available), None, None) }

@@ -12,6 +12,16 @@ pub(crate) struct ExtractionLimits {
     pub(crate) total_bytes: u64,
 }
 
+impl ExtractionLimits {
+    /// Lower the total allowance, keeping the entry limit.
+    pub(crate) fn capped_total(self, total_bytes: u64) -> Self {
+        Self {
+            total_bytes: self.total_bytes.min(total_bytes),
+            ..self
+        }
+    }
+}
+
 impl Default for ExtractionLimits {
     fn default() -> Self {
         Self {

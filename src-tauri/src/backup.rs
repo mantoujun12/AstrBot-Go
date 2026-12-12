@@ -17,6 +17,7 @@ use crate::archive::{
 use crate::config::{load_manifest, with_manifest_mut, BackupInfo, BackupMetadata, InstanceConfig};
 use crate::error::{AppError, Result};
 use crate::i18n::{current_locale, Locale};
+use crate::instance::{available_disk_bytes, DISK_CRITICAL_BYTES};
 use crate::utils::archive_path::parse_entry_rel_path;
 use crate::utils::fs_ops;
 use crate::utils::log_redact;
@@ -565,6 +566,7 @@ fn safety_backup_note(locale: Locale, path: Option<&str>) -> String {
 
 /// Extracts a backup's `data/` entries into a staging directory.
 fn extract_backup_data_to(backup_path: &Path, staging_root: &Path) -> Result<()> {
+    let limits = restore_limits(staging_root)?;
     let routing = |raw_path: &str| -> Option<PathBuf> {
         let relative = parse_entry_rel_path(raw_path)?;
         route_backup_entry(&relative, staging_root)
@@ -575,7 +577,7 @@ fn extract_backup_data_to(backup_path: &Path, staging_root: &Path) -> Result<()>
             backup_path,
             staging_root,
             SymlinkPolicy::Reject,
-            ExtractionLimits::default(),
+            limits,
             routing,
         )
     } else {
@@ -583,11 +585,27 @@ fn extract_backup_data_to(backup_path: &Path, staging_root: &Path) -> Result<()>
             backup_path,
             staging_root,
             SymlinkPolicy::Reject,
-            ExtractionLimits::default(),
+            limits,
             routing,
         )
     }
     .map_err(|e| AppError::backup(format!("Failed to extract backup: {}", e)))
+}
+
+/// A restore writes into a fresh staging directory; stop before the volume drops
+/// below the threshold the health monitor already treats as critical.
+fn restore_limits(staging_root: &Path) -> Result<ExtractionLimits> {
+    let probe = staging_root.parent().unwrap_or(staging_root);
+    let available = available_disk_bytes(probe)
+        .map_err(|e| AppError::io(format!("Could not check restore staging space: {e}")))?;
+    bounded_limits(ExtractionLimits::default(), available)
+}
+
+fn bounded_limits(limits: ExtractionLimits, available: u64) -> Result<ExtractionLimits> {
+    let free = available
+        .checked_sub(DISK_CRITICAL_BYTES)
+        .ok_or_else(|| AppError::io("Not enough free disk space to restore the backup"))?;
+    Ok(limits.capped_total(free))
 }
 
 /// Owns the directory swap performed while restoring instance data.
@@ -898,6 +916,14 @@ pub fn restore_data_to_instance(backup_path: &str, instance_id: &str) -> Result<
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn restore_limits_keep_the_critical_disk_reserve() -> Result<()> {
+        let limits = bounded_limits(ExtractionLimits::default(), DISK_CRITICAL_BYTES + 10)?;
+        assert_eq!(limits.total_bytes, 10);
+        assert!(bounded_limits(ExtractionLimits::default(), DISK_CRITICAL_BYTES - 1).is_err());
+        Ok(())
+    }
 
     struct TestDir(PathBuf);
 

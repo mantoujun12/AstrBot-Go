@@ -36,6 +36,7 @@
 - Limit skill ZIP imports to 32 MiB per expanded entry and 128 MiB per archive.
 - Limit the expanded size of plugin archives and metadata reads during installation and updates.
 - Limit expanded ZIP and TAR file sizes and ZIP symlink targets to reduce disk and memory exhaustion during extraction.
+- Limit tar.gz backup restore writes to preserve free disk space.
 
 ## 中文
 
@@ -75,3 +76,4 @@
 - 导入技能 ZIP 时，解压后的单个条目最多为 32 MiB，整个压缩包最多为 128 MiB。
 - 限制插件安装和更新时的解压大小及元数据读取大小。
 - 限制 ZIP 和 TAR 文件的解压大小以及 ZIP 符号链接目标的长度，降低解压时耗尽磁盘空间或内存的风险。
+- 限制还原 tar.gz 备份时写入的数据量，以保留可用磁盘空间。
