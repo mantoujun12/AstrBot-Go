@@ -456,7 +456,17 @@ fn build_client_builder(proxy: Option<ProxySettings>) -> Result<reqwest::ClientB
 }
 
 pub(crate) fn build_http_client_with_proxy(proxy: Option<ProxySettings>) -> Result<Client> {
+    build_api_client(proxy, false)
+}
+
+pub(crate) fn build_runtime_http_client(proxy: Option<ProxySettings>) -> Result<Client> {
+    build_api_client(proxy, true)
+}
+
+fn build_api_client(proxy: Option<ProxySettings>, https_only: bool) -> Result<Client> {
     build_client_builder(proxy)?
+        // Also applies to each request issued by send_get's manual redirect loop.
+        .https_only(https_only)
         // Redirects are followed manually (see probe_get/send_get) so probe hops
         // can be validated; reqwest cannot disable redirects per request.
         .redirect(Policy::none())
