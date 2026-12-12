@@ -413,10 +413,21 @@ fn dashboard_connection_rejects_a_peer_outside_the_job() -> crate::error::Result
         let server_addr = listener.local_addr().map_err(addr)?;
         let _client = TcpStream::connect(server_addr).map_err(addr)?;
         let (_server, client_addr) = listener.accept().map_err(addr)?;
-        assert_eq!(
-            connection_owner(server_addr, client_addr),
-            Some(std::process::id())
-        );
+        // Restricted environments (AppContainer, some sandboxes) deny the TCP
+        // owner table; the production path then refuses the connection, so only
+        // the denial itself is observable there.
+        let family = if server_addr.is_ipv4() {
+            AF_INET.0 as u32
+        } else {
+            AF_INET6.0 as u32
+        };
+        let table_available = fetch_tcp_table(family, TCP_TABLE_OWNER_PID_CONNECTIONS).is_some();
+        if table_available {
+            assert_eq!(
+                connection_owner(server_addr, client_addr),
+                Some(std::process::id())
+            );
+        }
         assert!(!job.owns_connection(server_addr, client_addr));
     }
     Ok(())
