@@ -11,15 +11,10 @@
 - Fix SHA-256 digest formatting compatibility with `sha2` 0.11.
 - Fix instance column settings not hiding the version and port values in the table's name cell.
 
-<!-- coderabbit-ai-generated:v1 -->
-
-<!-- coderabbit-ai-generated-section:v1:5ddf2a066af0887fa9594f8ac23a11ce2aad695820a2b9e09bf0913cf9cc081f -->
-
 ### Security
 
 - Send automatic dashboard sign-in tokens only to the local WebUI.
-
-<!-- /coderabbit-ai-generated:v1 -->
+- Keep chat attachments and clipboard uploads bound to their original instance when switching instances.
 
 ## 中文
 
@@ -34,12 +29,7 @@
 - 修复 `sha2` 0.11 下 SHA-256 摘要格式化的兼容性问题。
 - 修复实例列表的列设置未隐藏表格实例名称下的版本号和端口值。
 
-<!-- coderabbit-ai-generated:v1 -->
-
-<!-- coderabbit-ai-generated-section:v1:31f23579c02bf96c622bc3502c0462668cf2e1c73ff2eb6ed57d1c04c1077464 -->
-
 ### 安全
 
 - 仅向本机 WebUI 发送自动登录令牌。
-
-<!-- /coderabbit-ai-generated:v1 -->
+- 切换实例时，聊天附件和剪贴板上传仅发送到原实例。
