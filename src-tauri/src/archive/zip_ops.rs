@@ -9,6 +9,8 @@ use super::extract::write_entry;
 use super::links::{create_queued_symlinks, queue_symlink, QueuedSymlink};
 use super::path::{detect_common_top_dir, resolve_within_dir, strip_common_top_dir};
 
+const MAX_ZIP_SYMLINK_TARGET_BYTES: u64 = 4 * 1024;
+
 /// Extract zip entries using a caller-provided destination resolver.
 ///
 /// Returning `None` from `destination_for` skips the entry.
@@ -47,10 +49,25 @@ where
         let resolved_out_path = resolve_within_dir(dest_dir, &out_path)?;
 
         if entry.is_symlink() {
-            let mut target = String::new();
+            let too_long = || {
+                AppError::io(format!(
+                    "ZIP symlink target exceeds {MAX_ZIP_SYMLINK_TARGET_BYTES} bytes"
+                ))
+            };
+            if entry.size() > MAX_ZIP_SYMLINK_TARGET_BYTES {
+                return Err(too_long());
+            }
+
+            // Read one extra byte to detect overflow without accepting a truncated target.
+            let mut target = Vec::new();
             entry
-                .read_to_string(&mut target)
+                .take(MAX_ZIP_SYMLINK_TARGET_BYTES + 1)
+                .read_to_end(&mut target)
                 .map_err(|e| AppError::io(e.to_string()))?;
+            if target.len() as u64 > MAX_ZIP_SYMLINK_TARGET_BYTES {
+                return Err(too_long());
+            }
+            let target = String::from_utf8(target).map_err(|e| AppError::io(e.to_string()))?;
             let pending = queue_symlink(&resolved_out_path, Path::new(&target), dest_dir)?;
             pending_symlinks.push(pending);
         } else {
@@ -194,6 +211,32 @@ mod tests {
             .set_len(len - 8)?;
 
         assert!(validate_zip_archive(&zip_path).is_err());
+        Ok(())
+    }
+
+    #[test]
+    fn extraction_rejects_zip_symlink_target_over_limit() -> Result<()> {
+        let dir = TestDir::new("symlink-limit")?;
+        let zip_path = dir.path().join("symlink.zip");
+        let mut writer = zip::ZipWriter::new(fs::File::create(&zip_path)?);
+        writer.add_symlink(
+            "link",
+            "a".repeat(MAX_ZIP_SYMLINK_TARGET_BYTES as usize + 1),
+            zip::write::SimpleFileOptions::default(),
+        )?;
+        writer.finish()?;
+        validate_zip_archive(&zip_path)?;
+
+        let dest = dir.path().join("dest");
+        let Err(error) = extract_zip_flat(&zip_path, &dest) else {
+            return Err(AppError::io(
+                "expected oversized symlink target to be rejected",
+            ));
+        };
+        assert_eq!(
+            error.detail(),
+            format!("ZIP symlink target exceeds {MAX_ZIP_SYMLINK_TARGET_BYTES} bytes")
+        );
         Ok(())
     }
 
