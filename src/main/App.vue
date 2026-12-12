@@ -259,8 +259,7 @@ onMounted(() => {
       unlistenCredentials = unlisten;
     })
     .catch(() => {
-      // Missing the credential notification must not block the app;
-      // the instance logs still contain the same information.
+      // Missing the credential notification must not block the app.
     });
   void listenResourceAlert((alert) => {
     showToast(resourceAlertMessage(alert), "warning");

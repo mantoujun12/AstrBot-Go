@@ -658,8 +658,7 @@ const {
   stagedNonImageFiles,
   failedUploadViews,
   activeUploadViews,
-  processAndUploadImage,
-  processAndUploadFile,
+  handleFilesSelected,
   handlePaste,
   removeImage,
   removeAudio,
@@ -667,8 +666,7 @@ const {
   retryFailedUpload,
   discardFailedUpload,
   clearStaged,
-  cleanupMediaCache,
-} = useMediaHandling();
+} = useMediaHandling(instanceSelection?.current);
 
 type WorkspaceView = "chat" | "providers";
 
@@ -1089,7 +1087,6 @@ onBeforeUnmount(() => {
     autoScrollFrame = null;
   }
   chatHeader.CLEAR_CONTEXT();
-  cleanupMediaCache();
 });
 
 watch(
@@ -1633,17 +1630,6 @@ function removeThreadFromMessages(threadId: string) {
     message.threads = message.threads.filter(
       (thread) => thread.thread_id !== threadId,
     );
-  }
-}
-
-async function handleFilesSelected(files: FileList | File[]) {
-  const selectedFiles = Array.from(files || []);
-  for (const file of selectedFiles) {
-    if (file.type.startsWith("image/")) {
-      await processAndUploadImage(file);
-    } else {
-      await processAndUploadFile(file);
-    }
   }
 }
 

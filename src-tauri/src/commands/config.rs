@@ -16,7 +16,6 @@ use crate::utils::net::{
 use crate::utils::proxy::{
     build_single_url_proxy_settings, ProxyFields, ProxySource, DEFAULT_NO_PROXY_VALUE,
 };
-use crate::utils::secrets;
 use tauri::{AppHandle, Emitter as _, State};
 
 // === Config ===
@@ -46,11 +45,7 @@ pub async fn save_github_proxy(github_proxy: String, state: State<'_, AppState>)
 }
 
 fn stored_proxy_password() -> Result<String> {
-    let config = load_config()?;
-    Ok(secrets::resolve_secret(
-        secrets::PROXY_PASSWORD_KEY,
-        &config.proxy_password,
-    ))
+    Ok(load_config()?.effective_proxy_password())
 }
 
 #[tauri::command]
@@ -102,18 +97,10 @@ pub async fn save_proxy(
         config.proxy_url = url;
         config.proxy_port = port;
         config.proxy_username = username;
-        if clear_proxy_password {
-            secrets::delete_secret(secrets::PROXY_PASSWORD_KEY);
-            config.proxy_password.clear();
-        } else if preserve_password {
-            // A blank write-only field keeps the existing keychain or fallback secret.
-        } else if secrets::store_secret(secrets::PROXY_PASSWORD_KEY, &password) {
-            // The keychain holds the password; the config record stays clean.
-            config.proxy_password.clear();
-        } else {
-            // No usable keychain: keep the plaintext fallback so the proxy
-            // keeps working exactly as before.
-            config.proxy_password = password;
+        // A blank write-only field keeps the existing password state unless
+        // the user explicitly asks to clear it.
+        if !preserve_password {
+            config.set_proxy_password(password);
         }
         network_config::build_http_client_from_config(config)
     })?;

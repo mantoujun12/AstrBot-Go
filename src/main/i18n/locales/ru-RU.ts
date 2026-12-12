@@ -1199,7 +1199,7 @@ const ruRU = {
       plugins: "Плагины",
       skills: "Навыки",
     },
-    running: "Запущен",
+    noInstance: "Сначала выберите экземпляр.",
   },
   plugins: {
     instance: "Целевой экземпляр",
@@ -1210,6 +1210,14 @@ const ruRU = {
     search: "Поиск плагинов",
     category: "Категория",
     allCategories: "Все категории",
+    refresh: "Обновить магазин",
+    sort: {
+      label: "Сортировка",
+      default: "По умолчанию",
+      downloads: "Загрузки",
+      stars: "Звёзды",
+      updated: "Недавно обновлённые",
+    },
     official: "Официальный",
     installed: "Установлен",
     downloads: "Загрузки {count}",
@@ -1223,16 +1231,16 @@ const ruRU = {
     toggleAria: "Включить или отключить {name}",
     instanceRunning:
       "Экземпляр запущен. Остановите его перед установкой, удалением или переключением плагинов.",
-    noInstance: "Сначала выберите экземпляр.",
     market: {
       empty: "Подходящих плагинов нет.",
     },
     installedList: {
       empty: "На этом экземпляре нет установленных плагинов.",
+      searchEmpty: "Подходящих установленных плагинов нет.",
     },
     installConfirm: {
       title: "Установка плагина",
-      pickInstance: "Выберите целевой экземпляр для {name}:",
+      message: "Установить {name} в экземпляр {instance}?",
     },
     uninstallConfirm: {
       title: "Удаление плагина",
@@ -1255,7 +1263,6 @@ const ruRU = {
     localTitle: "Локальные навыки",
     instanceRunning:
       "Экземпляр запущен. Остановите его перед загрузкой, изменением или переключением навыков.",
-    noInstance: "Сначала выберите экземпляр.",
     empty: "На этом экземпляре пока нет локальных навыков.",
     searchEmpty: "Подходящих навыков нет.",
     edit: "Изменить",
@@ -1264,25 +1271,23 @@ const ruRU = {
       select: "Выбрать",
       cancel: "Отменить выбор",
       deleteSelected: "Удалить выбранные ({count})",
+      selectAll: "Выбрать все",
+      clearSelection: "Снять выделение",
+      selectAria: "Выбрать {name}",
     },
     batchConfirm: {
       title: "Удаление навыков",
       message: "Удалить выбранные навыки ({count})?",
     },
-    table: {
-      name: "Название",
-      description: "Описание",
-      enabled: "Включён",
-    },
     pluginSkills: {
       title: "Навыки плагинов",
-      plugin: "Плагин",
       view: "Просмотр",
       builtin: "Встроенный",
       empty: "Ни один установленный плагин не предоставляет навыки.",
     },
     uploadDialog: {
       title: "Загрузка навыка",
+      target: "Целевой экземпляр",
       pickFile: "Выбрать ZIP-файл",
       noFile: "Файл не выбран",
     },
@@ -1292,6 +1297,7 @@ const ruRU = {
     },
     viewer: {
       up: "Вверх",
+      content: "Содержимое файла",
       noFile: "Файл не выбран",
       unsaved: "Не сохранено",
     },
