@@ -12,6 +12,7 @@
 
 use std::collections::BTreeMap;
 use std::fs;
+use std::io::{BufRead as _, BufReader, Read};
 use std::path::{Path, PathBuf};
 
 use serde::{Deserialize, Serialize};
@@ -26,6 +27,7 @@ use crate::utils::fs_ops::replace_file_atomically;
 
 const SKILLS_CONFIG_FILE: &str = "skills.json";
 const STAGING_PREFIX: &str = ".skill-install-";
+const SKILL_FRONTMATTER_MAX_BYTES: usize = 64 * 1024;
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct InstanceSkill {
@@ -164,29 +166,34 @@ fn save_skills_config(data_dir: &Path, config: &SkillsConfig) -> Result<()> {
 }
 
 /// Extract the `description` string from the SKILL.md YAML frontmatter.
-fn parse_frontmatter_description(content: &str) -> String {
-    let mut lines = content.lines();
-    if lines.next().map(str::trim) != Some("---") {
-        return String::new();
+fn parse_frontmatter_description(reader: impl Read) -> Option<String> {
+    // One extra byte distinguishes EOF at the limit from a truncated line.
+    let mut reader = BufReader::new(reader.take(SKILL_FRONTMATTER_MAX_BYTES as u64 + 1));
+    let mut line = String::new();
+    let mut bytes_read = reader.read_line(&mut line).ok()?;
+    if bytes_read > SKILL_FRONTMATTER_MAX_BYTES || line.trim() != "---" {
+        return None;
     }
-    let mut frontmatter = Vec::new();
-    for line in lines {
-        let trimmed = line.trim();
-        if trimmed == "---" {
-            let joined = frontmatter.join("\n");
-            let Ok(parsed) = serde_yaml_ng::from_str::<JsonValue>(&joined) else {
-                return String::new();
-            };
+    let mut frontmatter = String::new();
+    loop {
+        line.clear();
+        let size = reader.read_line(&mut line).ok()?;
+        bytes_read += size;
+        if size == 0 || bytes_read > SKILL_FRONTMATTER_MAX_BYTES {
+            return None;
+        }
+        if line.trim() == "---" {
+            frontmatter.pop(); // Match the original YAML input without the final line ending.
+            let parsed = serde_yaml_ng::from_str::<JsonValue>(&frontmatter).ok()?;
             return parsed
                 .get("description")
                 .and_then(JsonValue::as_str)
                 .map(str::trim)
-                .unwrap_or_default()
-                .to_string();
+                .map(str::to_owned);
         }
-        frontmatter.push(line);
+        frontmatter.push_str(line.lines().next().unwrap_or_default());
+        frontmatter.push('\n');
     }
-    String::new()
 }
 
 /// List the local skills of an instance. Unknown entries in `skills.json`
@@ -208,11 +215,10 @@ pub fn list_skills(data_dir: &Path) -> Vec<InstanceSkill> {
         let Some(markdown) = skill_markdown(&path) else {
             continue;
         };
-        let content = fs::read_to_string(&markdown).unwrap_or_default();
         let active = config.skills.get(&name).copied().unwrap_or(true);
         skills.push(InstanceSkill {
             name,
-            description: parse_frontmatter_description(&content),
+            description: description_of(&markdown),
             active,
         });
     }
@@ -581,8 +587,9 @@ pub fn list_plugin_skills(data_dir: &Path, builtin_root: &Path) -> Vec<InstanceP
 }
 
 fn description_of(markdown: &Path) -> String {
-    fs::read_to_string(markdown)
-        .map(|content| parse_frontmatter_description(&content))
+    fs::File::open(markdown)
+        .ok()
+        .and_then(parse_frontmatter_description)
         .unwrap_or_default()
 }
 
@@ -668,9 +675,40 @@ mod tests {
     #[test]
     fn frontmatter_description_is_parsed() {
         let content = "---\nname: weekly-report\ndescription: 整理周报时使用。\n---\n\n# 周报\n";
-        assert_eq!(parse_frontmatter_description(content), "整理周报时使用。");
-        assert_eq!(parse_frontmatter_description("no frontmatter"), "");
-        assert_eq!(parse_frontmatter_description("---\nbroken: ["), "");
+        assert_eq!(
+            parse_frontmatter_description(content.as_bytes()).as_deref(),
+            Some("整理周报时使用。")
+        );
+        assert_eq!(parse_frontmatter_description(&b"no frontmatter"[..]), None);
+        assert_eq!(parse_frontmatter_description(&b"---\nbroken: ["[..]), None);
+    }
+
+    #[test]
+    fn frontmatter_limit_does_not_count_the_body_or_accept_a_partial_delimiter() -> Result<()> {
+        let dir = TempDir::new("frontmatter-limit")?;
+        let body = "x".repeat(SKILL_FRONTMATTER_MAX_BYTES);
+        write_skill(
+            dir.path(),
+            "a-large-body",
+            &format!("---\r\ndescription: kept\r\n---\r\n{body}"),
+        )?;
+        let header = "---\ndescription: kept\n#";
+        let padding = "x".repeat(SKILL_FRONTMATTER_MAX_BYTES - header.len() - "\n---".len());
+        write_skill(dir.path(), "b-at-limit", &format!("{header}{padding}\n---"))?;
+        let legacy_dir = skills_root(dir.path()).join("c-over-limit");
+        fs::create_dir_all(&legacy_dir)?;
+        fs::write(
+            legacy_dir.join("skill.md"),
+            format!("{header}{padding}\n--- \n"),
+        )?;
+
+        let skills = list_skills(dir.path());
+        let descriptions: Vec<_> = skills
+            .iter()
+            .map(|skill| skill.description.as_str())
+            .collect();
+        assert_eq!(descriptions, ["kept", "kept", ""]);
+        Ok(())
     }
 
     #[test]
