@@ -42,7 +42,8 @@ pub(crate) fn get_log_sender() -> &'static broadcast::Sender<LogEntry> {
 /// Both `emit_log` and the launcher-log fern target funnel through here so the
 /// recent-line ring stays fresh for every source, including `system`. The
 /// message is redacted once here: every sink (ring, persisted file, webview
-/// broadcast) must stay free of URL credentials and query parameters.
+/// broadcast) must stay free of startup passwords, URL credentials, and query
+/// parameters.
 pub(crate) fn dispatch_entry(entry: LogEntry) {
     let entry = LogEntry {
         message: log_redact::redact_text(&entry.message),
@@ -71,22 +72,22 @@ mod tests {
     fn dispatch_entry_redacts_broadcast_and_ring_messages() {
         let source = format!("redacttest{}", uuid::Uuid::new_v4().simple());
         let mut rx = get_log_sender().subscribe();
-        dispatch_entry(LogEntry {
-            source: source.clone(),
-            level: "error".to_string(),
-            message: "request failed for https://alice:secret@example.com/a?token=x".to_string(),
-            timestamp: Local::now().to_rfc3339(),
-        });
+        emit_log(
+            &source,
+            "error",
+            "https://alice:secret@example.com/a?token=x Initial password: sample-secret",
+        );
 
-        let received = rx
-            .try_recv()
+        let received = std::iter::from_fn(|| rx.try_recv().ok())
+            .find(|entry| entry.source == source)
             .expect("the dispatched entry reaches the broadcast");
-        assert_eq!(received.message, "request failed for https://example.com/a");
+        assert_eq!(
+            received.message,
+            "https://example.com/a Initial password: [redacted]"
+        );
 
         let tail = crate::utils::log_persist::recent_tail(&source, 1);
-        assert!(tail
-            .iter()
-            .any(|line| line.contains("https://example.com/a")));
+        assert!(tail.iter().any(|line| line.contains(&received.message)));
         assert!(tail.iter().all(|line| !line.contains("secret")));
     }
 }

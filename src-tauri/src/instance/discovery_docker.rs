@@ -129,7 +129,7 @@ impl InstanceSource for DockerSource {
         // concatenated into a shell command. The command is capped so an
         // unresponsive daemon cannot hang the discovery load.
         let Some(output) = run_capped(
-            docker.to_string_lossy().as_ref(),
+            &docker,
             &[
                 "ps",
                 "-a",

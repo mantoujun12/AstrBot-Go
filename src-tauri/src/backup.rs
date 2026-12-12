@@ -1,17 +1,19 @@
 use std::ffi::OsStr;
 use std::fs::{self, File};
 use std::io;
+#[cfg(test)]
 use std::io::Read as _;
 use std::io::Write as _;
 use std::path::{Path, PathBuf};
 use std::sync::Mutex;
 
-use flate2::read::GzDecoder;
 use once_cell::sync::Lazy;
-use tar::Archive;
 use walkdir::WalkDir;
 
-use crate::archive::{extract_tar_gz_mapped, extract_zip_mapped, validate_zip_archive};
+use crate::archive::{
+    extract_tar_gz_mapped, extract_zip_mapped, read_archive_text, validate_zip_archive,
+    visit_tar_gz, ExtractionLimits, SymlinkPolicy,
+};
 use crate::config::{load_manifest, with_manifest_mut, BackupInfo, BackupMetadata, InstanceConfig};
 use crate::error::{AppError, Result};
 use crate::i18n::{current_locale, Locale};
@@ -459,30 +461,21 @@ fn read_backup_metadata(backup_path: &Path) -> Result<BackupMetadata> {
     }
 }
 
+const MAX_BACKUP_METADATA_BYTES: u64 = 64 << 10;
+
 fn read_backup_metadata_tar_gz(backup_path: &Path) -> Result<BackupMetadata> {
-    let file = File::open(backup_path)
-        .map_err(|e| AppError::backup(format!("Failed to open backup: {}", e)))?;
-    let decoder = GzDecoder::new(file);
-    let mut archive = Archive::new(decoder);
-
-    for entry in archive
-        .entries()
-        .map_err(|e| AppError::backup(e.to_string()))?
-    {
-        let mut entry = entry.map_err(|e| AppError::backup(e.to_string()))?;
-        let path = entry.path().map_err(|e| AppError::backup(e.to_string()))?;
-
-        if path.to_str() == Some("backup.toml") {
-            let mut content = String::new();
-            entry
-                .read_to_string(&mut content)
-                .map_err(|e| AppError::backup(e.to_string()))?;
-            return toml::from_str(&content)
-                .map_err(|e| AppError::backup(format!("Failed to parse metadata: {}", e)));
+    visit_tar_gz(backup_path, ExtractionLimits::default(), |entry| {
+        if entry.path()?.to_str() != Some("backup.toml") {
+            return Ok(None);
         }
-    }
-
-    Err(AppError::backup("backup.toml not found in tar.gz backup"))
+        let size = entry.size();
+        let content = read_archive_text(entry, size, MAX_BACKUP_METADATA_BYTES)?;
+        toml::from_str(&content)
+            .map(Some)
+            .map_err(|e| AppError::backup(format!("Failed to parse metadata: {e}")))
+    })
+    .map_err(|e| AppError::backup(e.to_string()))?
+    .ok_or_else(|| AppError::backup("backup.toml not found in tar.gz backup"))
 }
 
 fn read_backup_metadata_zip(backup_path: &Path) -> Result<BackupMetadata> {
@@ -495,9 +488,8 @@ fn read_backup_metadata_zip(backup_path: &Path) -> Result<BackupMetadata> {
         .by_name("backup.toml")
         .map_err(|e| AppError::backup(format!("backup.toml not found: {}", e)))?;
 
-    let mut content = String::new();
-    entry
-        .read_to_string(&mut content)
+    let size = entry.size();
+    let content = read_archive_text(&mut entry, size, MAX_BACKUP_METADATA_BYTES)
         .map_err(|e| AppError::backup(e.to_string()))?;
 
     toml::from_str(&content)
@@ -579,9 +571,21 @@ fn extract_backup_data_to(backup_path: &Path, staging_root: &Path) -> Result<()>
     };
 
     if is_tar_gz(backup_path) {
-        extract_tar_gz_mapped(backup_path, staging_root, routing)
+        extract_tar_gz_mapped(
+            backup_path,
+            staging_root,
+            SymlinkPolicy::Reject,
+            ExtractionLimits::default(),
+            routing,
+        )
     } else {
-        extract_zip_mapped(backup_path, staging_root, routing)
+        extract_zip_mapped(
+            backup_path,
+            staging_root,
+            SymlinkPolicy::Reject,
+            ExtractionLimits::default(),
+            routing,
+        )
     }
     .map_err(|e| AppError::backup(format!("Failed to extract backup: {}", e)))
 }
@@ -757,7 +761,7 @@ fn prepare_data_swap(backup_path: &Path, instance_dir: &Path, core_dir: &Path) -
     let staging_root =
         instance_dir.join(format!("{RESTORE_STAGING_PREFIX}{}", uuid::Uuid::new_v4()));
     if let Err(error) = extract_backup_data_to(backup_path, &staging_root) {
-        let _ = fs::remove_dir_all(&staging_root);
+        fs_ops::remove_dir_logged(&staging_root, "restore staging directory");
         return Err(error);
     }
 
@@ -1048,6 +1052,36 @@ mod tests {
             "old"
         );
         assert!(!instance_dir.join("escape.txt").exists());
+        Ok(())
+    }
+
+    #[test]
+    fn tar_backup_with_symlink_is_rejected_before_data_swap() -> Result<()> {
+        let dir = TestDir::new("prepare-symlink")?;
+        let instance_dir = dir.path().join("instance");
+        let core_dir = instance_dir.join("core");
+        let existing = core_dir.join("data/config.json");
+        write_file(&existing, b"old")?;
+
+        let backup_path = dir.path().join("backup.tar.gz");
+        let encoder = flate2::write::GzEncoder::new(
+            File::create(&backup_path)?,
+            flate2::Compression::default(),
+        );
+        let mut archive = tar::Builder::new(encoder);
+        let mut header = tar::Header::new_gnu();
+        header.set_entry_type(tar::EntryType::Symlink);
+        header.set_size(0);
+        archive.append_link(&mut header, "data/alias", "config.json")?;
+        let mut header = tar::Header::new_gnu();
+        header.set_size(3);
+        header.set_mode(0o644);
+        archive.append_data(&mut header, "data/config.json", &b"new"[..])?;
+        archive.into_inner()?.finish()?;
+
+        assert!(prepare_data_swap(&backup_path, &instance_dir, &core_dir).is_err());
+        assert_eq!(fs::read(existing)?, b"old");
+        assert!(!core_dir.join("data/alias").exists());
         Ok(())
     }
 
