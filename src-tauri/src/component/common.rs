@@ -5,14 +5,25 @@ use reqwest::Client;
 use tauri::AppHandle;
 
 use crate::archive::{extract_tar_gz_flat, extract_zip_flat, ArchiveFormat, SymlinkPolicy};
+use crate::config::AppConfig;
 use crate::download::{
     download_file_with_fallbacks, emit_download_progress, resolve_expected_sha256, DownloadMessage,
     DownloadOptions, ExpectedIntegrity,
 };
 use crate::download_control;
 use crate::error::{AppError, Result};
+use crate::network_config;
 use crate::utils::fs_ops::unique_sibling_path;
 use crate::utils::log_redact;
+use crate::utils::net::build_runtime_http_client;
+
+pub(super) fn runtime_client(config: Option<&AppConfig>) -> Result<Client> {
+    let proxy = config
+        .map(network_config::proxy_settings)
+        .transpose()?
+        .flatten();
+    build_runtime_http_client(proxy)
+}
 
 /// Where a component archive comes from and how its integrity is checked.
 pub(super) struct ComponentArchive {
@@ -364,31 +375,38 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn failed_download_keeps_existing_target() -> Result<()> {
-        let root = TestDir::new("download-failure")?;
+    async fn rejects_http_runtime_sources_and_keeps_existing_target() -> Result<()> {
+        let root = TestDir::new("insecure-download")?;
         let target = root.path().join("python");
         fs::create_dir_all(&target)?;
         fs::write(target.join("python.exe"), b"old-runtime")?;
 
-        // Port 1 on localhost refuses connections without real network use.
-        let client = Client::builder().no_proxy().build()?;
+        let listener = std::net::TcpListener::bind(("127.0.0.1", 0))?;
+        listener.set_nonblocking(true)?;
+        let base = format!("http://{}", listener.local_addr()?);
+        let client = runtime_client(None)?;
         let archive = ComponentArchive {
-            urls: vec!["http://127.0.0.1:1/python.tar.gz".to_string()],
+            urls: vec![format!("{base}/python.tar.gz")],
             file_name: "python.tar.gz".to_string(),
-            checksum_urls: Vec::new(),
+            checksum_urls: vec![format!("{base}/SHA256SUMS")],
         };
-        let result = install_from_archive_with_progress(
-            &client,
-            &archive,
-            &target,
-            &target.join("python.tar.gz"),
-            ArchiveFormat::TarGz,
-            "python",
-            None,
+        let result = tokio::time::timeout(
+            std::time::Duration::from_secs(5),
+            install_from_archive_with_progress(
+                &client,
+                &archive,
+                &target,
+                &target.join("python.tar.gz"),
+                ArchiveFormat::TarGz,
+                "python",
+                None,
+            ),
         )
-        .await;
+        .await
+        .map_err(|_| AppError::network("HTTP request was not rejected before connecting"))?;
 
         assert!(result.is_err());
+        assert!(matches!(listener.accept(), Err(e) if e.kind() == std::io::ErrorKind::WouldBlock));
         assert_eq!(
             read_file(&target.join("python.exe"))?,
             b"old-runtime".to_vec()

@@ -282,6 +282,31 @@ impl ProcessManager {
             .collect()
     }
 
+    /// Authenticate the server side of an already connected Windows socket.
+    /// Runtime liveness and its PID recovery are not authorization checks.
+    #[cfg(target_os = "windows")]
+    pub(crate) fn owns_dashboard_connection(
+        &self,
+        id: &str,
+        client: std::net::SocketAddr,
+        server: std::net::SocketAddr,
+    ) -> bool {
+        use std::sync::atomic::Ordering;
+
+        let state = lock_mutex_recover(&self.state, "ProcessState");
+        let Some(Slot::Live(process)) = state.slots.get(id).and_then(|entry| entry.slot.as_ref())
+        else {
+            return false;
+        };
+        let verified = process.dashboard_enabled
+            && process.port == server.port()
+            && !process.launch_exited.load(Ordering::Acquire)
+            && process.job_object.owns_connection(server, client)
+            && !process.launch_exited.load(Ordering::Acquire);
+        drop(state);
+        verified
+    }
+
     /// Return the full resource history for a live instance.
     pub fn get_resource_history(&self, id: &str) -> Vec<ResourceSample> {
         let state = lock_mutex_recover(&self.state, "ProcessState");
@@ -720,6 +745,8 @@ impl ProcessManager {
                         launch.dashboard_enabled,
                         #[cfg(target_os = "windows")]
                         launch.job_object,
+                        #[cfg(target_os = "windows")]
+                        launch.launch_exited,
                     );
                     process.resource_thresholds = thresholds;
                     entry.slot = Some(Slot::Live(process));
