@@ -34,6 +34,7 @@
 - Reject oversized symbolic link targets during ZIP extraction to prevent excessive memory use.
 - Limit decompression while reading backup metadata to protect the launcher from excessive memory use during backup discovery.
 - Limit skill ZIP imports to 32 MiB per expanded entry and 128 MiB per archive.
+- Limit the expanded size of plugin archives and metadata reads during installation and updates.
 
 ## 中文
 
@@ -71,3 +72,4 @@
 - 解压 ZIP 时拒绝过长的符号链接目标，避免占用过多内存。
 - 限制读取备份元数据时的解压量，防止启动器在扫描备份时占用过多内存。
 - 导入技能 ZIP 时，解压后的单个条目最多为 32 MiB，整个压缩包最多为 128 MiB。
+- 限制插件安装和更新时的解压大小及元数据读取大小。

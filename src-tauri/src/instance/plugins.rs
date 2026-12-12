@@ -8,7 +8,7 @@
 //! rejects the operation before it can be clobbered on exit.
 
 use std::fs;
-use std::io::Write as _;
+use std::io::{Read as _, Write as _};
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
@@ -34,6 +34,13 @@ use crate::utils::proxy::ProxySettings;
 const MARKET_URL: &str = "https://cloud.astrbot.app/api/v1/market/plugins";
 /// Plugins are small source archives; anything larger is rejected.
 const DOWNLOAD_MAX_BYTES: u64 = 256 * 1024 * 1024;
+/// Plugin source archives stay small; zip-bomb expansion is capped to the same order.
+const PLUGIN_EXTRACTION_LIMITS: ExtractionLimits = ExtractionLimits {
+    entry_bytes: DOWNLOAD_MAX_BYTES,
+    total_bytes: 2 * DOWNLOAD_MAX_BYTES,
+};
+/// metadata.yaml is a short manifest, never a data file.
+const METADATA_MAX_BYTES: u64 = 1024 * 1024;
 /// Bounds a stalled archive download so it cannot hold the instance lifecycle
 /// guard forever.
 const DOWNLOAD_TIMEOUT: Duration = Duration::from_secs(600);
@@ -202,9 +209,20 @@ fn read_metadata(plugin_dir: &Path) -> Result<Option<PluginMetadata>> {
         if !path.is_file() {
             continue;
         }
-        let content = fs::read_to_string(&path).map_err(|e| {
+        let read_error = |e: std::io::Error| {
             AppError::io(current_locale().plugin_metadata_read_failed(&e.to_string()))
-        })?;
+        };
+        let mut content = String::new();
+        fs::File::open(&path)
+            .map_err(read_error)?
+            .take(METADATA_MAX_BYTES + 1)
+            .read_to_string(&mut content)
+            .map_err(read_error)?;
+        if content.len() as u64 > METADATA_MAX_BYTES {
+            return Err(AppError::io(current_locale().plugin_metadata_invalid(
+                &format!("metadata exceeds the {METADATA_MAX_BYTES}-byte size limit"),
+            )));
+        }
         let metadata: PluginMetadata = serde_yaml_ng::from_str(&content)
             .map_err(|e| AppError::io(current_locale().plugin_metadata_invalid(&e.to_string())))?;
         let mut metadata = metadata;
@@ -505,7 +523,7 @@ fn finalize_install(data_dir: &Path, staging: &Path) -> Result<InstancePlugin> {
         &zip_path,
         &extracted,
         SymlinkPolicy::Reject,
-        ExtractionLimits::default(),
+        PLUGIN_EXTRACTION_LIMITS,
     )?;
     let plugin_root = locate_plugin_root(&extracted)?;
 
