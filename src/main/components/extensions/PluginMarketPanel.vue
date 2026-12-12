@@ -141,18 +141,18 @@ function onLogoError(event: Event): void {
 async function loadTargetInstalled(): Promise<void> {
   const target = props.instanceId;
   // Only the newest request may write the list; the instance watcher clears
-  // stale badges immediately, and this keeps the fresh result guarded.
+  // stale badges immediately, and a failed lookup keeps confirmed badges.
   const generation = ++installedGeneration;
-  let installed: InstancePlugin[] = [];
-  if (target) {
-    try {
-      installed = await listInstancePlugins(target);
-    } catch {
-      // Badges are cosmetic; a failed lookup just shows install buttons.
-    }
+  if (!target) {
+    return;
   }
-  if (generation === installedGeneration) {
-    installedPlugins.value = installed;
+  try {
+    const installed = await listInstancePlugins(target);
+    if (generation === installedGeneration) {
+      installedPlugins.value = installed;
+    }
+  } catch {
+    // Badges are cosmetic; do not strip confirmed installs on failure.
   }
 }
 
