@@ -193,7 +193,7 @@ fn generate_cmd_shim(
 
 // ── Windows: ps1 shim ──────────────────────────────────────────────────────
 
-#[cfg(target_os = "windows")]
+#[cfg(any(target_os = "windows", test))]
 fn generate_ps1_shim(
     shim_dir: &std::path::Path,
     tool: &str,
@@ -201,7 +201,8 @@ fn generate_ps1_shim(
     env_vars: &[(OsString, OsString)],
     path_dirs: &[PathBuf],
 ) -> Result<()> {
-    let mut script = String::new();
+    // Windows PowerShell needs a BOM to read non-ASCII paths as UTF-8.
+    let mut script = String::from("\u{feff}");
 
     for (key, val) in env_vars {
         let key_str = key.to_string_lossy();
@@ -209,7 +210,7 @@ fn generate_ps1_shim(
         script.push_str(&format!(
             "$env:{} = '{}'\r\n",
             key_str,
-            val_str.replace('\'', "''")
+            escape_ps1_literal(&val_str)
         ));
     }
 
@@ -221,11 +222,14 @@ fn generate_ps1_shim(
         path_prefix.push_str(&dir.display().to_string());
     }
     // Keep a trailing ';' so the concatenation is always well-formed.
-    script.push_str(&format!("$env:PATH = '{};' + $env:PATH\r\n", path_prefix));
+    script.push_str(&format!(
+        "$env:PATH = '{};' + $env:PATH\r\n",
+        escape_ps1_literal(&path_prefix)
+    ));
 
     script.push_str(&format!(
         "& '{}' @args\r\n",
-        real_bin.display().to_string().replace('\'', "''")
+        escape_ps1_literal(&real_bin.to_string_lossy())
     ));
 
     let path = shim_dir.join(format!("{}.ps1", tool));
@@ -241,6 +245,19 @@ fn generate_ps1_shim(
 }
 
 // ── Helpers ────────────────────────────────────────────────────────────────
+
+#[cfg(any(target_os = "windows", test))]
+fn escape_ps1_literal(value: &str) -> String {
+    let mut escaped = String::with_capacity(value.len());
+    for ch in value.chars() {
+        // PowerShell treats these Unicode punctuation marks as single quotes too.
+        if matches!(ch, '\'' | '\u{2018}'..='\u{201b}') {
+            escaped.push(ch);
+        }
+        escaped.push(ch);
+    }
+    escaped
+}
 
 #[cfg(not(target_os = "windows"))]
 fn shell_escape(s: &str) -> String {
@@ -268,4 +285,40 @@ fn set_executable(path: &std::path::Path) -> Result<()> {
         ))
     })?;
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{generate_ps1_shim, PathBuf};
+    use crate::error::{AppError, Result};
+
+    #[test]
+    fn powershell_shim_preserves_quoted_paths_as_literals() -> Result<()> {
+        let shim_dir = std::env::temp_dir().join(format!("astrbot-shim-{}", uuid::Uuid::new_v4()));
+        std::fs::create_dir(&shim_dir)?;
+        let node = std::path::Path::new("C:\\O'Brien\\node.exe");
+        let shim = generate_ps1_shim(
+            &shim_dir,
+            "node",
+            node,
+            &[("NODE_PATH".into(), "C:\\O\u{2019}Brien".into())],
+            &[
+                PathBuf::from("C:\\O'Brien\\bin"),
+                PathBuf::from("C:\\quotes\u{2018}\u{2019}\u{201a}\u{201b}"),
+            ],
+        )
+        .and_then(|()| std::fs::read_to_string(shim_dir.join("node.ps1")).map_err(AppError::from));
+        std::fs::remove_dir_all(&shim_dir)?;
+
+        assert_eq!(
+            shim?,
+            concat!(
+                "\u{feff}$env:NODE_PATH = 'C:\\O\u{2019}\u{2019}Brien'\r\n",
+                "$env:PATH = 'C:\\O''Brien\\bin;C:\\quotes",
+                "\u{2018}\u{2018}\u{2019}\u{2019}\u{201a}\u{201a}\u{201b}\u{201b};' + $env:PATH\r\n",
+                "& 'C:\\O''Brien\\node.exe' @args\r\n",
+            )
+        );
+        Ok(())
+    }
 }
