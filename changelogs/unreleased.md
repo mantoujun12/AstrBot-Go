@@ -21,6 +21,7 @@
 - Restrict Unix Node.js wrappers to their owner to protect private npm registry settings.
 - Mask initial dashboard passwords in instance logs and diagnostic bundles.
 - Prevent a cleared proxy password from being reused if keychain deletion fails.
+- Prevent instance discovery from launching an untrusted executable lookup tool.
 
 ## 中文
 
@@ -45,3 +46,4 @@
 - 将 Unix 上 Node.js 包装脚本的访问权限限制为仅所有者可用，以保护私有 npm 软件源设置。
 - 在实例日志和诊断包中遮盖 WebUI 初始密码。
 - 防止钥匙串删除失败时继续使用已清除的代理密码。
+- 防止实例发现运行不可信的可执行文件查找工具。
