@@ -48,6 +48,8 @@ where
     #[cfg(any(target_os = "macos", target_os = "linux"))]
     if let Some(mode) = unix_mode {
         use std::os::unix::fs::PermissionsExt as _;
+        // Keep ordinary permissions, including executable bits, but strip special mode bits.
+        let mode = mode & 0o777;
         fs::set_permissions(out_path, fs::Permissions::from_mode(mode)).map_err(|e| {
             AppError::io(format!(
                 "failed to set permissions on {}: {e}",
