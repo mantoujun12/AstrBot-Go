@@ -4,9 +4,10 @@ use std::path::{Path, PathBuf};
 use crate::error::{AppError, Result};
 use crate::utils::archive_path::parse_entry_rel_path;
 
-use super::extract::{read_archive_text, reserve_bytes, write_entry, MAX_ARCHIVE_BYTES};
+use super::extract::{read_archive_text, write_entry, OutputBudget};
 use super::links::{create_queued_symlinks, queue_symlink, QueuedSymlink};
 use super::path::{detect_common_top_dir, resolve_within_dir, strip_common_top_dir};
+use super::{ExtractionLimits, SymlinkPolicy};
 
 const MAX_LINK_TARGET_BYTES: u64 = 4 << 10;
 const MAX_QUEUED_LINK_BYTES: u64 = 8 << 20;
@@ -17,6 +18,8 @@ const MAX_QUEUED_LINK_BYTES: u64 = 8 << 20;
 pub(crate) fn extract_zip_mapped<F>(
     archive_path: &Path,
     dest_dir: &Path,
+    symlinks: SymlinkPolicy,
+    limits: ExtractionLimits,
     mut destination_for: F,
 ) -> Result<()>
 where
@@ -25,7 +28,7 @@ where
     fs::create_dir_all(dest_dir).map_err(|e| AppError::io(e.to_string()))?;
     let file = fs::File::open(archive_path).map_err(|e| AppError::io(e.to_string()))?;
     let mut archive = zip::ZipArchive::new(file).map_err(|e| AppError::io(e.to_string()))?;
-    let mut remaining_output = MAX_ARCHIVE_BYTES;
+    let mut budget = OutputBudget::new(limits);
     let mut remaining_links = MAX_QUEUED_LINK_BYTES;
     let mut pending_symlinks: Vec<QueuedSymlink> = Vec::new();
 
@@ -51,16 +54,19 @@ where
         let resolved_out_path = resolve_within_dir(dest_dir, &out_path)?;
 
         if entry.is_symlink() {
+            symlinks.check()?;
             let size = entry.size();
             // Account for the retained link path as well as the decoded target.
-            reserve_bytes(size, MAX_LINK_TARGET_BYTES, &mut remaining_links)?;
-            reserve_bytes(
-                resolved_out_path.as_os_str().len() as u64,
-                u64::MAX,
-                &mut remaining_links,
-            )?;
+            if size > MAX_LINK_TARGET_BYTES {
+                return Err(AppError::io(format!(
+                    "ZIP symlink target exceeds the {MAX_LINK_TARGET_BYTES} byte limit"
+                )));
+            }
+            remaining_links = remaining_links
+                .checked_sub(size + resolved_out_path.as_os_str().len() as u64)
+                .ok_or_else(|| AppError::io("ZIP symlink entries exceed the total link limit"))?;
             let target = read_archive_text(&mut entry, size, MAX_LINK_TARGET_BYTES)?;
-            let pending = queue_symlink(&resolved_out_path, Path::new(&target), dest_dir)?;
+            let pending = queue_symlink(&resolved_out_path, Path::new(&target))?;
             pending_symlinks.push(pending);
         } else {
             let is_dir = entry.is_dir();
@@ -72,12 +78,12 @@ where
                 &mut entry,
                 unix_mode,
                 declared_size,
-                &mut remaining_output,
+                &mut budget,
             )?;
         }
     }
 
-    create_queued_symlinks(pending_symlinks)?;
+    create_queued_symlinks(dest_dir, pending_symlinks)?;
 
     Ok(())
 }
@@ -114,21 +120,27 @@ pub(crate) fn validate_zip_archive(archive_path: &Path) -> Result<()> {
 }
 
 /// Extract zip archive to dest_dir, stripping the top-level directory from the archive.
-pub(crate) fn extract_zip_flat(archive_path: &Path, dest_dir: &Path) -> Result<()> {
+pub(crate) fn extract_zip_flat(
+    archive_path: &Path,
+    dest_dir: &Path,
+    symlinks: SymlinkPolicy,
+    limits: ExtractionLimits,
+) -> Result<()> {
     let top_dir = {
         let file = fs::File::open(archive_path).map_err(|e| AppError::io(e.to_string()))?;
         let archive = zip::ZipArchive::new(file).map_err(|e| AppError::io(e.to_string()))?;
-        let names = archive
-            .file_names()
-            .map(|name| {
-                name.map(|name| name.into_owned())
-                    .map_err(|e| AppError::io(e.to_string()))
-            })
-            .collect::<Result<Vec<String>>>()?;
+        let mut names = Vec::with_capacity(archive.len());
+        for index in 0..archive.len() {
+            let entry = archive.by_index_data(index)?;
+            if entry.is_symlink() {
+                symlinks.check()?;
+            }
+            names.push(entry.name()?.into_owned());
+        }
         detect_common_top_dir(names.iter().map(String::as_str))
     };
 
-    extract_zip_mapped(archive_path, dest_dir, |raw_path| {
+    extract_zip_mapped(archive_path, dest_dir, symlinks, limits, |raw_path| {
         let relative = parse_entry_rel_path(raw_path)?;
         let stripped = strip_common_top_dir(&relative, top_dir.as_deref())?;
         Some(dest_dir.join(stripped))
@@ -208,6 +220,64 @@ mod tests {
     }
 
     #[test]
+    fn flat_extraction_rejects_symlinks_before_writing_files() -> Result<()> {
+        let dir = TestDir::new("link-policy")?;
+        let zip_path = dir.path().join("component.zip");
+        let mut zip = zip::ZipWriter::new(fs::File::create(&zip_path)?);
+        let options = zip::write::SimpleFileOptions::default();
+        zip.start_file("component/lib/data", options)?;
+        zip.write_all(b"data")?;
+        zip.add_symlink("component/bin/data", "../lib/data", options)?;
+        zip.finish()?;
+
+        let dest = dir.path().join("dest");
+        assert!(extract_zip_flat(
+            &zip_path,
+            &dest,
+            SymlinkPolicy::Reject,
+            ExtractionLimits::default()
+        )
+        .is_err());
+        assert!(!dest.join("lib/data").exists());
+
+        #[cfg(unix)]
+        {
+            extract_zip_flat(
+                &zip_path,
+                &dest,
+                SymlinkPolicy::AllowContained,
+                ExtractionLimits::default(),
+            )?;
+            assert_eq!(fs::read(dest.join("bin/data"))?, b"data");
+        }
+        Ok(())
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn component_link_cannot_replace_another_entrys_parent() -> Result<()> {
+        let dir = TestDir::new("link-parent")?;
+        let zip_path = dir.path().join("component.zip");
+        let mut zip = zip::ZipWriter::new(fs::File::create(&zip_path)?);
+        let options = zip::write::SimpleFileOptions::default();
+        zip.add_directory("component/lib/", options)?;
+        zip.add_symlink("component/bin", "lib", options)?;
+        zip.add_symlink("component/bin/alias", "../lib", options)?;
+        zip.finish()?;
+
+        let dest = dir.path().join("dest");
+        assert!(extract_zip_flat(
+            &zip_path,
+            &dest,
+            SymlinkPolicy::AllowContained,
+            ExtractionLimits::default(),
+        )
+        .is_err());
+        assert!(!dest.join("lib/alias").exists());
+        Ok(())
+    }
+
+    #[test]
     fn extraction_rejects_parent_traversal_entry() -> Result<()> {
         let dir = TestDir::new("escape")?;
         let zip_path = dir.path().join("evil.zip");
@@ -218,9 +288,13 @@ mod tests {
         let dest = dir.path().join("dest");
         fs::create_dir_all(&dest)?;
 
-        let result = extract_zip_mapped(&zip_path, &dest, |raw_path| {
-            parse_entry_rel_path(raw_path).map(|relative| dest.join(relative))
-        });
+        let result = extract_zip_mapped(
+            &zip_path,
+            &dest,
+            SymlinkPolicy::Reject,
+            ExtractionLimits::default(),
+            |raw_path| parse_entry_rel_path(raw_path).map(|relative| dest.join(relative)),
+        );
 
         assert!(result.is_err());
         assert!(!dir.path().join("escape.txt").exists());

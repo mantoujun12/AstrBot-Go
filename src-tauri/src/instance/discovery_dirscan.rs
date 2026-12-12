@@ -321,7 +321,7 @@ pub(crate) fn main_py_processes() -> Vec<(PathBuf, String)> {
             };
             // One snapshot per scan instead of one query per instance.
             super::discovery::run_capped(
-                powershell.to_string_lossy().as_ref(),
+                &powershell,
                 &[
                     "-NoProfile",
                     "-NonInteractive",

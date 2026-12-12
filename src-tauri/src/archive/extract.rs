@@ -5,19 +5,49 @@ use std::path::Path;
 use crate::error::{AppError, Result};
 use crate::utils::log_redact;
 
-pub(super) const MAX_ENTRY_BYTES: u64 = 4 << 30;
-pub(super) const MAX_ARCHIVE_BYTES: u64 = 16 << 30;
+/// Upper bounds for one archive extraction.
+#[derive(Clone, Copy)]
+pub(crate) struct ExtractionLimits {
+    pub(crate) entry_bytes: u64,
+    pub(crate) total_bytes: u64,
+}
 
-pub(super) fn reserve_bytes(size: u64, entry_limit: u64, remaining: &mut u64) -> Result<()> {
-    if size > entry_limit {
-        return Err(AppError::io(format!(
-            "archive entry exceeds the {entry_limit} byte limit"
-        )));
+impl Default for ExtractionLimits {
+    fn default() -> Self {
+        Self {
+            entry_bytes: 4 << 30,
+            total_bytes: 16 << 30,
+        }
     }
-    *remaining = remaining
-        .checked_sub(size)
-        .ok_or_else(|| AppError::io("archive exceeds the total expansion limit"))?;
-    Ok(())
+}
+
+/// Remaining allowance for the entries written by one extraction.
+pub(super) struct OutputBudget {
+    entry_limit: u64,
+    remaining: u64,
+}
+
+impl OutputBudget {
+    pub(super) fn new(limits: ExtractionLimits) -> Self {
+        Self {
+            entry_limit: limits.entry_bytes,
+            remaining: limits.total_bytes,
+        }
+    }
+
+    pub(super) fn reserve(&mut self, size: u64) -> Result<()> {
+        if size > self.entry_limit {
+            return Err(AppError::io(format!(
+                "archive entry exceeds the {} byte limit",
+                self.entry_limit
+            )));
+        }
+        self.remaining = self
+            .remaining
+            .checked_sub(size)
+            .ok_or_else(|| AppError::io("archive exceeds the total expansion limit"))?;
+        Ok(())
+    }
 }
 
 /// Unlike Read::take alone, report excess data and still let a decoder check
@@ -81,7 +111,7 @@ pub(super) fn write_entry<R>(
     reader: &mut R,
     unix_mode: Option<u32>,
     declared_size: u64,
-    remaining_output: &mut u64,
+    budget: &mut OutputBudget,
 ) -> Result<()>
 where
     R: io::Read,
@@ -96,7 +126,7 @@ where
         return Ok(());
     }
 
-    reserve_bytes(declared_size, MAX_ENTRY_BYTES, remaining_output)?;
+    budget.reserve(declared_size)?;
 
     if let Some(parent) = out_path.parent() {
         fs::create_dir_all(parent).map_err(|e| {
@@ -124,6 +154,8 @@ where
     #[cfg(any(target_os = "macos", target_os = "linux"))]
     if let Some(mode) = unix_mode {
         use std::os::unix::fs::PermissionsExt as _;
+        // Keep ordinary permissions, including executable bits, but strip special mode bits.
+        let mode = mode & 0o777;
         fs::set_permissions(out_path, fs::Permissions::from_mode(mode)).map_err(|e| {
             AppError::io(format!(
                 "failed to set permissions on {}: {e}",
@@ -143,12 +175,15 @@ mod tests {
     #[test]
     fn output_budget_rejects_the_next_file_before_creating_it() -> Result<()> {
         let dir = std::env::temp_dir().join(format!("astrbot-budget-{}", uuid::Uuid::new_v4()));
-        let mut remaining = 3;
+        let mut budget = OutputBudget::new(ExtractionLimits {
+            entry_bytes: 2,
+            total_bytes: 3,
+        });
         let first = dir.join("first");
         let second = dir.join("second");
         let result = (|| {
-            write_entry(&first, false, &mut &b"ab"[..], None, 2, &mut remaining)?;
-            assert!(write_entry(&second, false, &mut &b"cd"[..], None, 2, &mut remaining).is_err());
+            write_entry(&first, false, &mut &b"ab"[..], None, 2, &mut budget)?;
+            assert!(write_entry(&second, false, &mut &b"cd"[..], None, 2, &mut budget).is_err());
             assert!(!second.exists());
             Ok(())
         })();

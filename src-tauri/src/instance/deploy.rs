@@ -6,7 +6,7 @@ use std::path::{Path, PathBuf};
 use tauri::{AppHandle, Emitter as _};
 
 use super::types::{DeployProgress, ProgressMessage};
-use crate::archive::extract_zip_flat;
+use crate::archive::{extract_zip_flat, ExtractionLimits, SymlinkPolicy};
 use crate::component;
 use crate::config::{load_config, load_manifest, with_config_mut};
 use crate::download::download_file_verified;
@@ -138,7 +138,14 @@ async fn deploy_instance_with_version_impl(
         let extract_result = tokio::task::spawn_blocking({
             let zip_path = zip_path.clone();
             let core_dir = core_dir.clone();
-            move || extract_zip_flat(&zip_path, &core_dir)
+            move || {
+                extract_zip_flat(
+                    &zip_path,
+                    &core_dir,
+                    SymlinkPolicy::Reject,
+                    ExtractionLimits::default(),
+                )
+            }
         })
         .await
         .map_err(|error| AppError::io(format!("Failed to extract version archive: {}", error)))?;
@@ -817,8 +824,13 @@ async fn dashboard_asset_integrity(
 }
 
 fn extract_webui_archive(zip_path: &Path, temp_dist_dir: &Path, version: &str) -> Result<()> {
-    extract_zip_flat(zip_path, temp_dist_dir)
-        .map_err(|e| AppError::io(format!("Failed to extract WebUI: {}", e)))?;
+    extract_zip_flat(
+        zip_path,
+        temp_dist_dir,
+        SymlinkPolicy::Reject,
+        ExtractionLimits::default(),
+    )
+    .map_err(|e| AppError::io(format!("Failed to extract WebUI: {}", e)))?;
 
     let installed_version = read_trimmed(&webui_version_file(temp_dist_dir)).ok_or_else(|| {
         AppError::io(format!(

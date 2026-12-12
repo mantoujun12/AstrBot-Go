@@ -1,7 +1,8 @@
-//! Helpers for keeping local paths, URL credentials, and query parameters out
-//! of diagnostic logs.
+//! Helpers for keeping local paths and credentials out of diagnostic logs.
 
 use std::path::Path;
+
+pub(crate) const DEFAULT_PASSWORD_LABEL: &str = "Initial password";
 
 const UNKNOWN_PATH: &str = "<path>";
 const INVALID_URL: &str = "<invalid-url>";
@@ -31,12 +32,29 @@ pub(crate) fn url_for_log(raw: &str) -> String {
     url.to_string()
 }
 
-/// Redact every URL embedded in an error message.
-///
-/// Library errors such as `reqwest` failures may echo the request URL. This
-/// keeps the surrounding diagnostic text while stripping credentials and
-/// query parameters from those URLs.
+/// Redact startup passwords and embedded URLs from log messages and files.
 pub(crate) fn redact_text(text: &str) -> String {
+    if !text.contains(DEFAULT_PASSWORD_LABEL) {
+        return redact_urls(text);
+    }
+
+    let mut output = String::with_capacity(text.len());
+    for line in text.split_inclusive('\n') {
+        if let Some((prefix, _)) = line.split_once(DEFAULT_PASSWORD_LABEL) {
+            // Drop the whole value, independently of whether the credential
+            // detector saw a username or can parse the password.
+            output.push_str(&redact_urls(prefix));
+            output.push_str(DEFAULT_PASSWORD_LABEL);
+            output.push_str(": [redacted]");
+            output.push_str(&line[line.trim_end_matches(['\r', '\n']).len()..]);
+        } else {
+            output.push_str(&redact_urls(line));
+        }
+    }
+    output
+}
+
+fn redact_urls(text: &str) -> String {
     let mut output = String::with_capacity(text.len());
     let mut remaining = text;
 
@@ -107,6 +125,24 @@ mod tests {
             "request failed for https://example.com/a (timeout)"
         );
         assert_eq!(redact_text("no urls here"), "no urls here");
+    }
+
+    #[test]
+    fn masks_passwords_in_legacy_log_records_without_removing_neighboring_lines() {
+        let text = concat!(
+            "2026-01-01T00:00:00Z\tinfo\tInitial password： \"sample-secret with spaces\"\r\n",
+            "[INFO] Initial username: astrbot\n",
+            "request failed for https://alice:secret@example.com/a?token=x\n",
+            "[INFO] Initial password another-secret",
+        );
+        let expected = concat!(
+            "2026-01-01T00:00:00Z\tinfo\tInitial password: [redacted]\r\n",
+            "[INFO] Initial username: astrbot\n",
+            "request failed for https://example.com/a\n",
+            "[INFO] Initial password: [redacted]",
+        );
+        assert_eq!(redact_text(text), expected);
+        assert_eq!(redact_text(expected), expected);
     }
 
     #[test]
