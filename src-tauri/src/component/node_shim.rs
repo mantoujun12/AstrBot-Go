@@ -296,22 +296,23 @@ fn shell_escape(s: &str) -> String {
     s.replace('\'', "'\\''")
 }
 
-#[cfg(all(test, unix))]
+#[cfg(test)]
 mod tests {
     use super::*;
-    use std::fs;
-    use std::os::unix::fs::PermissionsExt as _;
-    use std::path::Path;
 
+    #[cfg(unix)]
     #[test]
     fn unix_shim_is_private_on_creation_and_legacy_replacement() -> Result<()> {
+        use std::fs;
+        use std::os::unix::fs::PermissionsExt as _;
+
         let dir = std::env::temp_dir().join(format!("astrbot-node-shim-{}", uuid::Uuid::new_v4()));
         fs::create_dir(&dir)?;
         let result = (|| -> Result<_> {
             let path = dir.join("npm");
             let registry = "https://example.invalid/private-registry";
             let env_vars = [("npm_config_registry".into(), registry.into())];
-            let real_bin = Path::new("/bin/sh");
+            let real_bin = std::path::Path::new("/bin/sh");
 
             generate_sh_shim(&dir, "npm", real_bin, &env_vars, &[])?;
             let new_mode = fs::metadata(&path)?.permissions().mode() & 0o777;
@@ -334,12 +335,6 @@ mod tests {
         assert_eq!(output.stdout, b"https://example.invalid/private-registry");
         Ok(())
     }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::{cmd_quoted_literal, ps1_single_quoted_literal};
-    use crate::error::Result;
 
     #[test]
     fn cmd_literals_reject_quote_and_line_breaks() {
