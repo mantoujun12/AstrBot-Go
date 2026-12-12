@@ -30,6 +30,7 @@
 - Bound skill metadata reads when listing skills so a large SKILL.md body or header cannot exhaust launcher memory.
 - Keep archive extraction inside its destination and prevent imported links from redirecting skill writes or instance cleanup.
 - Strip special permission bits from files extracted from TAR and ZIP archives while preserving ordinary permissions.
+- Limit archive expansion during imports, restores, and component installs.
 
 ## 中文
 
@@ -63,3 +64,4 @@
 - 列出技能时限制技能元数据的读取量，避免过大的 SKILL.md 正文或头部耗尽启动器内存。
 - 将归档解压限制在目标目录内，防止导入的链接重定向技能写入或实例清理操作。
 - 解压 TAR 和 ZIP 归档时移除文件的特殊权限位，同时保留普通权限。
+- 限制导入、还原和安装组件时的归档解压大小。

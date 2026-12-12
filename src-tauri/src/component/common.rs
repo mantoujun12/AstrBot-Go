@@ -4,7 +4,9 @@ use std::path::Path;
 use reqwest::Client;
 use tauri::AppHandle;
 
-use crate::archive::{extract_tar_gz_flat, extract_zip_flat, ArchiveFormat, SymlinkPolicy};
+use crate::archive::{
+    extract_tar_gz_flat, extract_zip_flat, ArchiveFormat, ExtractionLimits, SymlinkPolicy,
+};
 use crate::config::AppConfig;
 use crate::download::{
     download_file_with_fallbacks, emit_download_progress, resolve_expected_sha256, DownloadMessage,
@@ -171,12 +173,18 @@ fn extract_staged_and_swap(
     archive_format: ArchiveFormat,
 ) -> Result<()> {
     match archive_format {
-        ArchiveFormat::Zip => {
-            extract_zip_flat(staged_archive, staging_dir, SymlinkPolicy::AllowContained)?
-        }
-        ArchiveFormat::TarGz => {
-            extract_tar_gz_flat(staged_archive, staging_dir, SymlinkPolicy::AllowContained)?
-        }
+        ArchiveFormat::Zip => extract_zip_flat(
+            staged_archive,
+            staging_dir,
+            SymlinkPolicy::AllowContained,
+            ExtractionLimits::default(),
+        )?,
+        ArchiveFormat::TarGz => extract_tar_gz_flat(
+            staged_archive,
+            staging_dir,
+            SymlinkPolicy::AllowContained,
+            ExtractionLimits::default(),
+        )?,
     }
 
     // The archive must not land in the final component directory.

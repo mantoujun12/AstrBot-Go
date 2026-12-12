@@ -17,7 +17,8 @@ use serde::{Deserialize, Serialize};
 use serde_json::{json, Value as JsonValue};
 
 use crate::archive::{
-    extract_zip_flat, resolve_dir_for_removal, validate_zip_archive, SymlinkPolicy,
+    extract_zip_flat, resolve_dir_for_removal, validate_zip_archive, ExtractionLimits,
+    SymlinkPolicy,
 };
 use crate::error::{AppError, Result};
 use crate::i18n::current_locale;
@@ -500,7 +501,12 @@ fn finalize_install(data_dir: &Path, staging: &Path) -> Result<InstancePlugin> {
     let zip_path = staging.join("plugin.zip");
     validate_zip_archive(&zip_path)?;
     let extracted = staging.join("extracted");
-    extract_zip_flat(&zip_path, &extracted, SymlinkPolicy::Reject)?;
+    extract_zip_flat(
+        &zip_path,
+        &extracted,
+        SymlinkPolicy::Reject,
+        ExtractionLimits::default(),
+    )?;
     let plugin_root = locate_plugin_root(&extracted)?;
 
     let metadata = read_metadata(&plugin_root)?

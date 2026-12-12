@@ -20,7 +20,7 @@ use serde_json::{json, Value as JsonValue};
 
 use crate::archive::{
     extract_zip_mapped, resolve_dir_for_removal, resolve_within_dir, validate_zip_archive,
-    SymlinkPolicy,
+    ExtractionLimits, SymlinkPolicy,
 };
 use crate::error::{AppError, Result};
 use crate::i18n::current_locale;
@@ -515,14 +515,20 @@ fn install_zip_staged(
     name_hint: Option<&str>,
 ) -> Result<Vec<String>> {
     let extracted = staging.join("extracted");
-    extract_zip_mapped(zip_path, &extracted, SymlinkPolicy::Reject, |raw| {
-        let relative = parse_entry_rel_path(raw)?;
-        // macOS archives carry junk metadata at this path.
-        if relative.components().next()?.as_os_str() == "__MACOSX" {
-            return None;
-        }
-        Some(extracted.join(relative))
-    })?;
+    extract_zip_mapped(
+        zip_path,
+        &extracted,
+        SymlinkPolicy::Reject,
+        ExtractionLimits::default(),
+        |raw| {
+            let relative = parse_entry_rel_path(raw)?;
+            // macOS archives carry junk metadata at this path.
+            if relative.components().next()?.as_os_str() == "__MACOSX" {
+                return None;
+            }
+            Some(extracted.join(relative))
+        },
+    )?;
 
     let mut installed: Vec<String> = Vec::new();
     if skill_markdown(&extracted).is_some() {
