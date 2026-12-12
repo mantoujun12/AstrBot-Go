@@ -1,16 +1,84 @@
+use std::cell::Cell;
 use std::collections::HashSet;
 use std::fs;
+use std::io::{self, Read};
 use std::path::{Path, PathBuf};
 
 use crate::error::{AppError, Result};
 use crate::utils::archive_path::parse_entry_rel_path;
 
-use super::extract::write_entry;
+use super::extract::{
+    read_bounded, reserve_bytes, write_entry, MAX_ARCHIVE_BYTES, MAX_ENTRY_BYTES,
+};
 use super::links::{create_hard_link_entry, create_queued_symlinks, queue_symlink, QueuedSymlink};
 use super::path::{
     finalize_common_top_dir, resolve_within_dir, scan_common_top_dir, strip_common_top_dir,
     validate_rel_link_target,
 };
+
+// Each iterator step may buffer GNU long names/links and local PAX records.
+const MAX_ENTRY_METADATA_BYTES: u64 = 256 << 10;
+const MAX_TAR_METADATA_BYTES: u64 = 64 << 20;
+
+pub(crate) struct TarReader<'a> {
+    decoder: flate2::read::GzDecoder<fs::File>,
+    remaining: u64,
+    metadata_step: &'a Cell<Option<u64>>,
+}
+
+impl Read for TarReader<'_> {
+    fn read(&mut self, buf: &mut [u8]) -> io::Result<usize> {
+        if let Some(remaining) = self.metadata_step.get() {
+            if remaining == 0 && !buf.is_empty() {
+                return Err(io::Error::other("tar metadata limit exceeded"));
+            }
+            let len = remaining.min(buf.len() as u64) as usize;
+            let read = read_bounded(&mut self.decoder, &mut buf[..len], &mut self.remaining)?;
+            self.metadata_step.set(Some(remaining - read as u64));
+            Ok(read)
+        } else {
+            read_bounded(&mut self.decoder, buf, &mut self.remaining)
+        }
+    }
+}
+
+/// Visit parsed entries with a tight reader limit during iterator advancement.
+/// Drain payloads outside that phase, including skipped entries, so the next
+/// step only reads padding, headers and extension records.
+pub(crate) fn visit_tar_gz<T>(
+    archive_path: &Path,
+    mut visit: impl FnMut(&mut tar::Entry<'_, TarReader<'_>>) -> Result<Option<T>>,
+) -> Result<Option<T>> {
+    let metadata_step = Cell::new(None);
+    let mut archive = tar::Archive::new(TarReader {
+        decoder: flate2::read::GzDecoder::new(fs::File::open(archive_path)?),
+        remaining: MAX_ARCHIVE_BYTES,
+        metadata_step: &metadata_step,
+    });
+    let mut remaining_metadata = MAX_TAR_METADATA_BYTES;
+    let mut remaining_payload = MAX_ARCHIVE_BYTES;
+    let mut entries = archive.entries()?;
+    loop {
+        let allowance = remaining_metadata.min(MAX_ENTRY_METADATA_BYTES);
+        metadata_step.set(Some(allowance));
+        let entry = entries.next().transpose()?;
+        remaining_metadata -= allowance - metadata_step.replace(None).unwrap_or(0);
+        let Some(mut entry) = entry else {
+            break;
+        };
+
+        // The logical size can exceed the bytes read from the decoder for
+        // sparse entries. Use tar's effective size, including PAX overrides.
+        reserve_bytes(entry.size(), MAX_ENTRY_BYTES, &mut remaining_payload)?;
+        if let Some(value) = visit(&mut entry)? {
+            return Ok(Some(value));
+        }
+        io::copy(&mut entry, &mut io::sink())?;
+    }
+    // Check the gzip trailer, including for archives with an end-of-tar block.
+    io::copy(&mut archive.into_inner(), &mut io::sink())?;
+    Ok(None)
+}
 
 /// Extract tar.gz entries using a caller-provided destination resolver.
 ///
@@ -24,18 +92,11 @@ where
     F: FnMut(&str) -> Option<PathBuf>,
 {
     fs::create_dir_all(dest_dir).map_err(|e| AppError::io(e.to_string()))?;
-    let file = fs::File::open(archive_path).map_err(|error| AppError::io(error.to_string()))?;
-    let decoder = flate2::read::GzDecoder::new(file);
-    let mut archive = tar::Archive::new(decoder);
     let mut extracted_files = HashSet::new();
     let mut pending_symlinks: Vec<QueuedSymlink> = Vec::new();
+    let mut remaining_output = MAX_ARCHIVE_BYTES;
 
-    for entry in archive
-        .entries()
-        .map_err(|error| AppError::io(error.to_string()))?
-    {
-        let mut entry = entry.map_err(|error| AppError::io(error.to_string()))?;
-
+    visit_tar_gz::<()>(archive_path, |entry| {
         let raw_path = {
             let entry_path = entry
                 .path()
@@ -56,7 +117,7 @@ where
         }
 
         let Some(out_path) = destination_for(&raw_path) else {
-            continue;
+            return Ok(None);
         };
         let resolved_out_path = resolve_within_dir(dest_dir, &out_path)?;
 
@@ -100,7 +161,11 @@ where
                         )
                     })?;
 
-                create_hard_link_entry(&resolved_out_path, &resolved_target)?;
+                create_hard_link_entry(
+                    &resolved_out_path,
+                    &resolved_target,
+                    &mut remaining_output,
+                )?;
 
                 extracted_files.insert(resolved_out_path);
             }
@@ -111,29 +176,22 @@ where
                     )));
                 }
                 let unix_mode = entry.header().mode().ok();
-                let declared_size = if entry_type.is_file() {
-                    Some(
-                        entry
-                            .header()
-                            .size()
-                            .map_err(|error| AppError::io(error.to_string()))?,
-                    )
-                } else {
-                    None
-                };
+                let declared_size = entry.size();
                 write_entry(
                     &resolved_out_path,
                     entry_type.is_dir(),
-                    &mut entry,
+                    entry,
                     unix_mode,
                     declared_size,
+                    &mut remaining_output,
                 )?;
                 if entry_type.is_file() {
                     extracted_files.insert(resolved_out_path);
                 }
             }
         }
-    }
+        Ok(None)
+    })?;
 
     create_queued_symlinks(pending_symlinks)?;
 
@@ -145,44 +203,17 @@ where
 /// Reading every entry and then draining the decoder also verifies the gzip
 /// trailer (CRC and original size), so truncated downloads are rejected.
 pub(crate) fn validate_tar_gz_archive(archive_path: &Path) -> Result<()> {
-    let file = fs::File::open(archive_path)
-        .map_err(|e| AppError::io(format!("Failed to open tar.gz: {e}")))?;
-    let decoder = flate2::read::GzDecoder::new(file);
-    let mut archive = tar::Archive::new(decoder);
-    let mut sink = std::io::sink();
-
-    for entry in archive
-        .entries()
-        .map_err(|e| AppError::io(format!("Tar.gz archive is unreadable: {e}")))?
-    {
-        let mut entry =
-            entry.map_err(|e| AppError::io(format!("Tar.gz entry is unreadable: {e}")))?;
-        std::io::copy(&mut entry, &mut sink)
-            .map_err(|e| AppError::io(format!("Tar.gz entry is truncated: {e}")))?;
-    }
-
-    let mut decoder = archive.into_inner();
-    std::io::copy(&mut decoder, &mut sink)
-        .map_err(|e| AppError::io(format!("Tar.gz archive is truncated: {e}")))?;
-
+    visit_tar_gz::<()>(archive_path, |_| Ok(None))?;
     Ok(())
 }
 
 /// Extract tar.gz archive to dest_dir, stripping the top-level directory from the archive.
 pub(crate) fn extract_tar_gz_flat(archive_path: &Path, dest_dir: &Path) -> Result<()> {
     // First pass: find the common top-level directory.
-    let file = fs::File::open(archive_path).map_err(|error| AppError::io(error.to_string()))?;
-    let decoder = flate2::read::GzDecoder::new(file);
-    let mut archive = tar::Archive::new(decoder);
-
     let mut top_dir_candidate = None;
     let mut top_dir_saw_nested = false;
     let mut top_dir_valid = true;
-    for entry in archive
-        .entries()
-        .map_err(|error| AppError::io(error.to_string()))?
-    {
-        let entry = entry.map_err(|error| AppError::io(error.to_string()))?;
+    visit_tar_gz::<()>(archive_path, |entry| {
         let entry_path = entry
             .path()
             .map_err(|error| AppError::io(error.to_string()))?;
@@ -198,7 +229,8 @@ pub(crate) fn extract_tar_gz_flat(archive_path: &Path, dest_dir: &Path) -> Resul
                 }
             }
         }
-    }
+        Ok(None)
+    })?;
 
     let top_dir = finalize_common_top_dir(top_dir_candidate, top_dir_saw_nested, top_dir_valid);
 
@@ -247,9 +279,29 @@ mod tests {
         header.set_size(data.len() as u64);
         header.set_mode(0o644);
         header.set_cksum();
-        builder.append_data(&mut header, "data/hello.txt", &data[..])?;
+        // Use the builder's ordinary GNU long-name path to verify it remains readable.
+        let path = format!("data/{}/hello.txt", "nested".repeat(20));
+        builder.append_data(&mut header, path, &data[..])?;
         let encoder = builder.into_inner()?;
         encoder.finish()?;
+        Ok(())
+    }
+
+    #[test]
+    fn tar_reader_limits_bytes_consumed_by_the_iterator() -> Result<()> {
+        let dir = TestDir::new("metadata-limit")?;
+        let path = dir.path().join("ordinary.tar.gz");
+        write_tar_gz(&path)?;
+        let metadata_step = Cell::new(Some(511));
+        let mut archive = tar::Archive::new(TarReader {
+            decoder: flate2::read::GzDecoder::new(fs::File::open(path)?),
+            remaining: MAX_ARCHIVE_BYTES,
+            metadata_step: &metadata_step,
+        });
+        let Some(Err(error)) = archive.entries()?.next() else {
+            return Err(AppError::io("expected TAR header read to reach its limit"));
+        };
+        assert_eq!(error.to_string(), "tar metadata limit exceeded");
         Ok(())
     }
 

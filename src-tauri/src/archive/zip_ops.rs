@@ -1,13 +1,15 @@
 use std::fs;
-use std::io::Read as _;
 use std::path::{Path, PathBuf};
 
 use crate::error::{AppError, Result};
 use crate::utils::archive_path::parse_entry_rel_path;
 
-use super::extract::write_entry;
+use super::extract::{read_archive_text, reserve_bytes, write_entry, MAX_ARCHIVE_BYTES};
 use super::links::{create_queued_symlinks, queue_symlink, QueuedSymlink};
 use super::path::{detect_common_top_dir, resolve_within_dir, strip_common_top_dir};
+
+const MAX_LINK_TARGET_BYTES: u64 = 4 << 10;
+const MAX_QUEUED_LINK_BYTES: u64 = 8 << 20;
 
 /// Extract zip entries using a caller-provided destination resolver.
 ///
@@ -23,6 +25,8 @@ where
     fs::create_dir_all(dest_dir).map_err(|e| AppError::io(e.to_string()))?;
     let file = fs::File::open(archive_path).map_err(|e| AppError::io(e.to_string()))?;
     let mut archive = zip::ZipArchive::new(file).map_err(|e| AppError::io(e.to_string()))?;
+    let mut remaining_output = MAX_ARCHIVE_BYTES;
+    let mut remaining_links = MAX_QUEUED_LINK_BYTES;
     let mut pending_symlinks: Vec<QueuedSymlink> = Vec::new();
 
     for index in 0..archive.len() {
@@ -47,22 +51,28 @@ where
         let resolved_out_path = resolve_within_dir(dest_dir, &out_path)?;
 
         if entry.is_symlink() {
-            let mut target = String::new();
-            entry
-                .read_to_string(&mut target)
-                .map_err(|e| AppError::io(e.to_string()))?;
+            let size = entry.size();
+            // Account for the retained link path as well as the decoded target.
+            reserve_bytes(size, MAX_LINK_TARGET_BYTES, &mut remaining_links)?;
+            reserve_bytes(
+                resolved_out_path.as_os_str().len() as u64,
+                u64::MAX,
+                &mut remaining_links,
+            )?;
+            let target = read_archive_text(&mut entry, size, MAX_LINK_TARGET_BYTES)?;
             let pending = queue_symlink(&resolved_out_path, Path::new(&target), dest_dir)?;
             pending_symlinks.push(pending);
         } else {
             let is_dir = entry.is_dir();
             let unix_mode = entry.unix_mode();
-            let declared_size = if is_dir { None } else { Some(entry.size()) };
+            let declared_size = entry.size();
             write_entry(
                 &resolved_out_path,
                 is_dir,
                 &mut entry,
                 unix_mode,
                 declared_size,
+                &mut remaining_output,
             )?;
         }
     }

@@ -2,8 +2,9 @@ use std::fs;
 use std::path::{Path, PathBuf};
 
 use crate::error::{AppError, Result};
-use crate::utils::log_redact;
+use crate::utils::{fs_ops::unique_sibling_path, log_redact};
 
+use super::extract::write_entry;
 use super::path::{resolve_within_dir, validate_rel_link_target};
 
 #[derive(Clone, Copy)]
@@ -66,20 +67,6 @@ fn create_symlink(
     ))
 }
 
-fn create_hard_link(target: &Path, link_path: &Path) -> Result<()> {
-    if let Err(e) = fs::hard_link(target, link_path) {
-        log::warn!("hard_link failed ({e}), falling back to copy");
-        fs::copy(target, link_path).map_err(|e| {
-            AppError::io(format!(
-                "failed to copy {} to {}: {e}",
-                log_redact::path_name(target),
-                log_redact::path_name(link_path)
-            ))
-        })?;
-    }
-    Ok(())
-}
-
 fn resolve_relative_symlink_target(
     out_path: &Path,
     target: &Path,
@@ -134,7 +121,11 @@ pub(super) fn create_queued_symlinks(pending: Vec<QueuedSymlink>) -> Result<()> 
     Ok(())
 }
 
-pub(super) fn create_hard_link_entry(out_path: &Path, resolved_target: &Path) -> Result<()> {
+pub(super) fn create_hard_link_entry(
+    out_path: &Path,
+    resolved_target: &Path,
+    remaining_output: &mut u64,
+) -> Result<()> {
     let parent = out_path
         .parent()
         .ok_or_else(|| AppError::io("entry has no parent directory"))?;
@@ -144,5 +135,30 @@ pub(super) fn create_hard_link_entry(out_path: &Path, resolved_target: &Path) ->
             log_redact::path_name(parent)
         ))
     })?;
-    create_hard_link(resolved_target, out_path)
+    if let Err(e) = fs::hard_link(resolved_target, out_path) {
+        log::warn!("hard_link failed ({e}), falling back to copy");
+        let mut source = fs::File::open(resolved_target)?;
+        let metadata = source.metadata()?;
+        // Write to a sibling so a duplicate destination cannot truncate the
+        // source inode (including when an earlier entry hard-linked to it).
+        let temp = unique_sibling_path(out_path, "link-copy")?;
+        let result = (|| -> Result<()> {
+            write_entry(
+                &temp,
+                false,
+                &mut source,
+                None,
+                metadata.len(),
+                remaining_output,
+            )?;
+            fs::set_permissions(&temp, metadata.permissions())?;
+            fs::rename(&temp, out_path)?;
+            Ok(())
+        })();
+        if result.is_err() {
+            let _ = fs::remove_file(&temp);
+        }
+        result?;
+    }
+    Ok(())
 }
