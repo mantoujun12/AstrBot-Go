@@ -386,7 +386,7 @@ void load();
               v-if="!isInstalled(item)"
               location="top"
               :text="!instanceId ? t('extensions.noInstance') : t('plugins.instanceRunning')"
-              :disabled="canInstall"
+              :disabled="canInstall || installing"
             >
               <template #activator="{ props: tooltipProps }">
                 <div>
@@ -395,7 +395,7 @@ void load();
                     color="primary"
                     variant="flat"
                     size="small"
-                    :disabled="!canInstall"
+                    :disabled="!canInstall || !item.download_url"
                     @click="confirmInstall(item)"
                   >
                     {{ t("plugins.install") }}
