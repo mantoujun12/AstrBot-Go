@@ -17,7 +17,9 @@ use std::path::{Path, PathBuf};
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value as JsonValue};
 
-use crate::archive::{extract_zip_mapped, resolve_within_dir, validate_zip_archive};
+use crate::archive::{
+    extract_zip_mapped_limited, resolve_within_dir, validate_zip_archive, ZipExpansionLimits,
+};
 use crate::error::{AppError, Result};
 use crate::i18n::current_locale;
 use crate::instance::plugins::validate_plugin_dir_name;
@@ -26,6 +28,10 @@ use crate::utils::fs_ops::replace_file_atomically;
 
 const SKILLS_CONFIG_FILE: &str = "skills.json";
 const STAGING_PREFIX: &str = ".skill-install-";
+const SKILL_ZIP_LIMITS: ZipExpansionLimits = ZipExpansionLimits {
+    entry_bytes: 32 * 1024 * 1024,
+    total_bytes: 128 * 1024 * 1024,
+};
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct InstanceSkill {
@@ -468,7 +474,7 @@ fn install_zip_staged(
     name_hint: Option<&str>,
 ) -> Result<Vec<String>> {
     let extracted = staging.join("extracted");
-    extract_zip_mapped(zip_path, &extracted, |raw| {
+    extract_zip_mapped_limited(zip_path, &extracted, SKILL_ZIP_LIMITS, |raw| {
         let relative = parse_entry_rel_path(raw)?;
         // macOS archives carry junk metadata at this path.
         if relative.components().next()?.as_os_str() == "__MACOSX" {

@@ -9,20 +9,70 @@ use super::extract::write_entry;
 use super::links::{create_queued_symlinks, queue_symlink, QueuedSymlink};
 use super::path::{detect_common_top_dir, resolve_within_dir, strip_common_top_dir};
 
+pub(crate) struct ZipExpansionLimits {
+    pub(crate) entry_bytes: u64,
+    pub(crate) total_bytes: u64,
+}
+
 /// Extract zip entries using a caller-provided destination resolver.
 ///
 /// Returning `None` from `destination_for` skips the entry.
 pub(crate) fn extract_zip_mapped<F>(
     archive_path: &Path,
     dest_dir: &Path,
+    destination_for: F,
+) -> Result<()>
+where
+    F: FnMut(&str) -> Option<PathBuf>,
+{
+    extract_zip_mapped_inner(archive_path, dest_dir, None, destination_for)
+}
+
+pub(crate) fn extract_zip_mapped_limited<F>(
+    archive_path: &Path,
+    dest_dir: &Path,
+    limits: ZipExpansionLimits,
+    destination_for: F,
+) -> Result<()>
+where
+    F: FnMut(&str) -> Option<PathBuf>,
+{
+    extract_zip_mapped_inner(archive_path, dest_dir, Some(limits), destination_for)
+}
+
+fn extract_zip_mapped_inner<F>(
+    archive_path: &Path,
+    dest_dir: &Path,
+    limits: Option<ZipExpansionLimits>,
     mut destination_for: F,
 ) -> Result<()>
 where
     F: FnMut(&str) -> Option<PathBuf>,
 {
-    fs::create_dir_all(dest_dir).map_err(|e| AppError::io(e.to_string()))?;
     let file = fs::File::open(archive_path).map_err(|e| AppError::io(e.to_string()))?;
     let mut archive = zip::ZipArchive::new(file).map_err(|e| AppError::io(e.to_string()))?;
+    if let Some(limits) = &limits {
+        let mut remaining = limits.total_bytes;
+        for index in 0..archive.len() {
+            let size = archive
+                .by_index_data(index)
+                .map_err(|e| AppError::io(e.to_string()))?
+                .size();
+            if size > limits.entry_bytes {
+                return Err(AppError::io(format!(
+                    "ZIP entry exceeds the expanded size limit of {} bytes",
+                    limits.entry_bytes
+                )));
+            }
+            remaining = remaining.checked_sub(size).ok_or_else(|| {
+                AppError::io(format!(
+                    "ZIP archive exceeds the total expanded size limit of {} bytes",
+                    limits.total_bytes
+                ))
+            })?;
+        }
+    }
+    fs::create_dir_all(dest_dir).map_err(|e| AppError::io(e.to_string()))?;
     let mut pending_symlinks: Vec<QueuedSymlink> = Vec::new();
 
     for index in 0..archive.len() {
@@ -46,24 +96,46 @@ where
         };
         let resolved_out_path = resolve_within_dir(dest_dir, &out_path)?;
 
-        if entry.is_symlink() {
+        let is_symlink = entry.is_symlink();
+        let is_dir = entry.is_dir();
+        let unix_mode = entry.unix_mode();
+        let size = entry.size();
+        // Capping each reader at its preflighted size also bounds the sum of
+        // bytes emitted, even if the archive metadata understates the output.
+        let mut reader = entry
+            .by_ref()
+            .take(if limits.is_some() { size } else { u64::MAX });
+        if is_symlink {
             let mut target = String::new();
-            entry
+            reader
                 .read_to_string(&mut target)
                 .map_err(|e| AppError::io(e.to_string()))?;
+            if limits.is_some() && target.len() as u64 != size {
+                return Err(AppError::io(
+                    "ZIP symlink target size does not match its declaration",
+                ));
+            }
             let pending = queue_symlink(&resolved_out_path, Path::new(&target), dest_dir)?;
             pending_symlinks.push(pending);
         } else {
-            let is_dir = entry.is_dir();
-            let unix_mode = entry.unix_mode();
-            let declared_size = if is_dir { None } else { Some(entry.size()) };
             write_entry(
                 &resolved_out_path,
                 is_dir,
-                &mut entry,
+                &mut reader,
                 unix_mode,
-                declared_size,
+                (!is_dir).then_some(size),
             )?;
+        }
+        // Take stops at the budget without reaching the decoder's EOF.
+        // Check for excess output and let the decoder validate EOF/CRC.
+        if limits.is_some()
+            && (is_symlink || !is_dir)
+            && entry
+                .read(&mut [0])
+                .map_err(|e| AppError::io(e.to_string()))?
+                != 0
+        {
+            return Err(AppError::io("ZIP entry expands beyond its declared size"));
         }
     }
 
@@ -194,6 +266,34 @@ mod tests {
             .set_len(len - 8)?;
 
         assert!(validate_zip_archive(&zip_path).is_err());
+        Ok(())
+    }
+
+    #[test]
+    fn bounded_extraction_checks_entry_and_total_sizes_before_writing() -> Result<()> {
+        let dir = TestDir::new("size-limits")?;
+        let zip_path = dir.path().join("skill.zip");
+        write_zip(&zip_path, &[("SKILL.md", b"1234"), ("ref.txt", b"5678")])?;
+        let dest = dir.path().join("dest");
+        let extract = |entry_bytes, total_bytes| {
+            extract_zip_mapped_limited(
+                &zip_path,
+                &dest,
+                ZipExpansionLimits {
+                    entry_bytes,
+                    total_bytes,
+                },
+                |name| Some(dest.join(name)),
+            )
+        };
+
+        assert!(extract(3, 8).is_err());
+        assert!(extract(4, 7).is_err());
+        assert!(!dest.exists());
+
+        extract(4, 8)?;
+        assert_eq!(fs::read(dest.join("SKILL.md"))?, b"1234");
+        assert_eq!(fs::read(dest.join("ref.txt"))?, b"5678");
         Ok(())
     }
 
