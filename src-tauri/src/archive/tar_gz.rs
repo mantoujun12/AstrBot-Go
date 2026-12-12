@@ -238,14 +238,14 @@ mod tests {
         }
     }
 
-    fn write_tar_gz(path: &Path) -> Result<()> {
+    fn write_tar_gz(path: &Path, mode: u32) -> Result<()> {
         let file = fs::File::create(path)?;
         let encoder = flate2::write::GzEncoder::new(file, flate2::Compression::default());
         let mut builder = tar::Builder::new(encoder);
         let data = b"hello";
         let mut header = tar::Header::new_gnu();
         header.set_size(data.len() as u64);
-        header.set_mode(0o644);
+        header.set_mode(mode);
         header.set_cksum();
         builder.append_data(&mut header, "data/hello.txt", &data[..])?;
         let encoder = builder.into_inner()?;
@@ -257,7 +257,7 @@ mod tests {
     fn tar_gz_validation_accepts_readable_archive() -> Result<()> {
         let dir = TestDir::new("valid")?;
         let archive = dir.path().join("valid.tar.gz");
-        write_tar_gz(&archive)?;
+        write_tar_gz(&archive, 0o644)?;
 
         validate_tar_gz_archive(&archive)?;
         Ok(())
@@ -267,7 +267,7 @@ mod tests {
     fn tar_gz_validation_rejects_truncated_archive() -> Result<()> {
         let dir = TestDir::new("truncated")?;
         let archive = dir.path().join("truncated.tar.gz");
-        write_tar_gz(&archive)?;
+        write_tar_gz(&archive, 0o644)?;
 
         let len = fs::metadata(&archive)?.len();
         OpenOptions::new()
@@ -276,6 +276,25 @@ mod tests {
             .set_len(len - 8)?;
 
         assert!(validate_tar_gz_archive(&archive).is_err());
+        Ok(())
+    }
+
+    #[cfg(any(target_os = "macos", target_os = "linux"))]
+    #[test]
+    fn tar_gz_extraction_preserves_only_ordinary_permissions() -> Result<()> {
+        use std::os::unix::fs::PermissionsExt as _;
+
+        let dir = TestDir::new("permissions")?;
+        let archive = dir.path().join("permissions.tar.gz");
+        write_tar_gz(&archive, 0o7751)?;
+
+        let dest = dir.path().join("extracted");
+        extract_tar_gz_mapped(&archive, &dest, |name| Some(dest.join(name)))?;
+
+        let mode = fs::metadata(dest.join("data/hello.txt"))?
+            .permissions()
+            .mode();
+        assert_eq!(mode & 0o7777, 0o751);
         Ok(())
     }
 }
