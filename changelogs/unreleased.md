@@ -25,6 +25,7 @@
 - Restrict instance configuration file permissions on Unix when saving or copying configurations.
 - Prevent dashboard chat from reusing a cached sign-in token after the dashboard address or credentials change.
 - Verify the local dashboard connection on Windows before sending automatic sign-in credentials.
+- Require HTTPS at every redirect hop when installing or updating plugins.
 
 ## 中文
 
@@ -53,3 +54,4 @@
 - 在 Unix 上保存或复制实例配置时，限制配置文件的访问权限。
 - 修复控制面板地址或凭据更改后，聊天仍可能复用旧登录令牌的问题。
 - 在 Windows 上发送自动登录凭据前，验证本地仪表盘连接。
+- 安装或更新插件时，要求每次重定向都使用 HTTPS。
