@@ -27,6 +27,7 @@
 - Verify the local dashboard connection on Windows before sending automatic sign-in credentials.
 - Require HTTPS at every redirect hop when installing or updating plugins.
 - Require HTTPS for runtime downloads, including mirrors and redirects.
+- Bound skill metadata reads when listing skills so a large SKILL.md body or header cannot exhaust launcher memory.
 
 ## 中文
 
@@ -57,3 +58,4 @@
 - 在 Windows 上发送自动登录凭据前，验证本地仪表盘连接。
 - 安装或更新插件时，要求每次重定向都使用 HTTPS。
 - 运行组件下载必须使用 HTTPS，包括镜像和重定向。
+- 列出技能时限制技能元数据的读取量，避免过大的 SKILL.md 正文或头部耗尽启动器内存。

@@ -12,7 +12,7 @@
 
 use std::collections::BTreeMap;
 use std::fs;
-use std::io::{BufRead as _, BufReader, Read};
+use std::io::{BufRead, BufReader};
 use std::path::{Path, PathBuf};
 
 use serde::{Deserialize, Serialize};
@@ -27,7 +27,8 @@ use crate::utils::fs_ops::replace_file_atomically;
 
 const SKILLS_CONFIG_FILE: &str = "skills.json";
 const STAGING_PREFIX: &str = ".skill-install-";
-const SKILL_FRONTMATTER_MAX_BYTES: usize = 64 * 1024;
+// Listing needs only a short metadata header, regardless of the Markdown body size.
+const SKILL_FRONTMATTER_MAX_BYTES: u64 = 64 * 1024;
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct InstanceSkill {
@@ -165,34 +166,57 @@ fn save_skills_config(data_dir: &Path, config: &SkillsConfig) -> Result<()> {
     replace_file_atomically(&temp, &dest)
 }
 
-/// Extract the `description` string from the SKILL.md YAML frontmatter.
-fn parse_frontmatter_description(reader: impl Read) -> Option<String> {
-    // One extra byte distinguishes EOF at the limit from a truncated line.
-    let mut reader = BufReader::new(reader.take(SKILL_FRONTMATTER_MAX_BYTES as u64 + 1));
-    let mut line = String::new();
-    let mut bytes_read = reader.read_line(&mut line).ok()?;
-    if bytes_read > SKILL_FRONTMATTER_MAX_BYTES || line.trim() != "---" {
+#[derive(Deserialize)]
+struct SkillFrontmatter {
+    #[serde(default, deserialize_with = "deserialize_description")]
+    description: String,
+}
+
+fn deserialize_description<'de, D: serde::Deserializer<'de>>(
+    deserializer: D,
+) -> std::result::Result<String, D::Error> {
+    struct DescriptionVisitor;
+
+    impl<'de> serde::de::Visitor<'de> for DescriptionVisitor {
+        type Value = String;
+
+        fn expecting(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+            formatter.write_str("a description string")
+        }
+
+        fn visit_str<E: serde::de::Error>(self, text: &str) -> std::result::Result<String, E> {
+            Ok(text.trim().to_owned())
+        }
+    }
+
+    // Preserve YAML string semantics. A sequence or mapping (even through an
+    // alias) is rejected without visiting its children.
+    deserializer.deserialize_any(DescriptionVisitor)
+}
+
+/// Extract the description without loading the Markdown body. The YAML
+/// deserializer skips unknown fields via IgnoredAny without resolving their aliases.
+fn parse_frontmatter_description(reader: impl BufRead) -> Option<String> {
+    // Include both delimiters in the budget. The extra byte distinguishes a
+    // complete closing line from one truncated by the read limit.
+    let mut reader = reader.take(SKILL_FRONTMATTER_MAX_BYTES + 1);
+    let mut header = String::new();
+    reader.read_line(&mut header).ok()?;
+    if header.trim() != "---" {
         return None;
     }
-    let mut frontmatter = String::new();
+    header.clear();
     loop {
-        line.clear();
-        let size = reader.read_line(&mut line).ok()?;
-        bytes_read += size;
-        if size == 0 || bytes_read > SKILL_FRONTMATTER_MAX_BYTES {
+        let start = header.len();
+        if reader.read_line(&mut header).ok()? == 0 || reader.limit() == 0 {
             return None;
         }
-        if line.trim() == "---" {
-            frontmatter.pop(); // Match the original YAML input without the final line ending.
-            let parsed = serde_yaml_ng::from_str::<JsonValue>(&frontmatter).ok()?;
-            return parsed
-                .get("description")
-                .and_then(JsonValue::as_str)
-                .map(str::trim)
-                .map(str::to_owned);
+        if header[start..].trim() == "---" {
+            header.truncate(start);
+            return serde_yaml_ng::from_str::<SkillFrontmatter>(&header)
+                .ok()
+                .map(|metadata| metadata.description);
         }
-        frontmatter.push_str(line.lines().next().unwrap_or_default());
-        frontmatter.push('\n');
     }
 }
 
@@ -589,7 +613,7 @@ pub fn list_plugin_skills(data_dir: &Path, builtin_root: &Path) -> Vec<InstanceP
 fn description_of(markdown: &Path) -> String {
     fs::File::open(markdown)
         .ok()
-        .and_then(parse_frontmatter_description)
+        .and_then(|file| parse_frontmatter_description(BufReader::new(file)))
         .unwrap_or_default()
 }
 
@@ -674,40 +698,51 @@ mod tests {
 
     #[test]
     fn frontmatter_description_is_parsed() {
-        let content = "---\nname: weekly-report\ndescription: 整理周报时使用。\n---\n\n# 周报\n";
+        let content = "---\r\nname: weekly-report\r\ndescription: >-\r\n  整理周报时使用。\r\n---\r\n\r\n# 周报\r\n";
         assert_eq!(
             parse_frontmatter_description(content.as_bytes()).as_deref(),
             Some("整理周报时使用。")
         );
         assert_eq!(parse_frontmatter_description(&b"no frontmatter"[..]), None);
-        assert_eq!(parse_frontmatter_description(&b"---\nbroken: ["[..]), None);
+        assert_eq!(
+            parse_frontmatter_description(&b"---\nbroken: [\n---"[..]),
+            None
+        );
+        assert_eq!(
+            parse_frontmatter_description(&b"---\ndescription: true\n---"[..]),
+            None
+        );
     }
 
     #[test]
-    fn frontmatter_limit_does_not_count_the_body_or_accept_a_partial_delimiter() -> Result<()> {
+    fn frontmatter_skips_aliased_metadata_and_reads_scalar_descriptions() {
+        let content = b"---\nlabel: &label ' Skill '\nextra: { [a, b]: [*label, *label] }\ndescription: *label\n---";
+        assert_eq!(
+            parse_frontmatter_description(&content[..]).as_deref(),
+            Some("Skill")
+        );
+        let content = b"---\nextra: &extra [a, b]\ndescription: *extra\n---";
+        assert_eq!(parse_frontmatter_description(&content[..]), None);
+    }
+
+    #[test]
+    fn listing_bounds_frontmatter_but_allows_large_bodies() -> Result<()> {
         let dir = TempDir::new("frontmatter-limit")?;
-        let body = "x".repeat(SKILL_FRONTMATTER_MAX_BYTES);
+        let padding = "x".repeat(SKILL_FRONTMATTER_MAX_BYTES as usize);
         write_skill(
             dir.path(),
-            "a-large-body",
-            &format!("---\r\ndescription: kept\r\n---\r\n{body}"),
+            "large-body",
+            &format!("---\ndescription: Short\n---\n{padding}"),
         )?;
-        let header = "---\ndescription: kept\n#";
-        let padding = "x".repeat(SKILL_FRONTMATTER_MAX_BYTES - header.len() - "\n---".len());
-        write_skill(dir.path(), "b-at-limit", &format!("{header}{padding}\n---"))?;
-        let legacy_dir = skills_root(dir.path()).join("c-over-limit");
-        fs::create_dir_all(&legacy_dir)?;
-        fs::write(
-            legacy_dir.join("skill.md"),
-            format!("{header}{padding}\n--- \n"),
+        write_skill(
+            dir.path(),
+            "large-header",
+            &format!("---\ndescription: {padding}\n---"),
         )?;
-
         let skills = list_skills(dir.path());
-        let descriptions: Vec<_> = skills
-            .iter()
-            .map(|skill| skill.description.as_str())
-            .collect();
-        assert_eq!(descriptions, ["kept", "kept", ""]);
+        assert_eq!(skills.len(), 2);
+        assert_eq!(skills[0].description, "Short");
+        assert!(skills[1].description.is_empty());
         Ok(())
     }
 
