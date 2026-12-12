@@ -3,6 +3,7 @@
 ### Changed
 
 - Show the instance WebUI's central status as the active task's live step message (reusing Tasks view copy) instead of a loading spinner; the only remaining spinner is the toolbar one.
+- Align the Extensions page with the upstream AstrBot dashboard: one shared target instance for plugins and skills, text sub-tabs with a shared search, market category chips with sort options, installed plugin cards with icon actions, and skills rendered as outlined rows with batch select-all.
 
 ### Fixed
 
@@ -25,6 +26,7 @@
 ### 变更
 
 - 实例 WebUI 中央状态改为显示当前任务的实时步骤消息（复用任务界面文案），不再显示中央加载动画；加载动画仅保留地址栏左侧一个。
+- 扩展页与上游 AstrBot 仪表盘对齐：插件与技能共用一个目标实例，文字子标签页搭配共享搜索框，插件市场提供分类标签与排序选项，已安装插件卡片改为图标操作，技能改为带全选的行式列表。
 
 ### 修复
 
