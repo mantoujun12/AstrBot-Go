@@ -1167,7 +1167,7 @@ const jaJP = {
       plugins: "プラグイン",
       skills: "スキル",
     },
-    running: "実行中",
+    noInstance: "先にインスタンスを選択してください。",
   },
   plugins: {
     instance: "対象インスタンス",
@@ -1178,6 +1178,14 @@ const jaJP = {
     search: "プラグインを検索",
     category: "カテゴリー",
     allCategories: "すべてのカテゴリー",
+    refresh: "市場を更新",
+    sort: {
+      label: "並び順",
+      default: "デフォルト",
+      downloads: "ダウンロード数",
+      stars: "スター数",
+      updated: "更新日時",
+    },
     official: "公式",
     installed: "インストール済み",
     downloads: "ダウンロード {count}",
@@ -1191,16 +1199,16 @@ const jaJP = {
     toggleAria: "{name} を有効または無効にする",
     instanceRunning:
       "インスタンスが実行中です。インストール、アンインストール、切り替えの前に停止してください。",
-    noInstance: "先にインスタンスを選択してください。",
     market: {
       empty: "一致するプラグインがありません。",
     },
     installedList: {
       empty: "このインスタンスにプラグインはありません。",
+      searchEmpty: "一致するインストール済みプラグインがありません。",
     },
     installConfirm: {
       title: "プラグインをインストール",
-      pickInstance: "{name} をインストールする対象インスタンスを選択：",
+      message: "{instance} インスタンスに {name} をインストールしますか？",
     },
     uninstallConfirm: {
       title: "プラグインをアンインストール",
@@ -1223,7 +1231,6 @@ const jaJP = {
     localTitle: "ローカルスキル",
     instanceRunning:
       "インスタンスが実行中です。アップロード、編集、切り替えの前に停止してください。",
-    noInstance: "先にインスタンスを選択してください。",
     empty: "このインスタンスにはローカルスキルがありません。",
     searchEmpty: "一致するスキルがありません。",
     edit: "編集",
@@ -1232,25 +1239,23 @@ const jaJP = {
       select: "選択",
       cancel: "選択を解除",
       deleteSelected: "選択項目を削除（{count}）",
+      selectAll: "すべて選択",
+      clearSelection: "選択をすべて解除",
+      selectAria: "{name} を選択",
     },
     batchConfirm: {
       title: "スキルを一括削除",
       message: "選択した {count} 個のスキルを削除しますか？",
     },
-    table: {
-      name: "名前",
-      description: "説明",
-      enabled: "有効",
-    },
     pluginSkills: {
       title: "プラグインスキル",
-      plugin: "プラグイン",
       view: "表示",
       builtin: "内蔵",
       empty: "スキルを提供するプラグインはありません。",
     },
     uploadDialog: {
       title: "スキルをアップロード",
+      target: "対象インスタンス",
       pickFile: "ZIP ファイルを選択",
       noFile: "ファイル未選択",
     },
@@ -1260,6 +1265,7 @@ const jaJP = {
     },
     viewer: {
       up: "上へ",
+      content: "ファイル内容",
       noFile: "ファイル未選択",
       unsaved: "未保存",
     },
