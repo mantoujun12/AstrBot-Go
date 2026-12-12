@@ -6,7 +6,7 @@
 //! table schemas evolve upstream, hence every read/write picks the columns
 //! that actually exist instead of hard-coding the full v4 shape.
 
-use std::fs;
+use std::fs::{self, OpenOptions};
 use std::io::ErrorKind;
 use std::io::Write as _;
 use std::path::{Path, PathBuf};
@@ -20,7 +20,7 @@ use serde_json::Value as JsonValue;
 use crate::error::ErrorKind as AppErrorKind;
 use crate::error::{AppError, Result};
 use crate::i18n::current_locale;
-use crate::utils::fs_ops::{create_unique_sibling_file, replace_file_atomically};
+use crate::utils::fs_ops::{create_unique_sibling_file_with_options, replace_file_atomically};
 use crate::utils::lock_check::ensure_target_not_locked;
 use crate::utils::paths::get_instance_core_dir;
 use crate::utils::validation::validate_instance_id;
@@ -758,7 +758,27 @@ pub(crate) fn write_config_file(data_dir: &Path, name: &str, content: &str) -> R
         })?;
     }
 
-    let (temp, file) = create_unique_sibling_file(&dest, "part")?;
+    let options = OpenOptions::new();
+    #[cfg(unix)]
+    let options = {
+        use std::os::unix::fs::{OpenOptionsExt as _, PermissionsExt as _};
+
+        // The temp inode becomes the destination. Restrict it before writing
+        // any contents, without restoring owner bits absent from the old mode.
+        let mode = match fs::metadata(&dest) {
+            Ok(metadata) => metadata.permissions().mode() & 0o600,
+            Err(error) if error.kind() == ErrorKind::NotFound => 0o600,
+            Err(error) => {
+                return Err(AppError::io(
+                    current_locale().config_file_write_failed(&error.to_string()),
+                ))
+            }
+        };
+        let mut options = options;
+        options.mode(mode);
+        options
+    };
+    let (temp, file) = create_unique_sibling_file_with_options(&dest, "part", options)?;
     let write_result = {
         let mut writer = std::io::BufWriter::new(&file);
         writer
@@ -1254,6 +1274,38 @@ mod tests {
         assert_eq!(files.len(), 1);
         assert_eq!(files[0].name, "config/abconf_a.yaml");
         assert!(files[0].size > 0);
+        Ok(())
+    }
+
+    #[test]
+    #[cfg(unix)]
+    fn config_creation_and_copy_do_not_broaden_permissions() -> Result<()> {
+        use std::os::unix::fs::PermissionsExt as _;
+
+        let source = TempDir::new("config-source")?;
+        let target = TempDir::new("config-target")?;
+        let name = "config/private.yaml";
+
+        write_config_file(source.path(), name, "key: copied\n")?;
+        let source_mode = fs::metadata(source.path().join(name))
+            .map_err(|error| AppError::io(error.to_string()))?
+            .permissions()
+            .mode();
+        assert_eq!(source_mode & 0o077, 0);
+
+        write_config_file(target.path(), name, "key: original\n")?;
+        let dest = target.path().join(name);
+        fs::set_permissions(&dest, fs::Permissions::from_mode(0o400))
+            .map_err(|error| AppError::io(error.to_string()))?;
+
+        let contents = read_selected_config_files(source.path(), &[name.to_string()])?;
+        copy_to_target(target.path(), &[], &[], &contents, true)?;
+        let target_mode = fs::metadata(&dest)
+            .map_err(|error| AppError::io(error.to_string()))?
+            .permissions()
+            .mode();
+        assert_eq!(target_mode & 0o777, 0o400);
+        assert_eq!(read_config_file(target.path(), name)?, "key: copied\n");
         Ok(())
     }
 
