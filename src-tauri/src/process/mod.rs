@@ -137,7 +137,9 @@ pub struct InstanceProcess {
     /// the slot is removed, dropping this handle lets KILL_ON_JOB_CLOSE clean up
     /// any remaining processes in the job.
     #[cfg(target_os = "windows")]
-    pub(crate) _job_object: JobObject,
+    pub(crate) job_object: JobObject,
+    #[cfg(target_os = "windows")]
+    pub(crate) launch_exited: std::sync::Arc<std::sync::atomic::AtomicBool>,
     /// Number of consecutive failed liveness probes.
     /// Always 0 on non-Windows (no retry mechanism).
     pub(crate) alive_failure_count: u32,
@@ -187,6 +189,7 @@ impl InstanceProcess {
         port: u16,
         dashboard_enabled: bool,
         #[cfg(target_os = "windows")] job_object: JobObject,
+        #[cfg(target_os = "windows")] launch_exited: std::sync::Arc<std::sync::atomic::AtomicBool>,
     ) -> Self {
         Self {
             pid,
@@ -194,7 +197,9 @@ impl InstanceProcess {
             port,
             dashboard_enabled,
             #[cfg(target_os = "windows")]
-            _job_object: job_object,
+            job_object,
+            #[cfg(target_os = "windows")]
+            launch_exited,
             alive_failure_count: 0,
             next_alive_check_at: None,
             resource_history: ResourceHistory::new(),

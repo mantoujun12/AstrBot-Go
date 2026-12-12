@@ -48,6 +48,9 @@ pub async fn delete_instance(
     app_handle
         .state::<crate::network::desktop_session::DesktopSessionState>()
         .remove(&instance_id);
+    app_handle
+        .state::<crate::network::dashboard_chat::DashboardAuthState>()
+        .invalidate(&instance_id);
     result
 }
 

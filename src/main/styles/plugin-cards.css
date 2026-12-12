@@ -3,8 +3,9 @@
 .plugin-card {
   display: flex;
   flex-direction: column;
-  gap: 8px;
-  padding: 14px;
+  gap: 10px;
+  padding: 16px;
+  height: 100%;
 }
 
 .plugin-card__head {
@@ -14,8 +15,8 @@
 }
 
 .plugin-card__logo {
-  width: 32px;
-  height: 32px;
+  width: 56px;
+  height: 56px;
   border-radius: var(--astrbot-radius-control);
   object-fit: cover;
   flex: none;
@@ -36,12 +37,19 @@
 .plugin-card__title {
   margin: 0;
   color: rgb(var(--v-theme-on-surface));
-  font-size: 0.875rem;
+  font-size: 0.9375rem;
   font-weight: 600;
   line-height: 1.3;
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
+}
+
+.plugin-card__version {
+  color: rgba(var(--v-theme-on-surface), 0.5);
+  font-size: 0.75rem;
+  font-variant-numeric: tabular-nums;
+  flex: none;
 }
 
 .plugin-card__author {
@@ -60,10 +68,10 @@
   font-size: 0.8125rem;
   line-height: 1.45;
   display: -webkit-box;
-  -webkit-line-clamp: 3;
+  -webkit-line-clamp: 2;
   -webkit-box-orient: vertical;
   overflow: hidden;
-  min-height: 2.4em;
+  min-height: 2.9em;
 }
 
 .plugin-card__meta {
