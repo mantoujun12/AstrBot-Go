@@ -15,6 +15,7 @@
 
 - Send automatic dashboard sign-in tokens only to the local WebUI.
 - Keep chat attachments and clipboard uploads bound to their original instance when switching instances.
+- Prevent malformed HTML attributes in chat replies and reasoning from becoming inline event handlers.
 
 ## 中文
 
@@ -33,3 +34,4 @@
 
 - 仅向本机 WebUI 发送自动登录令牌。
 - 切换实例时，聊天附件和剪贴板上传仅发送到原实例。
+- 防止聊天回复和推理内容中的异常 HTML 属性被解析为内联事件处理程序。
