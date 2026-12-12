@@ -105,6 +105,9 @@ pub struct AppConfig {
     /// not been migrated yet, or the fallback while no keychain is usable.
     #[serde(default, skip_serializing_if = "String::is_empty")]
     pub proxy_password: String,
+    /// Suppress keychain lookup after an explicit clear, even if deletion failed.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub(crate) proxy_password_cleared: bool,
     #[serde(default)]
     pub pypi_mirror: String,
     #[serde(default)]
@@ -180,6 +183,27 @@ pub struct AppConfig {
     pub ignored_launcher_version: String,
 }
 
+impl AppConfig {
+    pub(crate) fn effective_proxy_password(&self) -> String {
+        if self.proxy_password_cleared {
+            return String::new();
+        }
+        secrets::resolve_secret(secrets::PROXY_PASSWORD_KEY, &self.proxy_password)
+    }
+
+    pub(crate) fn set_proxy_password(&mut self, password: String) {
+        self.proxy_password_cleared = password.is_empty();
+        if self.proxy_password_cleared {
+            secrets::delete_secret(secrets::PROXY_PASSWORD_KEY);
+            self.proxy_password.clear();
+        } else if secrets::store_secret(secrets::PROXY_PASSWORD_KEY, &password) {
+            self.proxy_password.clear();
+        } else {
+            self.proxy_password = password;
+        }
+    }
+}
+
 impl Default for AppConfig {
     fn default() -> Self {
         Self {
@@ -188,6 +212,7 @@ impl Default for AppConfig {
             proxy_port: String::new(),
             proxy_username: String::new(),
             proxy_password: String::new(),
+            proxy_password_cleared: false,
             pypi_mirror: String::new(),
             nodejs_mirror: String::new(),
             npm_registry: String::new(),
@@ -873,6 +898,44 @@ version = "v4.0.0"
 
         assert_eq!(scrub_openapi_keys_at(&path)?, 0);
         assert_eq!(fs::read_to_string(&path)?, original);
+        Ok(())
+    }
+
+    #[test]
+    fn cleared_proxy_password_stays_cleared_after_keychain_recovers() -> Result<()> {
+        use crate::utils::proxy::parse_configured_proxy_settings;
+
+        let store = secrets::test_support::use_mock_store();
+        let mut config: AppConfig = serde_json::from_str(
+            r#"{"proxy_url":"http://old-proxy:7890","proxy_username":"user"}"#,
+        )?;
+        assert!(secrets::store_secret(
+            secrets::PROXY_PASSWORD_KEY,
+            "old-password"
+        ));
+        assert_eq!(config.effective_proxy_password(), "old-password");
+
+        store.set_fail_mode(Some(secrets::test_support::FailMode::All));
+        config.proxy_url = "http://replacement-proxy:7890".to_string();
+        config.set_proxy_password(String::new());
+        let saved = serde_json::to_string(&config)?;
+
+        store.set_fail_mode(None);
+        assert_eq!(
+            secrets::get_secret(secrets::PROXY_PASSWORD_KEY).as_deref(),
+            Some("old-password")
+        );
+
+        let mut reloaded: AppConfig = serde_json::from_str(&saved)?;
+        let settings = parse_configured_proxy_settings(&reloaded)?
+            .ok_or_else(|| AppError::config("expected replacement proxy settings"))?;
+        assert_eq!(
+            settings.https_proxy.as_deref(),
+            Some("http://user@replacement-proxy:7890/")
+        );
+
+        reloaded.set_proxy_password("new-password".to_string());
+        assert_eq!(reloaded.effective_proxy_password(), "new-password");
         Ok(())
     }
 

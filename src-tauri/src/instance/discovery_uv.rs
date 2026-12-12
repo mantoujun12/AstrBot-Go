@@ -41,7 +41,7 @@ impl InstanceSource for UvToolSource {
 
         // Confirm the AstrBot tool installation and read its version from
         // `uv tool list`; PATH binaries other than `uv` are not executed.
-        let Some(listing) = run_capped(uv.to_string_lossy().as_ref(), &["tool", "list"]) else {
+        let Some(listing) = run_capped(&uv, &["tool", "list"]) else {
             return Ok(Vec::new());
         };
         let Some(version) = parse_tool_list(&listing) else {
@@ -51,10 +51,9 @@ impl InstanceSource for UvToolSource {
 
         // Resolve the deployment directory and read its dashboard config so
         // a customized port gets a correct WebUI link and probe.
-        let deployment: Option<PathBuf> =
-            run_capped(uv.to_string_lossy().as_ref(), &["tool", "dir"])
-                .and_then(|output| parse_tool_dir_output(&output))
-                .map(|tool_dir| tool_dir.join("astrbot"));
+        let deployment: Option<PathBuf> = run_capped(&uv, &["tool", "dir"])
+            .and_then(|output| parse_tool_dir_output(&output))
+            .map(|tool_dir| tool_dir.join("astrbot"));
         let (port, enabled) = deployment
             .as_deref()
             .map(read_dashboard_config)
