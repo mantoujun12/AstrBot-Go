@@ -140,20 +140,19 @@ function onLogoError(event: Event): void {
 
 async function loadTargetInstalled(): Promise<void> {
   const target = props.instanceId;
-  // Drop the previous instance's badges right away so a slow response
-  // cannot paint them onto the new target.
-  installedPlugins.value = [];
+  // Only the newest request may write the list; the instance watcher clears
+  // stale badges immediately, and this keeps the fresh result guarded.
   const generation = ++installedGeneration;
-  if (!target) {
-    return;
-  }
-  try {
-    const installed = await listInstancePlugins(target);
-    if (generation === installedGeneration) {
-      installedPlugins.value = installed;
+  let installed: InstancePlugin[] = [];
+  if (target) {
+    try {
+      installed = await listInstancePlugins(target);
+    } catch {
+      // Badges are cosmetic; a failed lookup just shows install buttons.
     }
-  } catch {
-    // Badges are cosmetic; a failed lookup just shows install buttons.
+  }
+  if (generation === installedGeneration) {
+    installedPlugins.value = installed;
   }
 }
 
@@ -182,10 +181,15 @@ async function performInstall(): Promise<void> {
     showToast(t("plugins.toasts.installed", { name: pluginTitle(item) }));
     pendingInstall.value = null;
     if (props.instanceId === target) {
+      // A list query that started before the install can return without
+      // this plugin; invalidate it, show the badge now, and re-sync the
+      // target's full list.
+      installedGeneration += 1;
       installedPlugins.value = [
         ...installedPlugins.value.filter((entry) => entry.dir_name !== plugin.dir_name),
         plugin,
       ];
+      void loadTargetInstalled();
     }
   } catch (requestError) {
     showErrorToast(requestError);
@@ -198,6 +202,9 @@ watch(
   () => props.instanceId,
   () => {
     pendingInstall.value = null;
+    // Drop the previous target's badges right away so a slow response cannot
+    // paint them onto the new target; loadTargetInstalled re-syncs it.
+    installedPlugins.value = [];
     void loadTargetInstalled();
   },
   { immediate: true },
