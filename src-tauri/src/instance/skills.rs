@@ -30,6 +30,11 @@ use crate::utils::fs_ops::{create_unique_sibling_file, replace_file_atomically};
 
 const SKILLS_CONFIG_FILE: &str = "skills.json";
 const STAGING_PREFIX: &str = ".skill-install-";
+/// A skill is Markdown plus small assets; anything larger is not a skill.
+const SKILL_ZIP_LIMITS: ExtractionLimits = ExtractionLimits {
+    entry_bytes: 32 * 1024 * 1024,
+    total_bytes: 128 * 1024 * 1024,
+};
 // Listing needs only a short metadata header, regardless of the Markdown body size.
 const SKILL_FRONTMATTER_MAX_BYTES: u64 = 64 * 1024;
 
@@ -519,7 +524,7 @@ fn install_zip_staged(
         zip_path,
         &extracted,
         SymlinkPolicy::Reject,
-        ExtractionLimits::default(),
+        SKILL_ZIP_LIMITS,
         |raw| {
             let relative = parse_entry_rel_path(raw)?;
             // macOS archives carry junk metadata at this path.
