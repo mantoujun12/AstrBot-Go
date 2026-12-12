@@ -2,7 +2,6 @@
 import { computed, ref, watch } from "vue";
 import { useI18n } from "vue-i18n";
 import type { DataTableHeader } from "vuetify";
-import { useDisplay } from "vuetify";
 import CreateBackupDialog from "../components/backups/CreateBackupDialog.vue";
 import ConfirmDialog from "../components/common/ConfirmDialog.vue";
 import EmptyState from "../components/common/EmptyState.vue";
@@ -25,7 +24,6 @@ import { formatDateTime } from "../utils/format";
 import { dirname } from "../utils/path";
 
 const { t } = useI18n();
-const { mdAndDown } = useDisplay();
 const { snapshot, instances, backups, loading, error, refresh } =
   useLauncherStore();
 const { isBusy, run } = useOperation();
@@ -468,7 +466,6 @@ async function handleOpenFolder(path: string): Promise<void> {
           :headers="headers"
           :items="filteredBackups"
           item-value="path"
-          :mobile="mdAndDown"
           :loading="loading"
           hide-default-footer
           :items-per-page="-1"
