@@ -90,3 +90,62 @@ export function cacheListPrefs(prefs: InstanceListPrefs): void {
     // on the next visit.
   }
 }
+
+// In-source tests, stripped from the production bundle by the
+// `import.meta.vitest` define in vite.config.ts.
+if (import.meta.vitest) {
+  const { afterEach, describe, expect, it } = import.meta.vitest;
+
+  afterEach(() => {
+    localStorage.clear();
+  });
+
+  describe("readCachedListPrefs", () => {
+    it("returns defaults when nothing is cached", () => {
+      const prefs = readCachedListPrefs();
+      expect(prefs.viewMode).toBe("table");
+      expect(prefs.sortKey).toBe("nameAsc");
+      expect(prefs.hiddenColumns).toEqual([]);
+    });
+
+    it("restores valid cached prefs", () => {
+      cacheListPrefs({ viewMode: "cards", sortKey: "state", hiddenColumns: ["port"] });
+      const prefs = readCachedListPrefs();
+      expect(prefs.viewMode).toBe("cards");
+      expect(prefs.sortKey).toBe("state");
+      expect(prefs.hiddenColumns).toEqual(["port"]);
+    });
+
+    it("falls back to defaults for an unknown viewMode", () => {
+      localStorage.setItem(
+        INSTANCE_LIST_CACHE_KEY,
+        JSON.stringify({ viewMode: "grid", sortKey: "nameAsc", hiddenColumns: [] }),
+      );
+      expect(readCachedListPrefs().viewMode).toBe("table");
+    });
+
+    it("falls back to defaults for an invalid hiddenColumns entry", () => {
+      localStorage.setItem(
+        INSTANCE_LIST_CACHE_KEY,
+        JSON.stringify({ viewMode: "table", sortKey: "nameAsc", hiddenColumns: ["invalid"] }),
+      );
+      expect(readCachedListPrefs().viewMode).toBe("table");
+      expect(readCachedListPrefs().hiddenColumns).toEqual([]);
+    });
+
+    it("accepts prefs without hiddenColumns for backward compatibility", () => {
+      localStorage.setItem(
+        INSTANCE_LIST_CACHE_KEY,
+        JSON.stringify({ viewMode: "cards", sortKey: "portAsc" }),
+      );
+      const prefs = readCachedListPrefs();
+      expect(prefs.viewMode).toBe("cards");
+      expect(prefs.hiddenColumns).toEqual([]);
+    });
+
+    it("falls back to defaults for malformed JSON", () => {
+      localStorage.setItem(INSTANCE_LIST_CACHE_KEY, "{broken");
+      expect(readCachedListPrefs().viewMode).toBe("table");
+    });
+  });
+}

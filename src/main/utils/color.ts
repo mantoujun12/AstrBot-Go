@@ -26,3 +26,39 @@ export function withAlpha(color: string, alpha: number): string {
 
   return `rgba(${red}, ${green}, ${blue}, ${alpha})`;
 }
+
+// In-source tests, stripped from the production bundle by the
+// `import.meta.vitest` define in vite.config.ts.
+if (import.meta.vitest) {
+  const { describe, expect, it } = import.meta.vitest;
+
+  describe("withAlpha", () => {
+    it("converts a 6-digit hex color to rgba", () => {
+      expect(withAlpha("#ff0000", 0.5)).toBe("rgba(255, 0, 0, 0.5)");
+      expect(withAlpha("#1a2b3c", 1)).toBe("rgba(26, 43, 60, 1)");
+    });
+
+    it("expands a 3-digit hex color to rgba", () => {
+      expect(withAlpha("#f00", 0.8)).toBe("rgba(255, 0, 0, 0.8)");
+      expect(withAlpha("#abc", 0.5)).toBe("rgba(170, 187, 204, 0.5)");
+    });
+
+    it("strips the alpha channel from an 8-digit hex color", () => {
+      expect(withAlpha("#ff0000ff", 0.5)).toBe("rgba(255, 0, 0, 0.5)");
+    });
+
+    it("returns the input unchanged for non-hex colors", () => {
+      expect(withAlpha("red", 0.5)).toBe("red");
+      expect(withAlpha("rgb(255, 0, 0)", 0.5)).toBe("rgb(255, 0, 0)");
+    });
+
+    it("returns the input unchanged for hex strings with invalid length", () => {
+      expect(withAlpha("#ff00", 0.5)).toBe("#ff00");
+      expect(withAlpha("#ff00000", 0.5)).toBe("#ff00000");
+    });
+
+    it("returns the input unchanged for invalid hex characters", () => {
+      expect(withAlpha("#gggggg", 0.5)).toBe("#gggggg");
+    });
+  });
+}
