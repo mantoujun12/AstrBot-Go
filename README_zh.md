@@ -25,6 +25,9 @@
 > [!IMPORTANT]
 > 这是非官方项目，可能含有不稳定的风险。如需正常且稳定的使用，请转到 [AstrBotDevs/astrbot-launcher](https://github.com/AstrBotDevs/astrbot-launcher) 。
 
+> [!NOTE]
+> v0.7.x 系列是最后一个基于 Tauri（Rust）后端的版本线。v0.7.x 之后，应用将迁移到使用 Wails 框架的 Go 后端。
+
 ## 功能
 
 - 管理多个 AstrBot 实例

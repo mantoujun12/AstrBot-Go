@@ -25,6 +25,9 @@ English | [简体中文](./README_zh.md)
 > [!IMPORTANT]
 > This is an unofficial project and may be unstable. For a stable experience, please use [AstrBotDevs/astrbot-launcher](https://github.com/AstrBotDevs/astrbot-launcher).
 
+> [!NOTE]
+> The v0.7.x series is the final release line built on the Tauri (Rust) backend. After v0.7.x, the app migrates to a Go backend using the Wails framework.
+
 ## Features
 
 - Manage multiple AstrBot instances
