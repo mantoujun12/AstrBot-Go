@@ -52,12 +52,14 @@
 </template>
 
 <script>
+import ChatPanelTransition from "@/components/shared/ChatPanelTransition.vue";
 import { useModuleI18n } from "@/i18n/composables";
 import { openExternalUrl } from "../../../../main/services/app";
 import { showErrorToast } from "../../../../main/stores/toast";
 
 export default {
   name: "RefsSidebar",
+  components: { ChatPanelTransition },
   props: {
     modelValue: {
       type: Boolean,
