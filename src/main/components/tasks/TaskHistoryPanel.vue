@@ -1,4 +1,6 @@
 <script setup lang="ts">
+import PageRow from "../ui/PageRow.vue";
+import PageSurface from "../ui/PageSurface.vue";
 import { computed, ref } from "vue";
 import { useI18n } from "vue-i18n";
 import EmptyState from "../common/EmptyState.vue";
@@ -158,7 +160,7 @@ function errorText(task: TaskRecord): string {
       </v-btn>
     </v-btn-toggle>
 
-    <v-card variant="flat" class="page-table-card task-history__card">
+    <PageSurface kind="flat-table" class="task-history__card">
       <v-progress-linear
         v-if="!loaded"
         indeterminate
@@ -208,7 +210,7 @@ function errorText(task: TaskRecord): string {
           </v-avatar>
 
           <div class="task-item__body">
-            <div class="task-item__header page-row">
+            <PageRow class="task-item__header">
               <span class="task-item__title page-anywhere">{{ taskTitle(task) }}</span>
               <v-chip
                 :color="statusColor(task.status)"
@@ -217,7 +219,7 @@ function errorText(task: TaskRecord): string {
               >
                 {{ t(`tasks.status.${task.status}`) }}
               </v-chip>
-            </div>
+            </PageRow>
 
             <div v-if="taskMessage(task)" class="task-item__message page-anywhere">
               {{ taskMessage(task) }}
@@ -244,7 +246,7 @@ function errorText(task: TaskRecord): string {
               {{ errorText(task) }}
             </div>
 
-            <div class="task-item__meta page-row">
+            <PageRow class="task-item__meta">
               <span>
                 {{
                   t("tasks.fields.targetValue", {
@@ -258,7 +260,7 @@ function errorText(task: TaskRecord): string {
               </template>
               <span class="task-item__dot" aria-hidden="true">·</span>
               <span>{{ formatDateTime(task.updated_at) }}</span>
-            </div>
+            </PageRow>
           </div>
 
           <div class="task-item__actions">
@@ -303,7 +305,7 @@ function errorText(task: TaskRecord): string {
         :text="t('tasks.empty')"
         icon="mdi-clipboard-check-outline"
       />
-    </v-card>
+    </PageSurface>
   </div>
 </template>
 

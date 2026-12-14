@@ -1,4 +1,9 @@
 <script setup lang="ts">
+import PageGrid from "../components/ui/PageGrid.vue";
+import PageRow from "../components/ui/PageRow.vue";
+import PageSection from "../components/ui/PageSection.vue";
+import PageSectionHeader from "../components/ui/PageSectionHeader.vue";
+import PageShell from "../components/ui/PageShell.vue";
 import type { ChartConfiguration } from "chart.js";
 import { computed, ref } from "vue";
 import { useI18n } from "vue-i18n";
@@ -470,7 +475,7 @@ function retry(): void {
 </script>
 
 <template>
-  <div class="page-shell overview-page" :class="{ 'is-dark': isDark }">
+  <PageShell class="overview-page" :class="{ 'is-dark': isDark }">
     <v-alert
       v-if="error"
       type="error"
@@ -479,7 +484,7 @@ function retry(): void {
       class="overview-alert page-alert"
       role="alert"
     >
-      <div class="alert-content page-row--between">
+      <PageRow layout="between" class="alert-content">
         <span>{{ error }}</span>
         <v-btn
           color="error"
@@ -491,7 +496,7 @@ function retry(): void {
         >
           {{ t("common.actions.retry") }}
         </v-btn>
-      </div>
+      </PageRow>
     </v-alert>
 
     <div
@@ -537,14 +542,14 @@ function retry(): void {
         </section>
       </div>
 
-      <section class="page-section" aria-labelledby="overview-instances-title">
-        <div class="page-section-head overview-section-head">
+      <PageSection aria-labelledby="overview-instances-title">
+        <PageSectionHeader class="overview-section-head">
           <h2 id="overview-instances-title" class="section-title">
             {{ t("overview.sections.instances") }}
           </h2>
-        </div>
+        </PageSectionHeader>
 
-        <div class="page-grid-2 instance-grid">
+        <PageGrid class="instance-grid">
           <div class="panel-card chart-card">
             <EmptyState
               v-if="instances.length === 0"
@@ -608,11 +613,11 @@ function retry(): void {
               </button>
             </TransitionGroup>
           </section>
-        </div>
-      </section>
+        </PageGrid>
+      </PageSection>
 
-      <section class="page-section" aria-labelledby="overview-backups-title">
-        <div class="page-section-head overview-section-head">
+      <PageSection aria-labelledby="overview-backups-title">
+        <PageSectionHeader class="overview-section-head">
           <h2 id="overview-backups-title" class="section-title">
             {{ t("overview.sections.backups") }}
           </h2>
@@ -633,9 +638,9 @@ function retry(): void {
               {{ option.label }}
             </button>
           </div>
-        </div>
+        </PageSectionHeader>
 
-        <div class="page-grid-2">
+        <PageGrid>
           <div class="panel-card chart-card">
             <EmptyState
               v-if="backups.length === 0"
@@ -730,10 +735,10 @@ function retry(): void {
               </div>
             </section>
           </div>
-        </div>
-      </section>
+        </PageGrid>
+      </PageSection>
     </template>
-  </div>
+  </PageShell>
 </template>
 
 <style scoped>

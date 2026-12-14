@@ -56,11 +56,9 @@
             :aria-expanded="Boolean(expandedThoughts[entry.key])"
             @click="expandedThoughts[entry.key] = !expandedThoughts[entry.key]"
           >
-            <ChevronRight
+            <ProcessChevron
               :size="22"
-              class="process-chevron"
-              :class="{ 'is-expanded': expandedThoughts[entry.key] }"
-              aria-hidden="true"
+              :expanded="expandedThoughts[entry.key]"
             />
           </button>
         </div>
@@ -91,9 +89,9 @@
 </template>
 
 <script setup lang="ts">
+import ProcessChevron from "@/components/shared/ProcessChevron.vue";
 import { computed, reactive } from "vue";
-import { MessageCircleMore, ChevronRight, CodeXml } from "@lucide/vue";
-import "@/components/chat/message_list_comps/processCollapse.css";
+import { MessageCircleMore, CodeXml } from "@lucide/vue";
 import { MarkdownRender } from "markstream-vue";
 import {
   CHAT_MARKDOWN_HEADING_STYLE,

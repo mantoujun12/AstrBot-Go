@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import PageRow from "../components/ui/PageRow.vue";
 import { computed, onBeforeUnmount, onMounted, ref, watch } from "vue";
 import { useI18n } from "vue-i18n";
 import EmptyState from "../components/common/EmptyState.vue";
@@ -422,7 +423,7 @@ onBeforeUnmount(() => {
         </div>
       </div>
 
-      <div v-else class="instance-webui__state page-center">
+      <PageRow layout="center" v-else class="instance-webui__state">
         <EmptyState
           v-if="!instance.dashboard_enabled"
           :text="t('instances.webui.disabled')"
@@ -459,7 +460,7 @@ onBeforeUnmount(() => {
           :text="lifecycleStatusText"
           icon="mdi-progress-clock"
         />
-      </div>
+      </PageRow>
     </div>
 
     <TaskProgressDialog

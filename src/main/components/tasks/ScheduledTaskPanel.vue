@@ -1,4 +1,6 @@
 <script setup lang="ts">
+import PageRow from "../ui/PageRow.vue";
+import PageSurface from "../ui/PageSurface.vue";
 import { computed, onMounted, ref } from "vue";
 import { useI18n } from "vue-i18n";
 import ConfirmDialog from "../common/ConfirmDialog.vue";
@@ -159,7 +161,7 @@ async function retryInit(): Promise<void> {
 
 <template>
   <div class="scheduled-tasks">
-    <v-card variant="flat" class="page-table-card scheduled-tasks__card">
+    <PageSurface kind="flat-table" class="scheduled-tasks__card">
       <v-progress-linear
         v-if="!loaded"
         indeterminate
@@ -205,7 +207,7 @@ async function retryInit(): Promise<void> {
           </v-avatar>
 
           <div class="scheduled-item__body">
-            <div class="scheduled-item__header page-row">
+            <PageRow class="scheduled-item__header">
               <span class="scheduled-item__title page-anywhere">
                 {{ jobTitle(job) }}
               </span>
@@ -219,9 +221,9 @@ async function retryInit(): Promise<void> {
               >
                 {{ resultLabel(job) }}
               </v-chip>
-            </div>
+            </PageRow>
 
-            <div class="scheduled-item__meta page-row">
+            <PageRow class="scheduled-item__meta">
               <span>{{ instanceName(job.instance_id) }}</span>
               <span class="scheduled-item__dot" aria-hidden="true">·</span>
               <span>
@@ -235,7 +237,7 @@ async function retryInit(): Promise<void> {
                   {{ formatDateTime(job.last_run_at) }}
                 </span>
               </template>
-            </div>
+            </PageRow>
 
             <div v-if="job.last_error" class="scheduled-item__error page-anywhere">
               {{ job.last_error }}
@@ -301,7 +303,7 @@ async function retryInit(): Promise<void> {
         :text="t('tasks.scheduled.empty')"
         icon="mdi-calendar-clock"
       />
-    </v-card>
+    </PageSurface>
 
     <p class="scheduled-tasks__hint">{{ t("tasks.scheduled.hint") }}</p>
 

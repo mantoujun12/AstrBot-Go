@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import PageCell from "../../ui/PageCell.vue";
 import { computed, ref, watch } from "vue";
 import { useI18n } from "vue-i18n";
 import ConfirmDialog from "../../common/ConfirmDialog.vue";
@@ -503,14 +504,14 @@ function openCopy(preselect: CopyPreselect): void {
   >
     <v-card class="instance-data">
       <div class="instance-data__header">
-        <div class="page-cell">
+        <PageCell>
           <v-card-title class="instance-data__title">
             {{ t("instanceData.title") }}
           </v-card-title>
           <v-card-subtitle class="instance-data__subtitle">
             {{ instance?.name }}
           </v-card-subtitle>
-        </div>
+        </PageCell>
         <v-btn
           icon="mdi-close"
           variant="text"

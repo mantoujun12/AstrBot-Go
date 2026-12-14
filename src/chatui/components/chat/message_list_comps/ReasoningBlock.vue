@@ -1,10 +1,9 @@
 <!-- Ported from AstrBot dashboard (MIT, CodedThemes); see src/chatui/LICENSE. -->
 <template>
   <div class="reasoning-block" :class="{ 'reasoning-block--dark': isDark }">
-    <button
-      class="reasoning-header process-toggle"
-      :aria-expanded="isExpanded"
-      type="button"
+    <ProcessToggle
+      class="reasoning-header"
+      :expanded="isExpanded"
       @click="
         isExpanded = !isExpanded;
         visited = true;
@@ -16,41 +15,32 @@
         </ThinkingIndicator>
         <template v-else>{{ reasoningTitle }}</template>
       </span>
-      <ChevronRight
+      <ProcessChevron
         :size="20"
         :stroke-width="1.75"
-        aria-hidden="true"
-        class="reasoning-icon process-chevron"
-        :class="{
-          'is-expanded': isExpanded,
-        }"
+        class="reasoning-icon"
+        :expanded="isExpanded"
       />
-    </button>
+    </ProcessToggle>
 
-    <div
-      class="process-collapse"
-      :class="{ 'is-expanded': isExpanded }"
-      :aria-hidden="!isExpanded"
-      :inert="isExpanded ? undefined : true"
-    >
-      <div class="process-collapse-inner">
-        <div v-if="visited" class="reasoning-content">
-          <ReasoningTimeline
-            :parts="renderParts"
-            :reasoning="reasoning"
-            :is-dark="isDark"
-            :is-streaming="isStreaming"
-          />
-        </div>
+    <ProcessCollapse :expanded="isExpanded">
+      <div v-if="visited" class="reasoning-content">
+        <ReasoningTimeline
+          :parts="renderParts"
+          :reasoning="reasoning"
+          :is-dark="isDark"
+          :is-streaming="isStreaming"
+        />
       </div>
-    </div>
+    </ProcessCollapse>
   </div>
 </template>
 
 <script setup lang="ts">
-import "@/components/chat/message_list_comps/processCollapse.css";
+import ProcessToggle from "@/components/shared/ProcessToggle.vue";
+import ProcessCollapse from "@/components/shared/ProcessCollapse.vue";
+import ProcessChevron from "@/components/shared/ProcessChevron.vue";
 import { computed, ref, watch } from "vue";
-import { ChevronRight } from "@lucide/vue";
 import {
   reasoningActivityCounts,
   reasoningActivityTitle,

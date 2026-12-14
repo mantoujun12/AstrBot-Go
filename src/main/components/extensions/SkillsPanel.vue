@@ -1,4 +1,7 @@
 <script setup lang="ts">
+import PageRow from "../ui/PageRow.vue";
+import PageSection from "../ui/PageSection.vue";
+import PageSectionHeader from "../ui/PageSectionHeader.vue";
 import { computed, ref, watch } from "vue";
 import { useDisplay } from "vuetify";
 import { useI18n } from "vue-i18n";
@@ -431,10 +434,10 @@ defineExpose({ openUpload });
         </template>
       </v-alert>
       <template v-else>
-        <div class="page-section">
-          <div class="page-section-head">
+        <PageSection as="div">
+          <PageSectionHeader>
             <span class="page-section-title">{{ t("skills.localTitle") }}</span>
-            <div class="page-actions">
+            <PageRow layout="actions">
               <v-btn
                 v-if="!batchMode"
                 variant="text"
@@ -476,8 +479,8 @@ defineExpose({ openUpload });
                   {{ t("skills.batch.deleteSelected", { count: selectedNames.length }) }}
                 </v-btn>
               </template>
-            </div>
-          </div>
+            </PageRow>
+          </PageSectionHeader>
           <EmptyState
             v-if="filteredSkills.length === 0"
             :text="t(search.trim() ? 'skills.searchEmpty' : 'skills.empty')"
@@ -540,12 +543,12 @@ defineExpose({ openUpload });
               </template>
             </SkillRow>
           </div>
-        </div>
+        </PageSection>
 
-        <div v-if="pluginSkillsLoaded" class="page-section">
-          <div class="page-section-head">
+        <PageSection as="div" v-if="pluginSkillsLoaded">
+          <PageSectionHeader>
             <span class="page-section-title">{{ t("skills.pluginSkills.title") }}</span>
-          </div>
+          </PageSectionHeader>
           <EmptyState
             v-if="filteredPluginSkills.length === 0"
             :text="t(search.trim() ? 'skills.searchEmpty' : 'skills.pluginSkills.empty')"
@@ -589,7 +592,7 @@ defineExpose({ openUpload });
               </template>
             </SkillRow>
           </div>
-        </div>
+        </PageSection>
       </template>
     </template>
 

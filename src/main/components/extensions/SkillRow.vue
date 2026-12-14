@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import PageSurface from "../ui/PageSurface.vue";
 defineProps<{
   title: string;
   description: string;
@@ -11,7 +12,7 @@ const emit = defineEmits<{ (event: "update:selected", value: boolean): void }>()
 </script>
 
 <template>
-  <div class="skill-row page-card" :class="{ 'skill-row--selected': selected }">
+  <PageSurface class="skill-row" :class="{ 'skill-row--selected': selected }">
     <v-checkbox-btn
       v-if="selectable"
       :model-value="selected"
@@ -35,7 +36,7 @@ const emit = defineEmits<{ (event: "update:selected", value: boolean): void }>()
     <div class="skill-row__control">
       <slot name="control" />
     </div>
-  </div>
+  </PageSurface>
 </template>
 
 <style scoped>

@@ -1,4 +1,7 @@
 <script setup lang="ts">
+import PageTabButton from "../components/ui/PageTabButton.vue";
+import PageTabToolbar from "../components/ui/PageTabToolbar.vue";
+import PageShell from "../components/ui/PageShell.vue";
 import { computed, ref, watch } from "vue";
 import { useI18n } from "vue-i18n";
 import PageHeader from "../components/common/PageHeader.vue";
@@ -81,7 +84,7 @@ const activeSearch = computed<string>({
 </script>
 
 <template>
-  <div class="page-shell extensions-view">
+  <PageShell class="extensions-view">
     <PageHeader :title="t('shell.nav.extensions')">
       <template #actions>
         <v-btn
@@ -97,52 +100,41 @@ const activeSearch = computed<string>({
       </template>
     </PageHeader>
 
-    <div class="extensions-view__toolbar">
-      <div class="extensions-view__tabs-scroll">
-        <nav
-          class="extensions-view__tabs"
-          role="tablist"
-          :aria-label="t('shell.nav.extensions')"
-        >
-          <button
-            v-for="tab in tabs"
-            :key="tab.value"
-            :id="`extensions-tab-${tab.value}`"
-            type="button"
-            class="extensions-view__tab"
-            :class="{ 'extensions-view__tab--active': activeTab === tab.value }"
-            role="tab"
-            :aria-selected="activeTab === tab.value"
-            :aria-controls="`extensions-panel-${tab.value}`"
-            @click="activeTab = tab.value"
-          >
-            <v-icon :icon="tab.icon" size="16" aria-hidden="true" />
-            <span>{{ t(tab.label) }}</span>
-          </button>
-        </nav>
-      </div>
-      <v-text-field
-        v-model="activeSearch"
-        :label="activeTab === 'skills' ? t('skills.search') : t('plugins.search')"
-        prepend-inner-icon="mdi-magnify"
-        variant="outlined"
-        density="compact"
-        hide-details
-        clearable
-        class="extensions-view__search"
+    <PageTabToolbar :label="t('shell.nav.extensions')">
+      <PageTabButton
+        v-for="tab in tabs"
+        :key="tab.value"
+        :id="`extensions-tab-${tab.value}`"
+        :aria-controls="`extensions-panel-${tab.value}`"
+        :selected="activeTab === tab.value"
+        :icon="tab.icon"
+        :label="t(tab.label)"
+        @click="activeTab = tab.value"
       />
-      <v-select
-        v-model="instanceId"
-        :items="instances"
-        item-title="name"
-        item-value="id"
-        :label="t('plugins.instance')"
-        variant="outlined"
-        density="compact"
-        hide-details
-        class="extensions-view__instance"
-      />
-    </div>
+      <template #actions>
+        <v-text-field
+          v-model="activeSearch"
+          :label="activeTab === 'skills' ? t('skills.search') : t('plugins.search')"
+          prepend-inner-icon="mdi-magnify"
+          variant="outlined"
+          density="compact"
+          hide-details
+          clearable
+          class="extensions-view__search"
+        />
+        <v-select
+          v-model="instanceId"
+          :items="instances"
+          item-title="name"
+          item-value="id"
+          :label="t('plugins.instance')"
+          variant="outlined"
+          density="compact"
+          hide-details
+          class="extensions-view__instance"
+        />
+      </template>
+    </PageTabToolbar>
 
     <v-alert
       v-if="selectedInstance && !canManage"
@@ -217,72 +209,10 @@ const activeSearch = computed<string>({
         :search="skillsSearch"
       />
     </div>
-  </div>
+  </PageShell>
 </template>
 
 <style scoped>
-.extensions-view__toolbar {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 12px;
-  flex-wrap: wrap;
-  margin-bottom: 16px;
-}
-
-.extensions-view__tabs-scroll {
-  min-width: 0;
-  overflow-x: auto;
-  scrollbar-width: none;
-}
-
-.extensions-view__tabs-scroll::-webkit-scrollbar {
-  display: none;
-}
-
-.extensions-view__tabs {
-  display: inline-flex;
-  align-items: center;
-  gap: 2px;
-  min-width: max-content;
-}
-
-.extensions-view__tab {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  height: 34px;
-  padding: 0 12px;
-  border: 0;
-  border-radius: var(--astrbot-radius-control);
-  background: none;
-  color: rgba(var(--v-theme-on-surface), 0.58);
-  font-family: inherit;
-  font-size: 0.8125rem;
-  font-weight: 500;
-  cursor: pointer;
-}
-
-.extensions-view__tab:hover {
-  background: rgba(var(--v-theme-on-surface), 0.045);
-  color: rgba(var(--v-theme-on-surface), 0.78);
-}
-
-.extensions-view__tab:focus-visible {
-  outline: 2px solid rgb(var(--v-theme-primary));
-  outline-offset: -2px;
-}
-
-.extensions-view__tab--active {
-  background: rgba(var(--v-theme-on-surface), 0.065);
-  color: rgba(var(--v-theme-on-surface), 0.86);
-}
-
-.extensions-view__tab--active:hover {
-  background: rgba(var(--v-theme-on-surface), 0.09);
-  color: rgba(var(--v-theme-on-surface), 0.9);
-}
-
 .extensions-view__instance {
   flex: 0 1 240px;
   min-width: 180px;

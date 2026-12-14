@@ -1,4 +1,6 @@
 <script setup lang="ts">
+import PageRow from "../../ui/PageRow.vue";
+import PageSurface from "../../ui/PageSurface.vue";
 import { computed, ref } from "vue";
 import { useI18n } from "vue-i18n";
 import type { DataTableHeader } from "vuetify";
@@ -182,7 +184,7 @@ function removeOne(personaIdToRemove: string): void {
 
 <template>
   <div class="personas">
-    <div class="personas__toolbar page-row--between">
+    <PageRow layout="between" class="personas__toolbar">
       <v-text-field
         v-model="search"
         variant="outlined"
@@ -193,7 +195,7 @@ function removeOne(personaIdToRemove: string): void {
         :placeholder="t('instanceData.searchPlaceholder')"
         class="personas__search"
       />
-      <div class="page-row personas__actions">
+      <PageRow class="personas__actions">
         <v-btn
           size="small"
           variant="text"
@@ -214,10 +216,10 @@ function removeOne(personaIdToRemove: string): void {
         >
           {{ t("instanceData.personas.addTitle") }}
         </v-btn>
-      </div>
-    </div>
+      </PageRow>
+    </PageRow>
 
-    <div class="page-table-card">
+    <PageSurface kind="table">
       <v-data-table
         v-model="selected"
         :headers="headers"
@@ -249,7 +251,7 @@ function removeOne(personaIdToRemove: string): void {
         </template>
 
         <template #item.actions="{ item }">
-          <div class="page-row personas__row-actions">
+          <PageRow class="personas__row-actions">
             <v-tooltip location="top">
               <template #activator="{ props: tooltipProps }">
                 <v-btn
@@ -291,10 +293,10 @@ function removeOne(personaIdToRemove: string): void {
               </template>
               {{ t("common.actions.delete") }}
             </v-tooltip>
-          </div>
+          </PageRow>
         </template>
       </v-data-table>
-    </div>
+    </PageSurface>
 
     <v-dialog v-model="formOpen" max-width="560">
       <v-card class="persona-form">

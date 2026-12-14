@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import PageRow from "../../ui/PageRow.vue";
 import { computed, ref, watch } from "vue";
 import { useI18n } from "vue-i18n";
 import ConfirmDialog from "../../common/ConfirmDialog.vue";
@@ -211,7 +212,7 @@ function confirmRemove(): void {
       icon="mdi-server-network-outline"
     />
     <template v-else-if="!parseError">
-      <div class="mcp__toolbar page-row">
+      <PageRow class="mcp__toolbar">
         <v-text-field
           v-model="newServerName"
           variant="outlined"
@@ -233,7 +234,7 @@ function confirmRemove(): void {
         >
           {{ t("instanceData.mcpServers.addServer") }}
         </v-btn>
-      </div>
+      </PageRow>
 
       <div
         v-if="drafts.length === 0"

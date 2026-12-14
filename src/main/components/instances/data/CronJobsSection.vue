@@ -1,4 +1,6 @@
 <script setup lang="ts">
+import PageRow from "../../ui/PageRow.vue";
+import PageSurface from "../../ui/PageSurface.vue";
 import { computed, ref } from "vue";
 import { useI18n } from "vue-i18n";
 import type { DataTableHeader } from "vuetify";
@@ -214,7 +216,7 @@ function removeOne(jobId: string): void {
 
 <template>
   <div class="cron-jobs">
-    <div class="cron-jobs__toolbar page-row">
+    <PageRow class="cron-jobs__toolbar">
       <v-spacer />
       <v-btn
         size="small"
@@ -236,9 +238,9 @@ function removeOne(jobId: string): void {
       >
         {{ t("instanceData.cronJobs.addTitle") }}
       </v-btn>
-    </div>
+    </PageRow>
 
-    <div class="page-table-card">
+    <PageSurface kind="table">
       <v-data-table
         v-model="selected"
         :headers="headers"
@@ -279,7 +281,7 @@ function removeOne(jobId: string): void {
         </template>
 
         <template #item.actions="{ item }">
-          <div class="page-row cron-jobs__row-actions">
+          <PageRow class="cron-jobs__row-actions">
             <v-tooltip location="top">
               <template #activator="{ props: tooltipProps }">
                 <v-btn
@@ -321,10 +323,10 @@ function removeOne(jobId: string): void {
               </template>
               {{ t("common.actions.delete") }}
             </v-tooltip>
-          </div>
+          </PageRow>
         </template>
       </v-data-table>
-    </div>
+    </PageSurface>
 
     <v-dialog v-model="formOpen" max-width="560">
       <v-card class="cron-form">

@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import PageRow from "../components/ui/PageRow.vue";
 import { computed, nextTick, onMounted, reactive, ref, watch } from "vue";
 import { useI18n } from "vue-i18n";
 import { useRoute, useRouter } from "vue-router";
@@ -941,7 +942,7 @@ onMounted(() => {
             </SettingsItem>
 
             <SettingsItem :title="t('settings.appearance.themeColor')" stacked>
-              <div class="theme-color-controls page-row">
+              <PageRow class="theme-color-controls">
                 <v-color-input
                   :model-value="customPrimary"
                   color-pip
@@ -974,7 +975,7 @@ onMounted(() => {
                 >
                   {{ t("settings.appearance.reset") }}
                 </v-btn>
-              </div>
+              </PageRow>
             </SettingsItem>
 
             <SettingsItem
@@ -1150,7 +1151,7 @@ onMounted(() => {
 
           <div class="settings-list-card">
             <SettingsItem :title="t('settings.network.httpProxy')" stacked>
-              <div class="settings-proxy-form page-row">
+              <PageRow class="settings-proxy-form">
                 <v-text-field
                   v-model="proxyForm.url"
                   :label="t('settings.network.fields.url')"
@@ -1234,7 +1235,7 @@ onMounted(() => {
                     {{ t("common.actions.save") }}
                   </v-btn>
                 </div>
-              </div>
+              </PageRow>
               <v-checkbox
                 v-if="proxyPasswordConfigured"
                 :model-value="clearProxyPassword"

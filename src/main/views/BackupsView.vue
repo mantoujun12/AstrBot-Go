@@ -1,4 +1,7 @@
 <script setup lang="ts">
+import PageRow from "../components/ui/PageRow.vue";
+import PageShell from "../components/ui/PageShell.vue";
+import PageSurface from "../components/ui/PageSurface.vue";
 import { computed, ref, watch } from "vue";
 import { useI18n } from "vue-i18n";
 import type { DataTableHeader } from "vuetify";
@@ -368,7 +371,7 @@ async function handleOpenFolder(path: string): Promise<void> {
 </script>
 
 <template>
-  <div class="page-shell backups-page">
+  <PageShell class="backups-page">
     <PageHeader :title="t('backups.title')">
       <template #actions>
         <v-btn
@@ -398,7 +401,7 @@ async function handleOpenFolder(path: string): Promise<void> {
       density="comfortable"
       class="backups-alert page-alert"
     >
-      <div class="backups-alert__body page-row--between">
+      <PageRow layout="between" class="backups-alert__body">
         <span>{{ error }}</span>
         <v-btn
           size="small"
@@ -408,20 +411,20 @@ async function handleOpenFolder(path: string): Promise<void> {
         >
           {{ t("common.actions.retry") }}
         </v-btn>
-      </div>
+      </PageRow>
     </v-alert>
 
-    <div v-if="snapshot === null && !error" class="backups-state page-center">
+    <PageRow layout="center" v-if="snapshot === null && !error" class="backups-state">
       <v-progress-circular
         indeterminate
         color="primary"
         size="32"
         :aria-label="t('backups.loading')"
       />
-    </div>
+    </PageRow>
 
     <template v-else-if="snapshot !== null && backups.length === 0">
-      <div class="page-table-card">
+      <PageSurface kind="table">
         <EmptyState :text="t('backups.empty')" icon="mdi-archive-outline">
           <v-btn
             color="primary"
@@ -433,11 +436,11 @@ async function handleOpenFolder(path: string): Promise<void> {
             {{ t("backups.createBackup") }}
           </v-btn>
         </EmptyState>
-      </div>
+      </PageSurface>
     </template>
 
     <template v-else-if="snapshot !== null">
-      <div class="backups-filters page-row">
+      <PageRow class="backups-filters">
         <v-select
           v-model="activeInstanceId"
           :items="instanceFilterItems"
@@ -459,9 +462,9 @@ async function handleOpenFolder(path: string): Promise<void> {
           prepend-inner-icon="mdi-magnify"
           class="backups-filters__search"
         />
-      </div>
+      </PageRow>
 
-      <div class="page-table-card">
+      <PageSurface kind="table">
         <v-data-table
           :headers="headers"
           :items="filteredBackups"
@@ -475,7 +478,7 @@ async function handleOpenFolder(path: string): Promise<void> {
           :no-data-text="t('backups.noMatches')"
         >
           <template #item.instance_name="{ item }">
-            <div class="backup-name page-row">
+            <PageRow class="backup-name">
               <span class="backup-name__text page-anywhere">
                 {{
                   item.corrupted
@@ -499,7 +502,7 @@ async function handleOpenFolder(path: string): Promise<void> {
               >
                 {{ t("backups.corrupted") }}
               </v-chip>
-            </div>
+            </PageRow>
           </template>
 
           <template #item.version="{ item }">
@@ -517,7 +520,7 @@ async function handleOpenFolder(path: string): Promise<void> {
           </template>
 
           <template #item.actions="{ item }">
-            <div class="backup-actions page-row">
+            <PageRow class="backup-actions">
               <v-btn
                 size="small"
                 variant="text"
@@ -546,10 +549,10 @@ async function handleOpenFolder(path: string): Promise<void> {
                 :title="t('backups.openFolder')"
                 @click="handleOpenFolder(item.path)"
               />
-            </div>
+            </PageRow>
           </template>
         </v-data-table>
-      </div>
+      </PageSurface>
     </template>
 
     <CreateBackupDialog
@@ -595,7 +598,7 @@ async function handleOpenFolder(path: string): Promise<void> {
       :loading="lockBusy"
       @continue="handleLockContinue"
     />
-  </div>
+  </PageShell>
 </template>
 
 <style scoped>

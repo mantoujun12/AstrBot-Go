@@ -1,10 +1,8 @@
 <!-- Ported from AstrBot dashboard (MIT, CodedThemes); see src/chatui/LICENSE. -->
 <template>
   <div v-if="processBlocks.length" class="message-work">
-    <button
-      type="button"
-      class="process-toggle"
-      :aria-expanded="expanded"
+    <ProcessToggle
+      :expanded="expanded"
       @click="
         expanded = !expanded;
         visited = true;
@@ -12,37 +10,29 @@
     >
       <ThinkingIndicator v-if="isStreaming">{{ title }}</ThinkingIndicator>
       <span v-else>{{ title }}</span>
-      <ChevronRight
+      <ProcessChevron
         :size="18"
         :stroke-width="1.75"
-        class="process-chevron"
-        :class="{ 'is-expanded': expanded }"
-        aria-hidden="true"
+        :expanded="expanded"
       />
-    </button>
-    <div
-      class="process-collapse"
-      :class="{ 'is-expanded': expanded }"
-      :aria-hidden="!expanded"
-      :inert="expanded ? undefined : true"
-    >
-      <div class="process-collapse-inner">
-        <div v-if="visited" class="message-work-content">
-          <slot :blocks="processBlocks" :offset="0" />
-        </div>
+    </ProcessToggle>
+    <ProcessCollapse :expanded="expanded">
+      <div v-if="visited" class="message-work-content">
+        <slot :blocks="processBlocks" :offset="0" />
       </div>
-    </div>
+    </ProcessCollapse>
   </div>
   <slot :blocks="finalBlocks" :offset="processBlocks.length" />
 </template>
 
 <script setup lang="ts">
+import ProcessToggle from "@/components/shared/ProcessToggle.vue";
+import ProcessCollapse from "@/components/shared/ProcessCollapse.vue";
+import ProcessChevron from "@/components/shared/ProcessChevron.vue";
 import { computed, onBeforeUnmount, ref, watch } from "vue";
-import { ChevronRight } from "@lucide/vue";
 import ThinkingIndicator from "@/components/chat/ThinkingIndicator.vue";
 import type { MessageDisplayBlock } from "@/composables/useMessages";
 import { useModuleI18n } from "@/i18n/composables";
-import "@/components/chat/message_list_comps/processCollapse.css";
 
 const props = defineProps<{
   blocks: MessageDisplayBlock[];

@@ -1,4 +1,6 @@
 <script setup lang="ts">
+import PageRow from "../components/ui/PageRow.vue";
+import PageShell from "../components/ui/PageShell.vue";
 import { computed, onBeforeUnmount, ref, watch } from "vue";
 import { useI18n } from "vue-i18n";
 import { useRoute } from "vue-router";
@@ -330,7 +332,7 @@ async function handleExportDiagnostics(): Promise<void> {
 </script>
 
 <template>
-  <section class="page-shell logs-page" :aria-label="t('logs.title')">
+  <PageShell as="section" class="logs-page" :aria-label="t('logs.title')">
     <PageHeader :title="t('logs.title')">
       <template #actions>
         <v-btn
@@ -396,7 +398,7 @@ async function handleExportDiagnostics(): Promise<void> {
         :aria-label="t('logs.searchAria')"
       />
 
-      <div class="logs-actions page-row">
+      <PageRow class="logs-actions">
         <v-switch
           v-model="autoScroll"
           class="logs-autoscroll"
@@ -463,7 +465,7 @@ async function handleExportDiagnostics(): Promise<void> {
         >
           {{ t("logs.clear") }}
         </v-btn>
-      </div>
+      </PageRow>
     </div>
 
     <v-alert
@@ -501,7 +503,7 @@ async function handleExportDiagnostics(): Promise<void> {
       :error="backfillError"
       @retry="retryBackfill"
     />
-  </section>
+  </PageShell>
 </template>
 
 <style scoped>

@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import PageSurface from "../../ui/PageSurface.vue";
 import { useI18n } from "vue-i18n";
 import StatusChip from "../../common/StatusChip.vue";
 import InstanceStatusCell from "../InstanceStatusCell.vue";
@@ -56,7 +57,7 @@ const { t } = useI18n();
       rounded
       :aria-label="t('instances.loading')"
     />
-    <div v-for="row in rows" :key="row.id" class="page-card instance-card">
+    <PageSurface v-for="row in rows" :key="row.id" class="instance-card">
       <div class="instance-card__header">
         <v-checkbox
           v-if="!row.external"
@@ -144,7 +145,7 @@ const { t } = useI18n();
           @open-external-in-browser="(externalRow) => emit('openExternalInBrowser', externalRow)"
         />
       </div>
-    </div>
+    </PageSurface>
   </div>
 </template>
 
