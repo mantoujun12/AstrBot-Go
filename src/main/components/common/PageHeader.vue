@@ -1,4 +1,6 @@
 <script setup lang="ts">
+import PageRow from "../ui/PageRow.vue";
+
 defineProps<{
   title: string;
 }>();
@@ -7,9 +9,9 @@ defineProps<{
 <template>
   <header class="page-header">
     <h1 class="page-header__title">{{ title }}</h1>
-    <div v-if="$slots.actions" class="page-header__actions">
+    <PageRow v-if="$slots.actions" layout="actions">
       <slot name="actions" />
-    </div>
+    </PageRow>
   </header>
 </template>
 
@@ -30,12 +32,5 @@ defineProps<{
   line-height: 1.2;
   font-weight: 600;
   letter-spacing: 0;
-}
-
-.page-header__actions {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  flex-wrap: wrap;
 }
 </style>

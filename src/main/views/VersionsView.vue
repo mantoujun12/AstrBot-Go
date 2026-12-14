@@ -1,4 +1,9 @@
 <script setup lang="ts">
+import PageRow from "../components/ui/PageRow.vue";
+import PageSection from "../components/ui/PageSection.vue";
+import PageSectionHeader from "../components/ui/PageSectionHeader.vue";
+import PageShell from "../components/ui/PageShell.vue";
+import PageSurface from "../components/ui/PageSurface.vue";
 import { computed, onMounted, reactive, ref } from "vue";
 import { useI18n } from "vue-i18n";
 import ConfirmDialog from "../components/common/ConfirmDialog.vue";
@@ -554,7 +559,7 @@ function openReleaseNotes(release: GitHubRelease): void {
 </script>
 
 <template>
-  <div class="page-shell">
+  <PageShell>
     <PageHeader :title="t('versions.title')">
       <template #actions>
         <v-btn
@@ -588,8 +593,8 @@ function openReleaseNotes(release: GitHubRelease): void {
       </template>
     </v-alert>
 
-    <section class="page-section">
-      <div class="page-section-head">
+    <PageSection>
+      <PageSectionHeader>
         <h2 class="page-section-title version-section-title">
           {{ t("versions.sections.components") }}
         </h2>
@@ -601,7 +606,7 @@ function openReleaseNotes(release: GitHubRelease): void {
           width="2"
           :aria-label="t('versions.updates.checking')"
         />
-      </div>
+      </PageSectionHeader>
       <v-alert
         v-if="componentUpdatesError"
         class="component-update-alert"
@@ -621,27 +626,27 @@ function openReleaseNotes(release: GitHubRelease): void {
           </v-btn>
         </template>
       </v-alert>
-      <div
+      <PageSurface
         v-if="snapshotLoading && componentRows.length === 0"
-        class="page-card version-card"
+        class="version-card"
       >
         <div class="version-loading">
           <v-progress-linear indeterminate color="primary" height="5" rounded />
           <div class="page-muted">{{ t("versions.loading") }}</div>
         </div>
-      </div>
+      </PageSurface>
       <EmptyState
         v-else-if="componentRows.length === 0"
         :text="t('versions.components.empty')"
         icon="mdi-puzzle-outline"
       />
       <div v-else class="component-cards">
-        <div
+        <PageSurface
           v-for="row in componentRows"
           :key="row.status.id"
-          class="page-card component-card"
+          class="component-card"
         >
-          <div class="component-card__head page-row">
+          <PageRow class="component-card__head">
             <span class="component-card__name page-anywhere">
               {{ row.status.display_name }}
             </span>
@@ -697,7 +702,7 @@ function openReleaseNotes(release: GitHubRelease): void {
                 </v-chip>
               </template>
             </v-tooltip>
-          </div>
+          </PageRow>
           <div class="component-card__sub page-anywhere">
             {{
               translateDynamicKey(
@@ -707,10 +712,10 @@ function openReleaseNotes(release: GitHubRelease): void {
             }}
           </div>
           <div v-if="row.runtimeRows" class="component-card__runtimes">
-            <div
+            <PageRow
               v-for="runtime in row.runtimeRows"
               :key="runtime.id"
-              class="component-runtime page-row"
+              class="component-runtime"
             >
               <span class="component-runtime__label page-anywhere">
                 {{ runtime.label }}
@@ -743,10 +748,10 @@ function openReleaseNotes(release: GitHubRelease): void {
                     : t("versions.status.notInstalled")
                 }}
               </v-chip>
-            </div>
+            </PageRow>
           </div>
           <DownloadProgressBar :progress="row.progress" />
-          <div class="component-card__actions page-row">
+          <PageRow class="component-card__actions">
             <template v-if="row.componentId">
               <v-btn
                 v-if="!row.status.installed"
@@ -812,7 +817,7 @@ function openReleaseNotes(release: GitHubRelease): void {
                 </v-btn>
               </template>
             </template>
-          </div>
+          </PageRow>
           <div v-if="row.status.id === 'uv'" class="component-card__footer">
             <v-btn
               size="small"
@@ -824,17 +829,17 @@ function openReleaseNotes(release: GitHubRelease): void {
               {{ t("versions.actions.clearUvCache") }}
             </v-btn>
           </div>
-        </div>
+        </PageSurface>
       </div>
-    </section>
+    </PageSection>
 
-    <section class="page-section">
-      <div class="page-section-head">
+    <PageSection>
+      <PageSectionHeader>
         <h2 class="page-section-title version-section-title">
           {{ t("versions.sections.installed") }}
         </h2>
-      </div>
-      <div class="page-card version-card">
+      </PageSectionHeader>
+      <PageSurface class="version-card">
         <div
           v-if="snapshotLoading && installedRows.length === 0"
           class="version-loading"
@@ -848,15 +853,15 @@ function openReleaseNotes(release: GitHubRelease): void {
           icon="mdi-archive-outline"
         />
         <div v-else class="version-rows">
-          <div
+          <PageRow layout="between"
             v-for="row in installedRows"
             :key="row.version.version"
-            class="version-row page-row--between"
+            class="version-row"
           >
             <div class="version-row__main">
-              <div class="version-row__title page-row page-anywhere">
+              <PageRow class="version-row__title page-anywhere">
                 <span>{{ row.version.version }}</span>
-              </div>
+              </PageRow>
               <div class="version-row__instances">
                 <template v-if="row.instances.length > 0">
                   <v-chip
@@ -873,7 +878,7 @@ function openReleaseNotes(release: GitHubRelease): void {
                 </span>
               </div>
             </div>
-            <div class="version-row__actions page-row">
+            <PageRow class="version-row__actions">
               <v-btn
                 size="small"
                 variant="text"
@@ -891,19 +896,19 @@ function openReleaseNotes(release: GitHubRelease): void {
               >
                 {{ t("common.actions.uninstall") }}
               </v-btn>
-            </div>
-          </div>
+            </PageRow>
+          </PageRow>
         </div>
-      </div>
-    </section>
+      </PageSurface>
+    </PageSection>
 
-    <section class="page-section">
-      <div class="page-section-head">
+    <PageSection>
+      <PageSectionHeader>
         <h2 class="page-section-title version-section-title">
           {{ t("versions.sections.available") }}
         </h2>
-      </div>
-      <div class="page-card version-card">
+      </PageSectionHeader>
+      <PageSurface class="version-card">
         <v-alert
           v-if="releasesError"
           class="version-alert"
@@ -942,13 +947,13 @@ function openReleaseNotes(release: GitHubRelease): void {
           icon="mdi-check-circle-outline"
         />
         <div v-else-if="releaseRows.length > 0" class="version-rows">
-          <div
+          <PageRow layout="between"
             v-for="row in releaseRows"
             :key="row.release.tag_name"
-            class="version-row page-row--between"
+            class="version-row"
           >
             <div class="version-row__main">
-              <div class="version-row__title page-row page-anywhere">
+              <PageRow class="version-row__title page-anywhere">
                 <span>{{ row.release.tag_name }}</span>
                 <v-chip
                   v-if="row.release.prerelease"
@@ -966,17 +971,17 @@ function openReleaseNotes(release: GitHubRelease): void {
                 >
                   {{ t("versions.status.installed") }}
                 </v-chip>
-              </div>
+              </PageRow>
               <div class="version-row__sub page-anywhere">
                 {{ row.release.name || row.release.tag_name }}
               </div>
-              <div class="version-row__meta page-row page-muted">
+              <PageRow class="version-row__meta page-muted">
                 <span>{{ formatDateTime(row.release.published_at) }}</span>
                 <span>{{ formatFileSize(row.size) }}</span>
-              </div>
+              </PageRow>
               <DownloadProgressBar :progress="row.progress" />
             </div>
-            <div class="version-row__actions page-row">
+            <PageRow class="version-row__actions">
               <v-btn
                 size="small"
                 variant="text"
@@ -1023,11 +1028,11 @@ function openReleaseNotes(release: GitHubRelease): void {
               >
                 {{ t("common.actions.install") }}
               </v-btn>
-            </div>
-          </div>
+            </PageRow>
+          </PageRow>
         </div>
-      </div>
-    </section>
+      </PageSurface>
+    </PageSection>
 
     <ConfirmDialog
       v-model="confirmOpen"
@@ -1040,7 +1045,7 @@ function openReleaseNotes(release: GitHubRelease): void {
     />
 
     <ReleaseNotesDialog v-model="notesOpen" :release="notesRelease" />
-  </div>
+  </PageShell>
 </template>
 
 <style scoped>

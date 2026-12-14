@@ -1,4 +1,7 @@
 <script setup lang="ts">
+import PageCell from "../../ui/PageCell.vue";
+import PageRow from "../../ui/PageRow.vue";
+import PageSurface from "../../ui/PageSurface.vue";
 import { computed } from "vue";
 import type { DataTableHeader } from "vuetify";
 import { useI18n } from "vue-i18n";
@@ -109,7 +112,7 @@ const headers = computed<DataTableHeader[]>(() => {
 </script>
 
 <template>
-  <div class="page-table-card">
+  <PageSurface kind="table">
     <v-data-table
       v-model="selected"
       :headers="headers"
@@ -125,7 +128,7 @@ const headers = computed<DataTableHeader[]>(() => {
       :no-data-text="t('instances.list.empty')"
     >
       <template #item.name="{ item }">
-        <div class="page-cell instance-name-cell">
+        <PageCell class="instance-name-cell">
           <v-tooltip location="top">
             <template #activator="{ props: tooltipProps }">
               <v-icon
@@ -138,7 +141,7 @@ const headers = computed<DataTableHeader[]>(() => {
             </template>
             {{ ctx.sourceTitleOf(ctx.rowSourceOf(item)) }}
           </v-tooltip>
-          <div class="page-cell">
+          <PageCell>
             <span>{{ item.name }}</span>
             <span
               v-if="item.external && visibleExternalMetaParts(item).length > 0"
@@ -156,8 +159,8 @@ const headers = computed<DataTableHeader[]>(() => {
                 <span>{{ part.text }}</span>
               </template>
             </span>
-          </div>
-        </div>
+          </PageCell>
+        </PageCell>
       </template>
 
       <template #item.state="{ item }">
@@ -169,21 +172,21 @@ const headers = computed<DataTableHeader[]>(() => {
       </template>
 
       <template #item.version="{ item }">
-        <span v-if="item.external" class="page-cell page-muted">—</span>
-        <span v-else class="page-cell page-nums">{{ item.version }}</span>
+        <PageCell as="span" v-if="item.external" class="page-muted">—</PageCell>
+        <PageCell as="span" v-else class="page-nums">{{ item.version }}</PageCell>
       </template>
 
       <template #item.port="{ item }">
-        <span v-if="item.external" class="page-cell page-nums">{{
+        <PageCell as="span" v-if="item.external" class="page-nums">{{
           externalRunningPort(item) ?? "—"
-        }}</span>
-        <span v-else class="page-cell page-nums">{{
+        }}</PageCell>
+        <PageCell as="span" v-else class="page-nums">{{
           item.state === "running" ? item.port : item.configured_port
-        }}</span>
+        }}</PageCell>
       </template>
 
       <template #item.actions="{ item }">
-        <div class="instance-actions page-row">
+        <PageRow class="instance-actions">
           <InstanceRowActions
             :row="item"
             :ctx="ctx"
@@ -206,10 +209,10 @@ const headers = computed<DataTableHeader[]>(() => {
             @open-external-webui="(externalRow) => emit('openExternalWebui', externalRow)"
             @open-external-in-browser="(externalRow) => emit('openExternalInBrowser', externalRow)"
           />
-        </div>
+        </PageRow>
       </template>
     </v-data-table>
-  </div>
+  </PageSurface>
 </template>
 
 <style scoped>

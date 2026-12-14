@@ -8,11 +8,9 @@
       @click="toggleExpanded"
     >
       <slot name="label" :expanded="isExpanded" />
-      <ChevronRight
+      <ProcessChevron
         :size="22"
-        class="process-chevron"
-        :class="{ 'is-expanded': isExpanded }"
-        aria-hidden="true"
+        :expanded="isExpanded"
       />
     </button>
     <transition name="tool-call-fade">
@@ -28,9 +26,8 @@
 </template>
 
 <script setup>
+import ProcessChevron from "@/components/shared/ProcessChevron.vue";
 import { ref } from "vue";
-import { ChevronRight } from "@lucide/vue";
-import "@/components/chat/message_list_comps/processCollapse.css";
 
 const props = defineProps({
   isDark: {

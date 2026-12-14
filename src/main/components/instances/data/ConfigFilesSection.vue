@@ -1,4 +1,7 @@
 <script setup lang="ts">
+import PageCell from "../../ui/PageCell.vue";
+import PageRow from "../../ui/PageRow.vue";
+import PageSurface from "../../ui/PageSurface.vue";
 import { useI18n } from "vue-i18n";
 import EmptyState from "../../common/EmptyState.vue";
 import type { InstanceConfigFile } from "../../../types/instanceData";
@@ -31,7 +34,7 @@ function modifiedLabel(file: InstanceConfigFile): string {
       :text="t('instanceData.configFiles.empty')"
       icon="mdi-file-cog-outline"
     />
-    <div v-else class="page-table-card">
+    <PageSurface kind="table" v-else>
       <div
         v-for="file in files"
         :key="file.name"
@@ -42,7 +45,7 @@ function modifiedLabel(file: InstanceConfigFile): string {
         @click="emit('select', file.name)"
         @keydown.enter.prevent="emit('select', file.name)"
       >
-        <div class="page-cell config-file__body">
+        <PageCell class="config-file__body">
           <span class="config-file__name page-mono page-anywhere">
             {{ file.name }}
           </span>
@@ -51,8 +54,8 @@ function modifiedLabel(file: InstanceConfigFile): string {
             <span aria-hidden="true">·</span>
             {{ modifiedLabel(file) }}
           </span>
-        </div>
-        <div class="page-row config-file__actions">
+        </PageCell>
+        <PageRow class="config-file__actions">
           <v-tooltip location="top">
             <template #activator="{ props: tooltipProps }">
               <v-btn
@@ -79,9 +82,9 @@ function modifiedLabel(file: InstanceConfigFile): string {
             </template>
             {{ t("instanceData.copy.title") }}
           </v-tooltip>
-        </div>
+        </PageRow>
       </div>
-    </div>
+    </PageSurface>
   </div>
 </template>
 

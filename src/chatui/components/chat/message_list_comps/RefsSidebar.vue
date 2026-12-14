@@ -1,6 +1,6 @@
 <!-- Ported from AstrBot dashboard (MIT, CodedThemes); see src/chatui/LICENSE. -->
 <template>
-  <transition name="chat-panel">
+  <ChatPanelTransition>
     <div v-if="isOpen" class="refs-sidebar chat-side-panel">
       <div class="sidebar-header">
         <h3 class="sidebar-title">{{ tm("refs.title") }}</h3>
@@ -48,11 +48,10 @@
         </div>
       </div>
     </div>
-  </transition>
+  </ChatPanelTransition>
 </template>
 
 <script>
-import "@/components/chat/chatPanelTransition.css";
 import { useModuleI18n } from "@/i18n/composables";
 import { openExternalUrl } from "../../../../main/services/app";
 import { showErrorToast } from "../../../../main/stores/toast";

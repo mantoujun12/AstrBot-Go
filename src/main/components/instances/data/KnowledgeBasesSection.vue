@@ -1,4 +1,6 @@
 <script setup lang="ts">
+import PageRow from "../../ui/PageRow.vue";
+import PageSurface from "../../ui/PageSurface.vue";
 import { computed } from "vue";
 import { useI18n } from "vue-i18n";
 import type { DataTableHeader } from "vuetify";
@@ -75,7 +77,7 @@ const headers = computed<DataTableHeader[]>(() => [
     >
       <p>{{ t("instanceData.knowledgeBases.emptyHint") }}</p>
     </EmptyState>
-    <div v-else class="page-table-card">
+    <PageSurface kind="table" v-else>
       <v-data-table
         :headers="headers"
         :items="kbs"
@@ -102,7 +104,7 @@ const headers = computed<DataTableHeader[]>(() => [
         </template>
 
         <template #item.actions="{ item }">
-          <div class="page-row knowledge-bases__row-actions">
+          <PageRow class="knowledge-bases__row-actions">
             <v-tooltip location="top">
               <template #activator="{ props: tooltipProps }">
                 <v-btn
@@ -118,10 +120,10 @@ const headers = computed<DataTableHeader[]>(() => [
               </template>
               {{ t("common.actions.delete") }}
             </v-tooltip>
-          </div>
+          </PageRow>
         </template>
       </v-data-table>
-    </div>
+    </PageSurface>
   </div>
 </template>
 

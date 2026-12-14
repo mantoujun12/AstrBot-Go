@@ -1,6 +1,6 @@
 <!-- Ported from AstrBot dashboard (MIT, CodedThemes); see src/chatui/LICENSE. -->
 <template>
-  <transition name="chat-panel">
+  <ChatPanelTransition>
     <aside v-if="modelValue && thread" class="thread-panel chat-side-panel">
       <div class="thread-panel-header">
         <div class="thread-panel-title">{{ tm("thread.title") }}</div>
@@ -53,11 +53,11 @@
         </v-btn>
       </form>
     </aside>
-  </transition>
+  </ChatPanelTransition>
 </template>
 
 <script setup lang="ts">
-import "@/components/chat/chatPanelTransition.css";
+import ChatPanelTransition from "@/components/shared/ChatPanelTransition.vue";
 import { nextTick, provide, ref, watch } from "vue";
 import { streamViewAction, viewActionKey, workbenchKey } from "@/utils/chatViews";
 import { chatApi } from "@/api/v1";

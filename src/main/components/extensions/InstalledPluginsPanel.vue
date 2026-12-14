@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import PluginCard from "./PluginCard.vue";
 import { computed, ref, watch } from "vue";
 import { useI18n } from "vue-i18n";
 import ConfirmDialog from "../common/ConfirmDialog.vue";
@@ -212,33 +213,32 @@ watch(
         icon="mdi-magnify"
       />
       <div v-else class="installed-plugins__grid">
-        <article
+        <PluginCard
           v-for="plugin in filtered"
           :key="plugin.dir_name"
-          class="plugin-card page-card"
+          :title="plugin.name"
+          :title-tooltip="plugin.name"
+          :author="plugin.author || plugin.dir_name"
+          :description="plugin.desc"
         >
-          <div class="plugin-card__head">
+          <template #logo>
             <img :src="faviconUrl" alt="" class="plugin-card__logo" />
-            <div class="plugin-card__heading">
-              <div class="plugin-card__title-row">
-                <p class="plugin-card__title" :title="plugin.name">{{ plugin.name }}</p>
-                <span v-if="plugin.version" class="plugin-card__version">
-                  v{{ plugin.version }}
-                </span>
-                <v-chip
-                  v-if="plugin.astrbot_version"
-                  size="x-small"
-                  variant="tonal"
-                  color="warning"
-                  :title="t('plugins.requiresVersion')"
-                >
-                  AstrBot {{ plugin.astrbot_version }}
-                </v-chip>
-              </div>
-              <p class="plugin-card__author">
-                {{ plugin.author || plugin.dir_name }}
-              </p>
-            </div>
+          </template>
+          <template #badges>
+              <span v-if="plugin.version" class="plugin-card__version">
+                v{{ plugin.version }}
+              </span>
+              <v-chip
+                v-if="plugin.astrbot_version"
+                size="x-small"
+                variant="tonal"
+                color="warning"
+                :title="t('plugins.requiresVersion')"
+              >
+                AstrBot {{ plugin.astrbot_version }}
+              </v-chip>
+          </template>
+          <template #control>
             <v-switch
               :model-value="plugin.enabled"
               inset
@@ -250,10 +250,8 @@ watch(
               :aria-label="t('plugins.toggleAria', { name: plugin.name })"
               @update:model-value="(value: unknown) => togglePlugin(plugin, value === true)"
             />
-          </div>
-          <p class="plugin-card__desc">{{ plugin.desc || "—" }}</p>
-          <div class="plugin-card__actions">
-            <v-spacer />
+          </template>
+          <template #actions>
             <v-tooltip v-if="plugin.repo" location="top">
               <template #activator="{ props: tooltipProps }">
                 <v-btn
@@ -299,8 +297,8 @@ watch(
               </template>
               {{ t("plugins.uninstall") }}
             </v-tooltip>
-          </div>
-        </article>
+          </template>
+        </PluginCard>
       </div>
     </template>
 

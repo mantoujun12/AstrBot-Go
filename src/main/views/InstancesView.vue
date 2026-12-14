@@ -1,4 +1,7 @@
 <script setup lang="ts">
+import PageRow from "../components/ui/PageRow.vue";
+import PageShell from "../components/ui/PageShell.vue";
+import PageSurface from "../components/ui/PageSurface.vue";
 import { computed, onMounted, ref, watch } from "vue";
 import { useRouter } from "vue-router";
 import { useI18n } from "vue-i18n";
@@ -1246,7 +1249,7 @@ const rowContext = computed<InstanceRowContext>(() => ({
 </script>
 
 <template>
-  <div class="page-shell">
+  <PageShell>
     <PageHeader :title="t('instances.title')">
       <template #actions>
         <v-btn
@@ -1330,9 +1333,9 @@ const rowContext = computed<InstanceRowContext>(() => ({
       </div>
     </v-alert>
 
-    <div
+    <PageRow layout="center"
       v-if="(snapshot === null && !error) || (instanceRows.length === 0 && discoveryLoading)"
-      class="instances-state page-center"
+      class="instances-state"
     >
       <v-progress-circular
         indeterminate
@@ -1340,11 +1343,10 @@ const rowContext = computed<InstanceRowContext>(() => ({
         size="32"
         :aria-label="t('instances.loading')"
       />
-    </div>
+    </PageRow>
 
-    <div
+    <PageSurface kind="table"
       v-else-if="snapshot !== null && instanceRows.length === 0 && !discoveryLoading"
-      class="page-table-card"
     >
       <EmptyState :text="t('instances.list.empty')" icon="mdi-server-plus-outline">
         <v-btn
@@ -1357,11 +1359,10 @@ const rowContext = computed<InstanceRowContext>(() => ({
           {{ t("instances.actions.create") }}
         </v-btn>
       </EmptyState>
-    </div>
+    </PageSurface>
 
-    <div
+    <PageSurface kind="table"
       v-else-if="snapshot !== null && filteredRows.length === 0"
-      class="page-table-card"
     >
       <EmptyState
         :text="t('instances.list.emptyFiltered')"
@@ -1371,7 +1372,7 @@ const rowContext = computed<InstanceRowContext>(() => ({
           {{ t("instances.list.clearFilters") }}
         </v-btn>
       </EmptyState>
-    </div>
+    </PageSurface>
 
     <InstanceTable
       v-else-if="viewMode === 'table'"
@@ -1517,7 +1518,7 @@ const rowContext = computed<InstanceRowContext>(() => ({
       :message="activeTaskMessage"
       :progress="activeTaskProgress"
     />
-  </div>
+  </PageShell>
 </template>
 
 <style scoped>

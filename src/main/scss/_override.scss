@@ -58,12 +58,6 @@ html {
   }
 }
 
-.no-spacer {
-  .v-list-item__spacer {
-    display: none !important;
-  }
-}
-
 @keyframes progress-circular-rotate {
   100% {
     transform: rotate(270deg);

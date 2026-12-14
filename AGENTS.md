@@ -85,7 +85,20 @@ cargo clippy --all-targets -- -D warnings
 - **Do not add unnecessary literary copy or sentences to the WebUI.**
 - **Minimize explanatory text, especially in UI titles.**
 
+<!-- coderabbit-ai-generated:v1 -->
+
+<!-- coderabbit-ai-generated-section:v1:37a8a1edf55db89b1e84d52b43ff0ffe03d1211551322c062961fba3aa83abb0 -->
+
+### Shared UI and Styles
+
+- Reuse the launcher primitives in `src/main/components/ui/`, the shared components in `src/main/components/common/`, and the chat primitives in `src/chatui/components/shared/`. When multiple features need the same UI, put its markup and styling in a shared component. Keep state, domain data, i18n and service calls with the feature; pass presentation data by props and use slots for feature actions.
+- Keep styles used by one component scoped to that component. Use the existing theme tokens and Vuetify overrides for global defaults. Keep platform styles, styles for generated content, and styles that target teleported elements at their existing boundaries. When a shared stylesheet must stay global, load it at the original point in the cascade and keep selectors tied to the owning components.
+- Before removing a selector, check static and dynamic class names, transitions and keyframes, generated Markdown and HTML, Vuetify output, and all window entry points. Remove unused classes and duplicate declarations when their use and cascade are understood.
+- A style refactor must preserve DOM semantics, events, focus, keyboard behavior and computed appearance. Compare before and after screenshots of affected routes and states at the same viewport and theme. Check both light and dark themes, narrow windows and overlays where applicable, and disclose any native states the browser preview cannot verify.
+
 ### Vuetify Control Conventions
+
+<!-- /coderabbit-ai-generated:v1 -->
 
 Shared control styling lives in `src/main/styles/controls.css` and `src/main/scss/components/`. Do not patch the same problem locally in one component when it applies to every instance of a control.
 

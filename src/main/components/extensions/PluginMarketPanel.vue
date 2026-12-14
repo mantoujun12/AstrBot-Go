@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import PluginCard from "./PluginCard.vue";
 import { computed, onBeforeUnmount, ref, watch } from "vue";
 import { useI18n } from "vue-i18n";
 import ConfirmDialog from "../common/ConfirmDialog.vue";
@@ -305,12 +306,14 @@ void load();
     />
     <template v-else>
       <div class="plugin-market__grid">
-        <article
+        <PluginCard
           v-for="item in items"
           :key="item.plugin_id"
-          class="plugin-card page-card"
+          :title="pluginTitle(item)"
+          :author="item.author"
+          :description="item.description"
         >
-          <div class="plugin-card__head">
+          <template #logo>
             <img
               v-if="item.logo_url"
               :src="item.logo_url"
@@ -325,23 +328,18 @@ void load();
               alt=""
               class="plugin-card__logo"
             />
-            <div class="plugin-card__heading">
-              <div class="plugin-card__title-row">
-                <p class="plugin-card__title">{{ pluginTitle(item) }}</p>
-                <v-chip
-                  v-if="item.official"
-                  size="x-small"
-                  variant="tonal"
-                  color="primary"
-                >
-                  {{ t("plugins.official") }}
-                </v-chip>
-              </div>
-              <p class="plugin-card__author">{{ item.author }}</p>
-            </div>
-          </div>
-          <p class="plugin-card__desc">{{ item.description || "—" }}</p>
-          <div class="plugin-card__meta">
+          </template>
+          <template #badges>
+              <v-chip
+                v-if="item.official"
+                size="x-small"
+                variant="tonal"
+                color="primary"
+              >
+                {{ t("plugins.official") }}
+              </v-chip>
+          </template>
+          <template #meta>
             <span
               class="page-nums plugin-card__stat"
               :title="t('plugins.downloads', { count: formatCount(item.downloads) })"
@@ -368,9 +366,8 @@ void load();
             >
               {{ item.astrbot_version }}
             </v-chip>
-          </div>
-          <div class="plugin-card__actions">
-            <v-spacer />
+          </template>
+          <template #actions>
             <v-btn
               v-if="item.repository_url"
               variant="tonal"
@@ -406,8 +403,8 @@ void load();
             <v-btn v-else color="success" variant="flat" size="small" disabled>
               {{ t("plugins.installed") }}
             </v-btn>
-          </div>
-        </article>
+          </template>
+        </PluginCard>
       </div>
       <div v-if="totalPages > 1" class="plugin-market__pagination">
         <v-pagination

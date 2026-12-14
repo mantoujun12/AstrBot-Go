@@ -1,3 +1,5 @@
+/* Shared launcher primitives. Loaded before view styles by main.ts. */
+
 .page-shell {
   width: 100%;
   max-width: 1560px;
@@ -11,14 +13,11 @@
   flex-wrap: wrap;
 }
 
-.page-card {
+.page-card,
+.page-table-card {
   border: 1px solid rgba(var(--v-theme-on-surface), 0.1);
   border-radius: var(--astrbot-radius-card);
   background: rgb(var(--v-theme-surface));
-}
-
-.page-card--padded {
-  padding: 20px;
 }
 
 .page-section {
@@ -64,9 +63,6 @@
 
 .page-table-card {
   overflow: hidden;
-  border: 1px solid rgba(var(--v-theme-on-surface), 0.1);
-  border-radius: var(--astrbot-radius-card);
-  background: rgb(var(--v-theme-surface));
 }
 
 @media (max-width: 1080px) {
@@ -85,7 +81,8 @@
   justify-content: center;
 }
 
-.page-row {
+.page-row,
+.page-row--between {
   display: flex;
   align-items: center;
   flex-wrap: wrap;
@@ -99,10 +96,7 @@
 }
 
 .page-row--between {
-  display: flex;
-  align-items: center;
   justify-content: space-between;
-  flex-wrap: wrap;
 }
 
 .page-mono {
