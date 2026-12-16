@@ -49,6 +49,7 @@ func main() {
 	app = application.New(application.Options{
 		OnShutdown: func() {
 			processManager.Shutdown()
+			instanceService.ShutdownWebuiProxy()
 		},
 		Name:        "AstrBot Go",
 		Description: "Desktop launcher for AstrBot",

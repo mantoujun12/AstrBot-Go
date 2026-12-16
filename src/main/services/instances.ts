@@ -12,6 +12,7 @@ import {
   ClearPycache,
   CreateInstance,
   DeleteInstance,
+  GetWebuiProxyUrl,
   OpenInstanceCoreFolder,
   RebuildInstanceManifest,
   RepairInstance,
@@ -144,4 +145,8 @@ export function saveInstanceSourceEnabled(
 
 export function saveInstanceScanPaths(paths: string[]): Promise<string[]> {
   return SaveInstanceScanPaths(paths).then((saved) => saved ?? []);
+}
+
+export function getWebuiProxyUrl(instanceId: string): Promise<string> {
+	return GetWebuiProxyUrl(instanceId);
 }

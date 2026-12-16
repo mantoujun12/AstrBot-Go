@@ -8,6 +8,7 @@ import { translateDynamicKey } from "../i18n/dynamic";
 import { openExternalUrl } from "../services/app";
 import { isWebuiManualLoginRequired } from "../services/errors";
 import {
+  getWebuiProxyUrl,
   getWebuiSession,
   openInstanceCoreFolder,
   restartInstance,
@@ -107,9 +108,11 @@ const lifecycleBusy = computed(
   () => startBusy.value || stopBusy.value || restartBusy.value,
 );
 
-const webuiUrl = computed(() =>
+const proxyUrl = ref("");
+const directWebuiUrl = computed(() =>
   instance.value ? instanceWebuiUrl(instance.value) : "",
 );
+const webuiUrl = computed(() => proxyUrl.value || directWebuiUrl.value);
 
 const showIframe = computed(
   () =>
@@ -159,7 +162,8 @@ async function injectWebuiSession(): Promise<void> {
     return;
   }
   try {
-    const frameOrigin = instanceWebuiSessionOrigin(target);
+    const proxyOrigin = proxyUrl.value ? new URL(proxyUrl.value).origin : null;
+    const frameOrigin = proxyOrigin ?? instanceWebuiSessionOrigin(target);
     if (frameOrigin === null) {
       return;
     }
@@ -259,15 +263,38 @@ async function openCoreFolder(): Promise<void> {
 }
 
 async function openInBrowser(): Promise<void> {
-  if (!webuiUrl.value) {
+  if (!directWebuiUrl.value) {
     return;
   }
   try {
-    await openExternalUrl(webuiUrl.value);
+    await openExternalUrl(directWebuiUrl.value);
   } catch (cause) {
     showErrorToast(cause);
   }
 }
+
+watch(
+  () =>
+    instance.value && showIframe.value
+      ? `${instance.value.id}|${instance.value.state}|${instance.value.port}|${instance.value.configured_port}|${instance.value.configured_host}`
+      : "",
+  async (key) => {
+    proxyUrl.value = "";
+    if (!key || !instance.value) {
+      return;
+    }
+    const id = instance.value.id;
+    try {
+      const url = await getWebuiProxyUrl(id);
+      if (instance.value?.id === id && showIframe.value) {
+        proxyUrl.value = url;
+      }
+    } catch {
+      proxyUrl.value = "";
+    }
+  },
+  { immediate: true },
+);
 
 watch(
   () => (showIframe.value ? webuiUrl.value : ""),

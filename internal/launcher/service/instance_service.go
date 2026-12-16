@@ -22,6 +22,7 @@ import (
 	"github.com/mantoujun12/AstrBot-Go/internal/launcher/process"
 	"github.com/mantoujun12/AstrBot-Go/internal/launcher/proxy"
 	"github.com/mantoujun12/AstrBot-Go/internal/launcher/tasks"
+	"github.com/mantoujun12/AstrBot-Go/internal/launcher/webuiproxy"
 )
 
 func instanceTaskSpec(kind tasks.TaskKind, titleKey, instanceID string) tasks.TaskSpec {
@@ -45,13 +46,14 @@ func instanceTaskSpec(kind tasks.TaskKind, titleKey, instanceID string) tasks.Ta
 // InstanceService exposes instance record and lifecycle operations to the
 // frontend.
 type InstanceService struct {
-	process *process.ProcessManager
+	process    *process.ProcessManager
+	webuiProxy *webuiproxy.Manager
 }
 
 // NewInstanceService creates the instance service backed by the shared
 // process manager.
 func NewInstanceService(manager *process.ProcessManager) *InstanceService {
-	return &InstanceService{process: manager}
+	return &InstanceService{process: manager, webuiProxy: webuiproxy.NewManager()}
 }
 
 // CreateInstance registers a new instance record and creates its directory.
@@ -678,4 +680,38 @@ func (s *InstanceService) InstallInstanceSkillZip(instanceID string, request ins
 		return nil, err
 	}
 	return instance.InstallSkillZip(dataDir, request)
+}
+
+// GetWebuiProxyUrl returns the loopback proxy URL for a hosted WebUI with the
+// per-frame shortcut/session bridge scripts injected into HTML documents.
+func (s *InstanceService) GetWebuiProxyUrl(instanceID string) (string, error) {
+	if err := instance.ValidateInstanceID(instanceID); err != nil {
+		return "", err
+	}
+	manifest, err := config.LoadManifest()
+	if err != nil {
+		return "", err
+	}
+	record, ok := manifest.Instances[instanceID]
+	if !ok {
+		return "", apperr.InstanceNotFound(instanceID)
+	}
+	host := instance.NormalizeInstanceHost(record.Host)
+	port := record.Port
+	if s.process != nil {
+		if info, found := s.process.GetRuntimeInfo()[instanceID]; found && info.Kind == process.RuntimeLive && info.Port != 0 {
+			port = info.Port
+		}
+	}
+	if s.webuiProxy == nil {
+		s.webuiProxy = webuiproxy.NewManager()
+	}
+	return s.webuiProxy.Ensure(instanceID, host, port)
+}
+
+// ShutdownWebuiProxy stops all embedded WebUI proxies during app shutdown.
+func (s *InstanceService) ShutdownWebuiProxy() {
+	if s.webuiProxy != nil {
+		s.webuiProxy.Shutdown()
+	}
 }
