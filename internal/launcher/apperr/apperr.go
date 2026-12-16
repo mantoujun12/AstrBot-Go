@@ -84,6 +84,53 @@ func (c Code) String() string {
 	}
 }
 
+// Kind returns the snake_case kind name used in the frontend task error
+// contract.
+func (c Code) Kind() string {
+	switch c {
+	case CodeInstanceNotFound:
+		return "instance_not_found"
+	case CodeInstanceRunning:
+		return "instance_running"
+	case CodeInstanceNotRunning:
+		return "instance_not_running"
+	case CodeVersionNotFound:
+		return "version_not_found"
+	case CodeVersionInUse:
+		return "version_in_use"
+	case CodeDownloadCancelled:
+		return "download_cancelled"
+	case CodeConfig:
+		return "config"
+	case CodeIo:
+		return "io"
+	case CodeNetwork:
+		return "network"
+	case CodePython:
+		return "python"
+	case CodePythonNotInstalled:
+		return "python_not_installed"
+	case CodeProcess:
+		return "process"
+	case CodePortOccupied:
+		return "port_occupied"
+	case CodeStartupTimeout:
+		return "startup_timeout"
+	case CodeProcessLocking:
+		return "process_locking"
+	case CodeInvalidHost:
+		return "invalid_host"
+	case CodeBackup:
+		return "backup"
+	case CodeGitHub:
+		return "github"
+	case CodeLauncherUpdate:
+		return "launcher_update"
+	default:
+		return "other"
+	}
+}
+
 // Error is an application error that can be serialized for the frontend.
 type Error struct {
 	code    Code

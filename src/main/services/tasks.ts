@@ -1,4 +1,11 @@
-import { invoke } from "@tauri-apps/api/core";
+import {
+  CancelTask,
+  ClearFinishedTasks,
+  ListTasks,
+  PauseTask,
+  RemoveTask,
+  ResumeTask,
+} from "../../bindings/github.com/mantoujun12/AstrBot-Go/internal/launcher/service/taskservice.js";
 import type { TaskKind, TaskRecord, TaskStatus } from "../types/launcher";
 
 function isRecord(value: unknown): value is Record<string, unknown> {
@@ -79,7 +86,7 @@ export function toTaskRecord(value: unknown): TaskRecord | null {
 }
 
 export async function listTasks(): Promise<TaskRecord[]> {
-  const records = await invoke<unknown>("list_tasks");
+  const records = await ListTasks();
   if (!Array.isArray(records)) {
     throw new Error("Invalid task list response");
   }
@@ -89,21 +96,21 @@ export async function listTasks(): Promise<TaskRecord[]> {
 }
 
 export function cancelTask(taskId: string): Promise<void> {
-  return invoke("cancel_task", { taskId });
+  return CancelTask(taskId);
 }
 
 export function pauseTask(taskId: string): Promise<void> {
-  return invoke("pause_task", { taskId });
+  return PauseTask(taskId);
 }
 
 export function resumeTask(taskId: string): Promise<void> {
-  return invoke("resume_task", { taskId });
+  return ResumeTask(taskId);
 }
 
 export function removeTask(taskId: string): Promise<void> {
-  return invoke("remove_task", { taskId });
+  return RemoveTask(taskId);
 }
 
 export function clearFinishedTasks(): Promise<void> {
-  return invoke("clear_finished_tasks");
+  return ClearFinishedTasks();
 }

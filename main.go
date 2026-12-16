@@ -45,6 +45,8 @@ func main() {
 		Services: []application.Service{
 			application.NewService(&service.ConfigService{}),
 			application.NewService(&service.ComponentService{}),
+			application.NewService(&service.TaskService{}),
+			application.NewService(&service.LogService{}),
 			application.NewService(service.NewAppService(processManager)),
 			application.NewService(service.NewInstanceService(processManager)),
 			application.NewService(service.NewDataDirService(processManager)),

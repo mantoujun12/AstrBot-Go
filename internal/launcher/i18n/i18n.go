@@ -553,6 +553,132 @@ func (l Locale) BackupCorruptedPlaceholder() string {
 	}
 }
 
+// TaskCancelled reports that a task was cancelled by the user.
+func (l Locale) TaskCancelled() string {
+	switch l {
+	case ZhCn:
+		return "任务已取消"
+	case RuRu:
+		return "Задача отменена"
+	case JaJp:
+		return "タスクはキャンセルされました"
+	default:
+		return "The task was cancelled"
+	}
+}
+
+// TaskAlreadyActive reports that a task with the same target is active.
+func (l Locale) TaskAlreadyActive() string {
+	switch l {
+	case ZhCn:
+		return "该任务已在进行中"
+	case RuRu:
+		return "Эта задача уже выполняется"
+	case JaJp:
+		return "このタスクはすでに実行中です"
+	default:
+		return "This task is already in progress"
+	}
+}
+
+// TaskNotFound reports that a task id was not found.
+func (l Locale) TaskNotFound() string {
+	switch l {
+	case ZhCn:
+		return "任务不存在"
+	case RuRu:
+		return "Задача не существует"
+	case JaJp:
+		return "タスクが存在しません"
+	default:
+		return "The task does not exist"
+	}
+}
+
+// TaskStillRunning reports that an active task cannot be removed.
+func (l Locale) TaskStillRunning() string {
+	switch l {
+	case ZhCn:
+		return "任务仍在运行"
+	case RuRu:
+		return "Задача всё ещё выполняется"
+	case JaJp:
+		return "タスクはまだ実行中です"
+	default:
+		return "The task is still running"
+	}
+}
+
+// TaskNotRunning reports that no active task runtime exists for the id.
+func (l Locale) TaskNotRunning() string {
+	switch l {
+	case ZhCn:
+		return "没有正在运行的任务"
+	case RuRu:
+		return "Нет выполняющихся задач"
+	case JaJp:
+		return "実行中のタスクはありません"
+	default:
+		return "No task is running"
+	}
+}
+
+// TaskNotCancellable reports that the task does not support cancellation.
+func (l Locale) TaskNotCancellable() string {
+	switch l {
+	case ZhCn:
+		return "该任务不支持取消"
+	case RuRu:
+		return "Эту задачу нельзя отменить"
+	case JaJp:
+		return "このタスクはキャンセルできません"
+	default:
+		return "This task cannot be cancelled"
+	}
+}
+
+// TaskNotPausable reports that the task does not support pausing.
+func (l Locale) TaskNotPausable() string {
+	switch l {
+	case ZhCn:
+		return "该任务不支持暂停"
+	case RuRu:
+		return "Эту задачу нельзя приостановить"
+	case JaJp:
+		return "このタスクは一時停止できません"
+	default:
+		return "This task cannot be paused"
+	}
+}
+
+// TaskPauseNotRunning reports that only a running task can be paused.
+func (l Locale) TaskPauseNotRunning() string {
+	switch l {
+	case ZhCn:
+		return "只有运行中的任务可以暂停"
+	case RuRu:
+		return "Приостановить можно только выполняющуюся задачу"
+	case JaJp:
+		return "実行中のタスクのみ一時停止できます"
+	default:
+		return "Only a running task can be paused"
+	}
+}
+
+// TaskResumeNotPaused reports that only a paused task can be resumed.
+func (l Locale) TaskResumeNotPaused() string {
+	switch l {
+	case ZhCn:
+		return "只有已暂停的任务可以继续"
+	case RuRu:
+		return "Возобновить можно только приостановленную задачу"
+	case JaJp:
+		return "一時停止中のタスクのみ再開できます"
+	default:
+		return "Only a paused task can be resumed"
+	}
+}
+
 // localeFromTag maps an OS locale tag onto a supported locale.
 func localeFromTag(tag string) Locale {
 	normalized := strings.ToLower(strings.TrimSpace(tag))

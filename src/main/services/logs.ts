@@ -1,5 +1,6 @@
 import { invoke } from "@tauri-apps/api/core";
 import { save } from "@tauri-apps/plugin-dialog";
+import { GetInstanceLogs } from "../../bindings/github.com/mantoujun12/AstrBot-Go/internal/launcher/service/logservice.js";
 import { i18n } from "../i18n";
 import type { DiagnosticsSummary, LogEntry } from "../types/launcher";
 import { toLogEntry } from "./events";
@@ -9,10 +10,7 @@ export async function getInstanceLogs(
   source: string,
   tailLines: number,
 ): Promise<LogEntry[]> {
-  const raw = await invoke<unknown>("get_instance_logs", {
-    source,
-    tailLines,
-  });
+  const raw = await GetInstanceLogs(source, tailLines);
   if (!Array.isArray(raw)) {
     return [];
   }
