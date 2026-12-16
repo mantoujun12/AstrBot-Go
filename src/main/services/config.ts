@@ -1,4 +1,3 @@
-import { invoke } from "@tauri-apps/api/core";
 import type {
   LanguagePreference,
   ReduceMotionPreference,
@@ -17,6 +16,7 @@ import {
   SaveGitHubProxy,
   SaveIgnoreExternalPath,
   SaveIgnoredLauncherVersion,
+  SaveLanguagePreference,
   SaveLockCheckExtensionWhitelist,
   SaveNodejsMirror,
   SaveNotificationAlertsEnabled,
@@ -75,7 +75,7 @@ export function saveUseUvForDeps(useUvForDeps: boolean): Promise<void> {
 export function saveLanguagePreference(
   languagePreference: LanguagePreference,
 ): Promise<void> {
-  return invoke("save_language_preference", { languagePreference });
+  return SaveLanguagePreference(languagePreference);
 }
 
 export function saveNodejsMirror(nodejsMirror: string): Promise<void> {

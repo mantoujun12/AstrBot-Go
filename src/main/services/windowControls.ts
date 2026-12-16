@@ -1,6 +1,5 @@
 import { Window } from "@wailsio/runtime";
 import { ShowMainWindow } from "../../bindings/github.com/mantoujun12/AstrBot-Go/internal/launcher/service/windowservice.js";
-import { invoke } from "@tauri-apps/api/core";
 
 export function minimizeWindow(): Promise<void> {
   return Window.Minimise();
@@ -33,5 +32,5 @@ export function onWindowResize(handler: () => void): Promise<() => void> {
 }
 
 export function showSnapOverlay(): Promise<void> {
-  return invoke("plugin:decorum|show_snap_overlay");
+  return Window.SnapAssist();
 }

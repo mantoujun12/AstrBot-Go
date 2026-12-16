@@ -42,6 +42,9 @@ func main() {
 	backupService := service.NewBackupService(processManager)
 	windowService := service.NewWindowService(processManager)
 	chatService := service.NewChatService(processManager)
+	trayService := service.NewTrayService(processManager, instanceService, windowService)
+	appService := service.NewAppService(processManager)
+	appService.SetSnapshotListener(trayService.SyncFromInstances)
 	var app *application.App
 	app = application.New(application.Options{
 		OnShutdown: func() {
@@ -57,7 +60,8 @@ func main() {
 			application.NewService(&service.ComponentService{}),
 			application.NewService(&service.TaskService{}),
 			application.NewService(&service.LogService{}),
-			application.NewService(service.NewAppService(processManager)),
+			application.NewService(appService),
+			application.NewService(trayService),
 			application.NewService(backupService),
 			application.NewService(instanceService),
 			application.NewService(service.NewSchedulerService(instanceService, backupService)),

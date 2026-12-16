@@ -18,7 +18,6 @@ import { router } from "./router";
 import { applyThemeColors, readStoredThemeColors } from "./theme/customColors";
 import { readCachedTheme } from "./utils/themeCache";
 import { showMainWindow } from "./services/windowControls";
-import { getCurrentWindow } from "@tauri-apps/api/window";
 
 type DesktopPlatform = "macos" | "windows" | "web";
 
@@ -77,10 +76,11 @@ async function revealMainWindowAfterFirstPaint(): Promise<void> {
   // Only the launcher window announces itself; the chat window reuses this
   // entry and must not reveal the main window when it mounts.
   let label = "main";
-  try {
-    label = getCurrentWindow().label;
-  } catch {
-    // Browser preview: no Tauri window, fall through to the harmless error.
+  const hash = window.location.hash;
+  if (hash.startsWith("#/chat")) {
+    label = "chat";
+  } else if (hash.startsWith("#/tray-panel")) {
+    label = "tray-panel";
   }
   if (label !== "main") {
     return;

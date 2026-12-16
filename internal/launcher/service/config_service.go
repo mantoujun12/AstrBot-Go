@@ -395,3 +395,30 @@ func emitPreferencesChanged() {
 		ReduceMotionPreference: stored.ReduceMotionPreference,
 	})
 }
+
+// SaveTrayStyle persists the tray interaction style.
+func (s *ConfigService) SaveTrayStyle(trayStyle string) error {
+	if trayStyle != string(config.TrayStyleNativeMenu) && trayStyle != string(config.TrayStylePanel) {
+		return apperr.Config("invalid tray style: " + trayStyle)
+	}
+	return config.WithConfigMut(func(cfg *config.AppConfig) error {
+		cfg.TrayStyle = config.TrayStyle(trayStyle)
+		return nil
+	})
+}
+
+// SaveLanguagePreference persists the UI language preference and broadcasts it.
+func (s *ConfigService) SaveLanguagePreference(languagePreference string) error {
+	value := config.LanguagePreference(languagePreference)
+	if !value.Valid() {
+		return apperr.Config("invalid language preference: " + languagePreference)
+	}
+	if err := config.WithConfigMut(func(cfg *config.AppConfig) error {
+		cfg.LanguagePreference = value
+		return nil
+	}); err != nil {
+		return err
+	}
+	emitPreferencesChanged()
+	return nil
+}

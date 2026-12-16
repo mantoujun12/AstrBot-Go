@@ -33,13 +33,19 @@ type AppSnapshot struct {
 
 // AppService exposes the initial application snapshot.
 type AppService struct {
-	process *process.ProcessManager
+	process          *process.ProcessManager
+	snapshotListener func([]instance.InstanceStatus)
 }
 
 // NewAppService creates the app service backed by the shared process
 // manager.
 func NewAppService(manager *process.ProcessManager) *AppService {
 	return &AppService{process: manager}
+}
+
+// SetSnapshotListener registers a callback invoked for every runtime snapshot.
+func (s *AppService) SetSnapshotListener(listener func([]instance.InstanceStatus)) {
+	s.snapshotListener = listener
 }
 
 type instancesSnapshotPayload struct {
@@ -59,8 +65,12 @@ func (s *AppService) ServiceStartup(ctx context.Context, options application.Ser
 				slog.Warn("Failed to build instances snapshot for event: " + err.Error())
 				continue
 			}
+			instances := instance.ListInstances(s.process, &manifest)
+			if s.snapshotListener != nil {
+				s.snapshotListener(instances)
+			}
 			events.Emit("instances-snapshot", instancesSnapshotPayload{
-				Instances: instance.ListInstances(s.process, &manifest),
+				Instances: instances,
 			})
 		}
 	}()
