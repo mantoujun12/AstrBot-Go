@@ -24,16 +24,36 @@ type instanceEntry struct {
 	kind slotKind
 }
 
+// restartTracker records crash signals used by auto-restart handling.
+type restartTracker struct {
+	lastExitReason string
+	attempts       uint32
+	completed      uint32
+	cancelled      bool
+}
+
 // ProcessManager tracks per-instance lifecycle and CRUD guard state.
 type ProcessManager struct {
 	mu           sync.Mutex
 	slots        map[string]instanceEntry
+	restarts     map[string]*restartTracker
 	shuttingDown bool
 }
 
 // NewManager creates an empty process manager.
 func NewManager() *ProcessManager {
-	return &ProcessManager{slots: make(map[string]instanceEntry)}
+	return &ProcessManager{
+		slots:    make(map[string]instanceEntry),
+		restarts: make(map[string]*restartTracker),
+	}
+}
+
+// ForgetRestartTracking drops crash signals for an instance that no longer
+// exists.
+func (m *ProcessManager) ForgetRestartTracking(id string) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	delete(m.restarts, id)
 }
 
 // InstanceGuard prevents lifecycle operations on an instance until

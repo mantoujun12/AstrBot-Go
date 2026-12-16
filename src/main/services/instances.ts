@@ -4,7 +4,12 @@ import {
   SaveInstanceSourceEnabled,
 } from "../../bindings/github.com/mantoujun12/AstrBot-Go/internal/launcher/service/configservice.js";
 import {
+  ClearInstanceData,
+  ClearInstanceVenv,
+  ClearPycache,
   CreateInstance,
+  DeleteInstance,
+  OpenInstanceCoreFolder,
   RebuildInstanceManifest,
 } from "../../bindings/github.com/mantoujun12/AstrBot-Go/internal/launcher/service/instanceservice.js";
 import type {
@@ -39,7 +44,7 @@ export function updateInstance(
 }
 
 export function deleteInstance(instanceId: string): Promise<void> {
-  return invoke("delete_instance", { instanceId });
+  return DeleteInstance(instanceId);
 }
 
 export function startInstance(instanceId: string): Promise<number> {
@@ -65,7 +70,7 @@ export function checkInstanceHealth(
 }
 
 export function openInstanceCoreFolder(instanceId: string): Promise<void> {
-  return invoke("open_instance_core_folder", { instanceId });
+  return OpenInstanceCoreFolder(instanceId);
 }
 
 export function checkLock(input: LockCheckInput): Promise<void> {
@@ -80,15 +85,15 @@ export function checkLock(input: LockCheckInput): Promise<void> {
 }
 
 export function clearInstanceData(instanceId: string): Promise<void> {
-  return invoke("clear_instance_data", { instanceId });
+  return ClearInstanceData(instanceId);
 }
 
 export function clearInstanceVenv(instanceId: string): Promise<void> {
-  return invoke("clear_instance_venv", { instanceId });
+  return ClearInstanceVenv(instanceId);
 }
 
 export function clearPycache(instanceId: string): Promise<void> {
-  return invoke("clear_pycache", { instanceId });
+  return ClearPycache(instanceId);
 }
 
 export function repairInstance(

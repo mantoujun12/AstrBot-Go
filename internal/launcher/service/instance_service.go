@@ -1,8 +1,14 @@
 package service
 
 import (
+	"os"
+
+	"github.com/wailsapp/wails/v3/pkg/application"
+
 	"github.com/mantoujun12/AstrBot-Go/internal/launcher/apperr"
+	"github.com/mantoujun12/AstrBot-Go/internal/launcher/i18n"
 	"github.com/mantoujun12/AstrBot-Go/internal/launcher/instance"
+	"github.com/mantoujun12/AstrBot-Go/internal/launcher/paths"
 	"github.com/mantoujun12/AstrBot-Go/internal/launcher/process"
 )
 
@@ -21,6 +27,77 @@ func NewInstanceService(manager *process.ProcessManager) *InstanceService {
 // CreateInstance registers a new instance record and creates its directory.
 func (s *InstanceService) CreateInstance(name, version string, port uint16) error {
 	return instance.CreateInstance(name, version, port)
+}
+
+// DeleteInstance removes an instance record and its files, provided no
+// lifecycle operation is in progress.
+func (s *InstanceService) DeleteInstance(instanceID string) error {
+	guard, err := s.process.AcquireGuard(instanceID)
+	if err != nil {
+		return err
+	}
+	defer guard.Release()
+
+	result := instance.DeleteInstance(instanceID)
+	s.process.ForgetRestartTracking(instanceID)
+	return result
+}
+
+// ClearInstanceData removes an instance's data directory while guarding it
+// against concurrent lifecycle operations.
+func (s *InstanceService) ClearInstanceData(instanceID string) error {
+	guard, err := s.process.AcquireGuard(instanceID)
+	if err != nil {
+		return err
+	}
+	defer guard.Release()
+	return instance.ClearInstanceData(instanceID)
+}
+
+// ClearInstanceVenv removes an instance's virtual environment while guarding
+// it against concurrent lifecycle operations.
+func (s *InstanceService) ClearInstanceVenv(instanceID string) error {
+	guard, err := s.process.AcquireGuard(instanceID)
+	if err != nil {
+		return err
+	}
+	defer guard.Release()
+	return instance.ClearInstanceVenv(instanceID)
+}
+
+// ClearPycache removes Python bytecode caches while guarding the instance
+// against concurrent lifecycle operations.
+func (s *InstanceService) ClearPycache(instanceID string) error {
+	guard, err := s.process.AcquireGuard(instanceID)
+	if err != nil {
+		return err
+	}
+	defer guard.Release()
+	return instance.ClearPycache(instanceID)
+}
+
+// OpenInstanceCoreFolder opens an instance's core directory in the OS file
+// manager.
+func (s *InstanceService) OpenInstanceCoreFolder(instanceID string) error {
+	if err := instance.ValidateInstanceID(instanceID); err != nil {
+		return err
+	}
+	coreDir, err := paths.InstanceCoreDir(instanceID)
+	if err != nil {
+		return apperr.Io(err.Error())
+	}
+	info, err := os.Stat(coreDir)
+	if err != nil || !info.IsDir() {
+		return apperr.Other(i18n.Current().InstanceCoreMissing())
+	}
+	app := application.Get()
+	if app == nil {
+		return apperr.Io("the Wails application is not running")
+	}
+	if err := app.Env.OpenFileManager(coreDir, false); err != nil {
+		return apperr.Io(err.Error())
+	}
+	return nil
 }
 
 // RebuildInstanceManifest rescans the data directory and rewrites the
