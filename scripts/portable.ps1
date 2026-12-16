@@ -29,21 +29,25 @@ if (-not $Target) {
     }
 }
 
-if ($Target -notin @("x86_64-pc-windows-msvc", "aarch64-pc-windows-msvc")) {
-    throw "Unsupported target '$Target'. Expected x86_64-pc-windows-msvc or aarch64-pc-windows-msvc."
+switch ($Target) {
+    "x86_64-pc-windows-msvc" { $arch = "x64"; $goarch = "amd64"; $peMachine = 0x8664 }
+    "aarch64-pc-windows-msvc" { $arch = "arm64"; $goarch = "arm64"; $peMachine = 0xAA64 }
+    default { throw "Unsupported target '$Target'. Expected x86_64-pc-windows-msvc or aarch64-pc-windows-msvc." }
 }
 
-$targetDir = Join-Path $repoRoot "src-tauri/target/$Target/release"
-$exePath = Join-Path $targetDir "astrbot-go.exe"
+# Wails writes every architecture to the same bin/ directory, so the
+# executable is checked by its PE machine type below before packaging.
+$binDir = Join-Path $repoRoot "bin"
+$exePath = Join-Path $binDir "astrbot-go.exe"
 
 if (-not $SkipBuild) {
     Push-Location $repoRoot
     try {
-        # The Tauri 2 CLI has no `--bundles none` value; `--no-bundle` is the
-        # equivalent way to skip bundling.
-        pnpm tauri build --target $Target --no-bundle
+        # wails3 builds the frontend, regenerates bindings, and compiles the
+        # production binary with the embedded frontend assets.
+        wails3 task windows:build "ARCH=$goarch"
         if ($LASTEXITCODE -ne 0) {
-            throw "pnpm tauri build failed with exit code $LASTEXITCODE."
+            throw "wails3 task windows:build failed with exit code $LASTEXITCODE."
         }
     } finally {
         Pop-Location
@@ -51,19 +55,32 @@ if (-not $SkipBuild) {
 }
 
 if (-not (Test-Path $exePath)) {
-    throw "Executable not found: $exePath. Build the app first (omit -SkipBuild) or check the target triple."
+    throw "Executable not found: $exePath. Build the app first (omit -SkipBuild) or check the target."
+}
+
+$stream = [System.IO.File]::OpenRead($exePath)
+try {
+    $reader = New-Object System.IO.BinaryReader($stream)
+    $stream.Seek(0x3C, [System.IO.SeekOrigin]::Begin) | Out-Null
+    $peOffset = $reader.ReadInt32()
+    $stream.Seek($peOffset + 4, [System.IO.SeekOrigin]::Begin) | Out-Null
+    $machine = $reader.ReadUInt16()
+} finally {
+    $stream.Dispose()
+}
+if ($machine -ne $peMachine) {
+    throw ("Executable {0} has PE machine 0x{1:X4}, expected {2} (0x{3:X4}). Rebuild without -SkipBuild." -f $exePath, $machine, $arch, $peMachine)
 }
 
 if (-not $Version) {
-    $conf = Get-Content (Join-Path $repoRoot "src-tauri/tauri.conf.json") -Raw | ConvertFrom-Json
-    $Version = $conf.version
+    $pkg = Get-Content (Join-Path $repoRoot "package.json") -Raw | ConvertFrom-Json
+    $Version = $pkg.version
     if (-not $Version) {
-        throw "Could not read 'version' from src-tauri/tauri.conf.json. Pass -Version explicitly."
+        throw "Could not read 'version' from package.json. Pass -Version explicitly."
     }
 }
 
-$arch = if ($Target -like "x86_64*") { "x64" } else { "arm64" }
-$portableDir = Join-Path $targetDir "portable"
+$portableDir = Join-Path $binDir "portable"
 $zipPath = Join-Path $portableDir "AstrBot-Go_${Version}_${arch}_portable.zip"
 
 if (Test-Path $zipPath) { Remove-Item $zipPath -Force }
