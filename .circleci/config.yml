@@ -5,7 +5,7 @@
 #
 # Path mapping:
 # - Frontend changes run the frontend check.
-# - Backend changes under src-tauri/ run the backend check.
+# - Backend changes under main.go, internal/, build/, or go.mod/go.sum run the backend check.
 # - CircleCI configuration changes run both checks.
 #
 # Documentation:
