@@ -6,12 +6,13 @@
 #
 # Usage:
 #   powershell -NoProfile -ExecutionPolicy Bypass -File scripts/portable.ps1
-#     [-Target <rust-triple>] [-SkipBuild] [-Version <string>]
+#     [-Arch amd64|arm64] [-SkipBuild] [-Version <string>]
 #
 # No third-party dependencies; built-in commands only.
 
 param(
-    [string]$Target,
+    [ValidateSet("amd64", "arm64")]
+    [string]$Arch,
     [switch]$SkipBuild,
     [string]$Version
 )
@@ -20,19 +21,20 @@ $ErrorActionPreference = "Stop"
 
 $repoRoot = Split-Path -Parent $PSScriptRoot
 
-if (-not $Target) {
+if (-not $Arch) {
     # Auto-detect the host architecture.
     if ([System.Runtime.InteropServices.RuntimeInformation]::ProcessArchitecture -eq [System.Runtime.InteropServices.Architecture]::Arm64) {
-        $Target = "aarch64-pc-windows-msvc"
+        $Arch = "arm64"
     } else {
-        $Target = "x86_64-pc-windows-msvc"
+        $Arch = "amd64"
     }
 }
 
-switch ($Target) {
-    "x86_64-pc-windows-msvc" { $arch = "x64"; $goarch = "amd64"; $peMachine = 0x8664 }
-    "aarch64-pc-windows-msvc" { $arch = "arm64"; $goarch = "arm64"; $peMachine = 0xAA64 }
-    default { throw "Unsupported target '$Target'. Expected x86_64-pc-windows-msvc or aarch64-pc-windows-msvc." }
+# The zip keeps the existing x64/arm64 asset naming while Wails and Go use
+# amd64/arm64.
+switch ($Arch) {
+    "amd64" { $assetArch = "x64"; $peMachine = 0x8664 }
+    "arm64" { $assetArch = "arm64"; $peMachine = 0xAA64 }
 }
 
 # Wails writes every architecture to the same bin/ directory, so the
@@ -45,7 +47,7 @@ if (-not $SkipBuild) {
     try {
         # wails3 builds the frontend, regenerates bindings, and compiles the
         # production binary with the embedded frontend assets.
-        wails3 task windows:build "ARCH=$goarch"
+        wails3 task windows:build "ARCH=$Arch"
         if ($LASTEXITCODE -ne 0) {
             throw "wails3 task windows:build failed with exit code $LASTEXITCODE."
         }
@@ -55,7 +57,7 @@ if (-not $SkipBuild) {
 }
 
 if (-not (Test-Path $exePath)) {
-    throw "Executable not found: $exePath. Build the app first (omit -SkipBuild) or check the target."
+    throw "Executable not found: $exePath. Build the app first (omit -SkipBuild) or check the architecture."
 }
 
 $stream = [System.IO.File]::OpenRead($exePath)
@@ -69,7 +71,7 @@ try {
     $stream.Dispose()
 }
 if ($machine -ne $peMachine) {
-    throw ("Executable {0} has PE machine 0x{1:X4}, expected {2} (0x{3:X4}). Rebuild without -SkipBuild." -f $exePath, $machine, $arch, $peMachine)
+    throw ("Executable {0} has PE machine 0x{1:X4}, expected {2} (0x{3:X4}). Rebuild without -SkipBuild." -f $exePath, $machine, $Arch, $peMachine)
 }
 
 if (-not $Version) {
@@ -81,7 +83,7 @@ if (-not $Version) {
 }
 
 $portableDir = Join-Path $binDir "portable"
-$zipPath = Join-Path $portableDir "AstrBot-Go_${Version}_${arch}_portable.zip"
+$zipPath = Join-Path $portableDir "AstrBot-Go_${Version}_${assetArch}_portable.zip"
 
 if (Test-Path $zipPath) { Remove-Item $zipPath -Force }
 New-Item -ItemType Directory -Force -Path $portableDir | Out-Null

@@ -334,13 +334,11 @@ jobs:
             artifact: installers-windows-x64
             goarch: amd64
             arch: x64
-            portable_target: x86_64-pc-windows-msvc
           - platform: windows-arm64
             os: windows-11-arm
             artifact: installers-windows-arm64
             goarch: arm64
             arch: arm64
-            portable_target: aarch64-pc-windows-msvc
           - platform: linux-x64
             os: ubuntu-24.04
             artifact: installers-linux-x64
@@ -435,7 +433,7 @@ jobs:
           }
           Invoke-WithRetry { wails3 task windows:create:nsis:installer "ARCH=${{ matrix.goarch }}" } "NSIS build"
           Invoke-WithRetry { wails3 task windows:create:msi:installer "ARCH=${{ matrix.goarch }}" } "MSI build"
-          pwsh -NoProfile -ExecutionPolicy Bypass -File scripts/portable.ps1 -SkipBuild -Target ${{ matrix.portable_target }} -Version $env:VERSION
+          pwsh -NoProfile -ExecutionPolicy Bypass -File scripts/portable.ps1 -SkipBuild -Arch ${{ matrix.goarch }} -Version $env:VERSION
           if ($LASTEXITCODE -ne 0) { throw "Portable zip build failed" }
           New-Item -ItemType Directory -Force dist | Out-Null
           Copy-Item "bin/astrbot-go-${{ matrix.goarch }}-installer.exe" dist
