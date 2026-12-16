@@ -1,4 +1,9 @@
 import { invoke } from "@tauri-apps/api/core";
+import {
+  ListInstanceConfigFiles,
+  ReadInstanceConfigFile,
+  WriteInstanceConfigFile,
+} from "../../bindings/github.com/mantoujun12/AstrBot-Go/internal/launcher/service/instanceservice.js";
 import type {
   CopyInstanceDataRequest,
   InstanceConfigFile,
@@ -63,16 +68,14 @@ export function deleteInstanceKnowledgeBase(
 export function listInstanceConfigFiles(
   instanceId: string,
 ): Promise<InstanceConfigFile[]> {
-  return invoke<InstanceConfigFile[]>("list_instance_config_files", {
-    instanceId,
-  });
+  return ListInstanceConfigFiles(instanceId).then((files) => files ?? []);
 }
 
 export function readInstanceConfigFile(
   instanceId: string,
   name: string,
 ): Promise<string> {
-  return invoke<string>("read_instance_config_file", { instanceId, name });
+  return ReadInstanceConfigFile(instanceId, name);
 }
 
 export function writeInstanceConfigFile(
@@ -80,11 +83,7 @@ export function writeInstanceConfigFile(
   name: string,
   content: string,
 ): Promise<void> {
-  return invoke("write_instance_config_file", {
-    instanceId,
-    name,
-    content,
-  });
+  return WriteInstanceConfigFile(instanceId, name, content);
 }
 
 export function copyInstanceData(

@@ -277,6 +277,39 @@ func (s *InstanceService) RepairInstance(instanceID, preserveScope string) error
 	})
 }
 
+// ListInstanceConfigFiles returns the editable config files for an instance.
+func (s *InstanceService) ListInstanceConfigFiles(instanceID string) ([]instance.InstanceConfigFile, error) {
+	dataDir, err := instance.GetInstanceDataDir(instanceID)
+	if err != nil {
+		return nil, err
+	}
+	return instance.ListConfigFiles(dataDir)
+}
+
+// ReadInstanceConfigFile reads one allow-listed instance config file.
+func (s *InstanceService) ReadInstanceConfigFile(instanceID, name string) (string, error) {
+	dataDir, err := instance.GetInstanceDataDir(instanceID)
+	if err != nil {
+		return "", err
+	}
+	return instance.ReadConfigFile(dataDir, name)
+}
+
+// WriteInstanceConfigFile validates and writes one instance config file while
+// holding the lifecycle guard.
+func (s *InstanceService) WriteInstanceConfigFile(instanceID, name, content string) error {
+	guard, err := s.process.AcquireGuard(instanceID)
+	if err != nil {
+		return err
+	}
+	defer guard.Release()
+	dataDir, err := instance.GetInstanceDataDir(instanceID)
+	if err != nil {
+		return err
+	}
+	return instance.WriteConfigFile(dataDir, name, content)
+}
+
 // GetInstanceResourceHistory returns retained resource samples for a live
 // instance.
 func (s *InstanceService) GetInstanceResourceHistory(instanceID string) ([]process.ResourceSample, error) {
