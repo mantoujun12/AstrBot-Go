@@ -277,6 +277,111 @@ func (s *InstanceService) RepairInstance(instanceID, preserveScope string) error
 	})
 }
 
+// ListInstancePersonas lists instance persona rows.
+func (s *InstanceService) ListInstancePersonas(instanceID string) ([]instance.InstancePersona, error) {
+	dataDir, err := instance.GetInstanceDataDir(instanceID)
+	if err != nil {
+		return nil, err
+	}
+	return instance.ListPersonas(dataDir)
+}
+
+// SaveInstancePersonas applies persona deletes and upserts.
+func (s *InstanceService) SaveInstancePersonas(instanceID string, upserts []instance.InstancePersona, deletes []string) error {
+	guard, err := s.process.AcquireGuard(instanceID)
+	if err != nil {
+		return err
+	}
+	defer guard.Release()
+	dataDir, err := instance.GetInstanceDataDir(instanceID)
+	if err != nil {
+		return err
+	}
+	return instance.SavePersonas(dataDir, upserts, deletes)
+}
+
+// ListInstanceCronJobs lists instance cron jobs.
+func (s *InstanceService) ListInstanceCronJobs(instanceID string) ([]instance.InstanceCronJob, error) {
+	dataDir, err := instance.GetInstanceDataDir(instanceID)
+	if err != nil {
+		return nil, err
+	}
+	return instance.ListCronJobs(dataDir)
+}
+
+// SaveInstanceCronJobs applies cron job deletes and upserts.
+func (s *InstanceService) SaveInstanceCronJobs(instanceID string, upserts []instance.InstanceCronJob, deletes []string) error {
+	guard, err := s.process.AcquireGuard(instanceID)
+	if err != nil {
+		return err
+	}
+	defer guard.Release()
+	dataDir, err := instance.GetInstanceDataDir(instanceID)
+	if err != nil {
+		return err
+	}
+	return instance.SaveCronJobs(dataDir, upserts, deletes)
+}
+
+// ListInstancePersonaFolders lists persona folders when available.
+func (s *InstanceService) ListInstancePersonaFolders(instanceID string) ([]instance.InstancePersonaFolder, error) {
+	dataDir, err := instance.GetInstanceDataDir(instanceID)
+	if err != nil {
+		return nil, err
+	}
+	return instance.ListPersonaFolders(dataDir)
+}
+
+// ListInstanceKnowledgeBases lists knowledge bases and their sizes.
+func (s *InstanceService) ListInstanceKnowledgeBases(instanceID string) ([]instance.InstanceKnowledgeBase, error) {
+	dataDir, err := instance.GetInstanceDataDir(instanceID)
+	if err != nil {
+		return nil, err
+	}
+	return instance.ListKnowledgeBases(dataDir)
+}
+
+// DeleteInstanceKnowledgeBase removes a knowledge base row set and directory.
+func (s *InstanceService) DeleteInstanceKnowledgeBase(instanceID, kbID string) error {
+	guard, err := s.process.AcquireGuard(instanceID)
+	if err != nil {
+		return err
+	}
+	defer guard.Release()
+	dataDir, err := instance.GetInstanceDataDir(instanceID)
+	if err != nil {
+		return err
+	}
+	return instance.DeleteKnowledgeBase(dataDir, kbID)
+}
+
+// CopyInstanceData copies selected data to target instances while holding all
+// involved lifecycle guards.
+func (s *InstanceService) CopyInstanceData(request instance.CopyInstanceDataRequest) error {
+	guards := make([]*process.InstanceGuard, 0, 1+len(request.TargetInstanceIDs))
+	guard, err := s.process.AcquireGuard(request.SourceInstanceID)
+	if err != nil {
+		return err
+	}
+	guards = append(guards, guard)
+	for _, targetID := range request.TargetInstanceIDs {
+		targetGuard, err := s.process.AcquireGuard(targetID)
+		if err != nil {
+			for _, held := range guards {
+				held.Release()
+			}
+			return err
+		}
+		guards = append(guards, targetGuard)
+	}
+	defer func() {
+		for _, held := range guards {
+			held.Release()
+		}
+	}()
+	return instance.CopyInstanceData(request)
+}
+
 // ListInstanceConfigFiles returns the editable config files for an instance.
 func (s *InstanceService) ListInstanceConfigFiles(instanceID string) ([]instance.InstanceConfigFile, error) {
 	dataDir, err := instance.GetInstanceDataDir(instanceID)
