@@ -59,7 +59,7 @@ func sampleProcessTreeUsage(rootPID uint32) ([]processCpuTime, *uint64) {
 	return times, memory
 }
 
-func readProcStat(pid uint32) (utime, ppid, stime, startTime uint64, _ uint64, _ uint64, _ uint64, ok bool) {
+func readProcStat(pid uint32) (utime uint64, ppid uint32, stime uint64, startTime uint64, _ uint64, _ uint64, _ uint64, ok bool) {
 	content, err := os.ReadFile(filepath.Join("/proc", strconv.FormatUint(uint64(pid), 10), "stat"))
 	if err != nil {
 		return 0, 0, 0, 0, 0, 0, 0, false
@@ -80,7 +80,7 @@ func readProcStat(pid uint32) (utime, ppid, stime, startTime uint64, _ uint64, _
 		}
 		return value
 	}
-	return parse(11), parse(1), parse(12), parse(19), 0, 0, 0, true
+	return parse(11), uint32(parse(1)), parse(12), parse(19), 0, 0, 0, true
 }
 
 func readProcResidentPages(pid uint32) (uint64, bool) {
