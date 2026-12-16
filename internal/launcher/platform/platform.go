@@ -4,6 +4,7 @@ package platform
 
 import (
 	"fmt"
+	"os/exec"
 	"runtime"
 )
 
@@ -98,4 +99,24 @@ func NodeArchiveExt() string {
 		return "zip"
 	}
 	return "tar.gz"
+}
+
+// GetPython310Asset returns the pinned final Python 3.10 build URL and
+// version. Python 3.10 was removed from the moving latest-release window.
+func GetPython310Asset() (string, string, error) {
+	archTarget, err := GetPythonArchTarget()
+	if err != nil {
+		return "", "", err
+	}
+	const version = "3.10.22"
+	const release = "20261009"
+	url := "https://github.com/astral-sh/python-build-standalone/releases/download/" +
+		release + "/cpython-" + version + "%2B" + release + "-" + archTarget +
+		"-install_only_stripped.tar.gz"
+	return url, version, nil
+}
+
+// HideWindow suppresses the console window for child processes.
+func HideWindow(cmd *exec.Cmd) {
+	hideWindow(cmd)
 }

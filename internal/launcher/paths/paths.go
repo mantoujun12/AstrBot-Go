@@ -431,3 +431,120 @@ func isDir(path string) bool {
 	info, err := os.Stat(path)
 	return err == nil && info.IsDir()
 }
+
+// PythonRuntimeDir returns the directory of a managed Python runtime line
+// (for example py310 or py312).
+func PythonRuntimeDir(runtime string) (string, error) {
+	root, err := ComponentDir("python")
+	if err != nil {
+		return "", err
+	}
+	return filepath.Join(root, runtime), nil
+}
+
+// PythonExePath returns the Python executable inside a standalone runtime
+// directory.
+func PythonExePath(pythonDir string) string {
+	if runtime.GOOS == "windows" {
+		return filepath.Join(pythonDir, "python.exe")
+	}
+	return filepath.Join(pythonDir, "bin", "python3")
+}
+
+// VenvPython returns the Python executable inside a virtual environment.
+func VenvPython(venvDir string) string {
+	if runtime.GOOS == "windows" {
+		return filepath.Join(venvDir, "Scripts", "python.exe")
+	}
+	return filepath.Join(venvDir, "bin", "python")
+}
+
+// NodeExePath returns the Node.js executable inside a component directory.
+func NodeExePath(nodeDir string) string {
+	if runtime.GOOS == "windows" {
+		return filepath.Join(nodeDir, "node.exe")
+	}
+	return filepath.Join(nodeDir, "bin", "node")
+}
+
+// NpmExePath returns the npm executable inside a component directory.
+func NpmExePath(nodeDir string) string {
+	if runtime.GOOS == "windows" {
+		return filepath.Join(nodeDir, "npm.cmd")
+	}
+	return filepath.Join(nodeDir, "bin", "npm")
+}
+
+// NpxExePath returns the npx executable inside a component directory.
+func NpxExePath(nodeDir string) string {
+	if runtime.GOOS == "windows" {
+		return filepath.Join(nodeDir, "npx.cmd")
+	}
+	return filepath.Join(nodeDir, "bin", "npx")
+}
+
+// NodeBinDir returns the directory holding the standalone Node.js binaries.
+func NodeBinDir(nodeDir string) string {
+	if runtime.GOOS == "windows" {
+		return nodeDir
+	}
+	return filepath.Join(nodeDir, "bin")
+}
+
+// NodeJSNpmPrefix returns the component-level npm install prefix.
+func NodeJSNpmPrefix() (string, error) {
+	return ComponentDir("nodejs")
+}
+
+// NodeJSNpmCache returns the component-level npm cache directory.
+func NodeJSNpmCache() (string, error) {
+	root, err := ComponentDir("nodejs")
+	if err != nil {
+		return "", err
+	}
+	return filepath.Join(root, ".npm_cache"), nil
+}
+
+// NodeJSShimDir returns the directory holding generated node/npm/npx shims.
+func NodeJSShimDir() (string, error) {
+	root, err := ComponentDir("nodejs")
+	if err != nil {
+		return "", err
+	}
+	return filepath.Join(root, "shims"), nil
+}
+
+// NpmPrefixBinDir returns the bin directory under an npm prefix.
+func NpmPrefixBinDir(prefix string) string {
+	if runtime.GOOS == "windows" {
+		return prefix
+	}
+	return filepath.Join(prefix, "bin")
+}
+
+// NpmPrefixModulesDir returns the node_modules directory under an npm
+// prefix.
+func NpmPrefixModulesDir(prefix string) string {
+	if runtime.GOOS == "windows" {
+		return filepath.Join(prefix, "node_modules")
+	}
+	return filepath.Join(prefix, "lib", "node_modules")
+}
+
+// UVCacheDir returns the component-level uv cache directory.
+func UVCacheDir() (string, error) {
+	root, err := ComponentDir("uv")
+	if err != nil {
+		return "", err
+	}
+	return filepath.Join(root, "cache"), nil
+}
+
+// ComponentUpdatesCachePath returns the path to the component update cache.
+func ComponentUpdatesCachePath() (string, error) {
+	dir, err := DataDir()
+	if err != nil {
+		return "", err
+	}
+	return filepath.Join(dir, "component_updates.json"), nil
+}

@@ -25,6 +25,16 @@ func BuildHTTPClientFromConfig(cfg *config.AppConfig) (*net.Client, error) {
 	return net.BuildHTTPClientWithProxy(settings)
 }
 
+// BuildRuntimeHTTPClientFromConfig builds the HTTPS-only runtime client used
+// for component downloads.
+func BuildRuntimeHTTPClientFromConfig(cfg *config.AppConfig) (*net.Client, error) {
+	settings, err := ProxySettings(cfg)
+	if err != nil {
+		return nil, err
+	}
+	return net.BuildRuntimeHTTPClientWithProxy(settings)
+}
+
 // BuildDownloadClientFromConfig builds the download client for the
 // resolved proxy. Downloads must not keep the 30 s total timeout used by
 // API requests, otherwise long transfers (and paused ones) would be

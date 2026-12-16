@@ -6,6 +6,7 @@
 package i18n
 
 import (
+	"fmt"
 	"strings"
 
 	"github.com/mantoujun12/AstrBot-Go/internal/launcher/config"
@@ -378,6 +379,162 @@ func (l Locale) InstanceCoreMissing() string {
 		return "インスタンスの core フォルダーが存在しません。先にインスタンスを一度実行してから開いてください。"
 	default:
 		return "The instance core folder does not exist; try running the instance once before opening it."
+	}
+}
+
+// DownloadInvalidZip reports that the downloaded zip failed validation.
+func (l Locale) DownloadInvalidZip(detail string) string {
+	switch l {
+	case ZhCn:
+		return fmt.Sprintf("下载的 Zip 压缩包无效或已损坏：%s", detail)
+	case RuRu:
+		return fmt.Sprintf("Скачанный Zip-архив недействителен или повреждён: %s", detail)
+	case JaJp:
+		return fmt.Sprintf("ダウンロードした Zip アーカイブが無効または破損しています：%s", detail)
+	default:
+		return fmt.Sprintf("The downloaded Zip archive is invalid or corrupted: %s", detail)
+	}
+}
+
+// DownloadInvalidTarGz reports that the downloaded tar.gz failed validation.
+func (l Locale) DownloadInvalidTarGz(detail string) string {
+	switch l {
+	case ZhCn:
+		return fmt.Sprintf("下载的 Tar.gz 压缩包无效或已损坏：%s", detail)
+	case RuRu:
+		return fmt.Sprintf("Скачанный Tar.gz-архив недействителен или повреждён: %s", detail)
+	case JaJp:
+		return fmt.Sprintf("ダウンロードした Tar.gz アーカイブが無効または破損しています：%s", detail)
+	default:
+		return fmt.Sprintf("The downloaded Tar.gz archive is invalid or corrupted: %s", detail)
+	}
+}
+
+// DownloadVerifyTaskFailed reports that verification of a download failed.
+func (l Locale) DownloadVerifyTaskFailed(detail string) string {
+	switch l {
+	case ZhCn:
+		return "下载文件校验任务失败：" + detail
+	case RuRu:
+		return "Не удалось выполнить проверку скачанного файла: " + detail
+	case JaJp:
+		return "ダウンロードファイルの検証タスクに失敗しました：" + detail
+	default:
+		return "The download verification task failed: " + detail
+	}
+}
+
+// DownloadNoURLs reports that no download URL is available.
+func (l Locale) DownloadNoURLs() string {
+	switch l {
+	case ZhCn:
+		return "没有可用的下载地址"
+	case RuRu:
+		return "Нет доступных адресов для скачивания"
+	case JaJp:
+		return "利用可能なダウンロード URL がありません"
+	default:
+		return "No download URL is available"
+	}
+}
+
+// DownloadFileInfoFailed reports that downloaded file metadata could not be
+// read.
+func (l Locale) DownloadFileInfoFailed(detail string) string {
+	switch l {
+	case ZhCn:
+		return "无法读取下载文件信息：" + detail
+	case RuRu:
+		return "Не удалось прочитать сведения о скачанном файле: " + detail
+	case JaJp:
+		return "ダウンロードファイルの情報を読み取れません：" + detail
+	default:
+		return "Failed to read the downloaded file information: " + detail
+	}
+}
+
+// DownloadIncomplete reports a mismatch between written and on-disk bytes.
+func (l Locale) DownloadIncomplete(written, actual uint64) string {
+	switch l {
+	case ZhCn:
+		return fmt.Sprintf("下载文件写入不完整：记录 %d 字节，实际 %d 字节", written, actual)
+	case RuRu:
+		return fmt.Sprintf("Файл записан не полностью: записано %d байт, фактически %d байт", written, actual)
+	case JaJp:
+		return fmt.Sprintf("ダウンロードファイルの書き込みが不完全です：記録 %d バイト、実際 %d バイト", written, actual)
+	default:
+		return fmt.Sprintf("The download was incomplete: %d bytes recorded, %d bytes on disk", written, actual)
+	}
+}
+
+// DownloadSizeMismatch reports that the download size differs from the
+// server declaration.
+func (l Locale) DownloadSizeMismatch(expected, actual uint64) string {
+	switch l {
+	case ZhCn:
+		return fmt.Sprintf("下载文件大小与服务器声明不一致：期望 %d 字节，实际 %d 字节", expected, actual)
+	case RuRu:
+		return fmt.Sprintf("Размер файла не совпадает с заявленным сервером: ожидалось %d байт, фактически %d байт", expected, actual)
+	case JaJp:
+		return fmt.Sprintf("ダウンロードファイルのサイズがサーバーの宣言と一致しません：期待 %d バイト、実際 %d バイト", expected, actual)
+	default:
+		return fmt.Sprintf("The download size does not match the server declaration: expected %d bytes, got %d bytes", expected, actual)
+	}
+}
+
+// DownloadEmpty reports an empty downloaded file.
+func (l Locale) DownloadEmpty() string {
+	switch l {
+	case ZhCn:
+		return "下载文件为空"
+	case RuRu:
+		return "Скачанный файл пуст"
+	case JaJp:
+		return "ダウンロードファイルが空です"
+	default:
+		return "The downloaded file is empty"
+	}
+}
+
+// UVNotInstalled reports that the uv component is not installed.
+func (l Locale) UVNotInstalled() string {
+	switch l {
+	case ZhCn:
+		return "uv 组件未安装"
+	case RuRu:
+		return "Компонент uv не установлен"
+	case JaJp:
+		return "uv コンポーネントがインストールされていません"
+	default:
+		return "The uv component is not installed"
+	}
+}
+
+// UVCacheRunFailed reports that the uv cache cleanup process failed to start.
+func (l Locale) UVCacheRunFailed(detail string) string {
+	switch l {
+	case ZhCn:
+		return "无法运行 uv 缓存清理：" + detail
+	case RuRu:
+		return "Не удалось запустить очистку кэша uv: " + detail
+	case JaJp:
+		return "uv キャッシュのクリーンアップを実行できません：" + detail
+	default:
+		return "Failed to run uv cache cleaning: " + detail
+	}
+}
+
+// UVCacheCleanFailed reports that the uv cache cleanup exited with an error.
+func (l Locale) UVCacheCleanFailed(status, detail string) string {
+	switch l {
+	case ZhCn:
+		return fmt.Sprintf("uv 缓存清理失败（%s）：%s", status, detail)
+	case RuRu:
+		return fmt.Sprintf("Очистка кэша uv завершилась ошибкой (%s): %s", status, detail)
+	case JaJp:
+		return fmt.Sprintf("uv キャッシュのクリーンアップに失敗しました（%s）：%s", status, detail)
+	default:
+		return fmt.Sprintf("uv cache cleaning failed (%s): %s", status, detail)
 	}
 }
 

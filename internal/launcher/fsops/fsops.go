@@ -26,6 +26,26 @@ func UniqueSiblingPath(path, tag string) (string, error) {
 	return filepath.Join(parent, name), nil
 }
 
+// CreateUniqueSiblingFile creates a new sibling file with tag, retrying if a
+// random name collides.
+func CreateUniqueSiblingFile(path, tag string) (string, *os.File, error) {
+	for range 8 {
+		candidate, err := UniqueSiblingPath(path, tag)
+		if err != nil {
+			return "", nil, err
+		}
+		file, err := os.OpenFile(candidate, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o666)
+		if err == nil {
+			return candidate, file, nil
+		}
+		if os.IsExist(err) {
+			continue
+		}
+		return "", nil, fmt.Errorf("create temporary file: %w", err)
+	}
+	return "", nil, fmt.Errorf("failed to create a unique temporary file after repeated attempts")
+}
+
 // ReplaceFileAtomically publishes temp over dest. When dest exists it is
 // first moved aside so a failed replacement can restore the previous file.
 func ReplaceFileAtomically(temp, dest string) error {
