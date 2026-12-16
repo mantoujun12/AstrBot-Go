@@ -7,8 +7,13 @@
  */
 
 import { Channel, invoke } from "@tauri-apps/api/core";
-import { listen, type UnlistenFn } from "@tauri-apps/api/event";
-import { getCurrentWindow } from "@tauri-apps/api/window";
+import { Events } from "@wailsio/runtime";
+import {
+  ChatWindowTarget,
+  OpenChatWindow,
+} from "../../bindings/github.com/mantoujun12/AstrBot-Go/internal/launcher/service/windowservice.js";
+
+type UnlistenFn = () => void;
 
 export type ChatStreamEvent =
   | { type: "session"; session_id: string }
@@ -261,30 +266,30 @@ export function resumeChatRun(
  * that instance; omitting it keeps the current conversation.
  */
 export function openChatWindow(instanceId: string | null = null): Promise<void> {
-  return invoke("open_chat_window", { instanceId });
+  return OpenChatWindow(instanceId);
 }
 
 export function getChatWindowTarget(): Promise<string> {
-  return invoke<string>("chat_window_target");
+  return ChatWindowTarget();
 }
 
-/** The window target is emitted with `emit_to`, so only the chat window sees it. */
+/** The window target is emitted to the chat window only. */
 export function listenChatTargetChanged(
   handler: (instanceId: string) => void,
 ): Promise<UnlistenFn> {
-  return listen<unknown>("chat-target-changed", (event) => {
-    if (typeof event.payload === "string" && event.payload !== "") {
-      handler(event.payload);
+  const cancel = Events.On("chat-target-changed" as never, (event) => {
+    if (typeof event.data === "string" && event.data !== "") {
+      handler(event.data);
     }
   });
+  return Promise.resolve(cancel as UnlistenFn);
 }
 
 /** Whether this webview is the standalone chat window. */
 export function isChatWindow(): boolean {
   try {
-    return getCurrentWindow().label === "chat";
+    return window.location.hash.startsWith("#/chat");
   } catch {
-    // Outside Tauri (browser dev preview) there is no window label.
     return false;
   }
 }

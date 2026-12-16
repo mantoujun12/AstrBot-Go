@@ -40,8 +40,12 @@ func main() {
 	processManager.StartMonitor()
 	instanceService := service.NewInstanceService(processManager)
 	backupService := service.NewBackupService(processManager)
+	windowService := service.NewWindowService(processManager)
 	var app *application.App
 	app = application.New(application.Options{
+		OnShutdown: func() {
+			processManager.Shutdown()
+		},
 		Name:        "AstrBot Go",
 		Description: "Desktop launcher for AstrBot",
 		// Bound-method failures surface as the {code, payload} envelope the
@@ -57,6 +61,7 @@ func main() {
 			application.NewService(instanceService),
 			application.NewService(service.NewSchedulerService(instanceService, backupService)),
 			application.NewService(service.NewDataDirService(processManager)),
+			application.NewService(windowService),
 			application.NewService(&service.NetworkService{}),
 			application.NewService(&service.GitHubService{}),
 		},

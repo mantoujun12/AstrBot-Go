@@ -1,5 +1,6 @@
 import { invoke } from "@tauri-apps/api/core";
 import { emitTo } from "@tauri-apps/api/event";
+import { QuitApp } from "../../bindings/github.com/mantoujun12/AstrBot-Go/internal/launcher/service/windowservice.js";
 import type { TrayStyle } from "../types/launcher";
 
 export type TrayPanelAction =
@@ -27,7 +28,8 @@ export function notifyTrayPanelReady(): Promise<void> {
 }
 
 export function quitApp(): Promise<void> {
-  return invoke("quit_app");
+  QuitApp();
+  return Promise.resolve();
 }
 
 /**
