@@ -11,8 +11,10 @@ import (
 	"time"
 
 	"github.com/mantoujun12/AstrBot-Go/internal/launcher/apperr"
+	"github.com/mantoujun12/AstrBot-Go/internal/launcher/backup"
 	"github.com/mantoujun12/AstrBot-Go/internal/launcher/config"
 	"github.com/mantoujun12/AstrBot-Go/internal/launcher/events"
+	"github.com/mantoujun12/AstrBot-Go/internal/launcher/i18n"
 	"github.com/mantoujun12/AstrBot-Go/internal/launcher/logbus"
 	"github.com/mantoujun12/AstrBot-Go/internal/launcher/redact"
 )
@@ -320,7 +322,21 @@ func configuredResourceThresholds(instanceID string) ResourceAlertThreshold {
 }
 
 // StartInstance launches an instance process under a Starting -> Live slot.
+func checkPendingAutoBackup(id string) error {
+	pending, err := backup.FindPendingAutoBackup(id)
+	if err != nil {
+		return err
+	}
+	if pending != nil {
+		return apperr.Backup(i18n.Current().PendingAutoBackupStart(pending.Filename, pending.Path))
+	}
+	return nil
+}
+
 func (m *ProcessManager) StartInstance(id string) (uint16, error) {
+	if err := checkPendingAutoBackup(id); err != nil {
+		return 0, err
+	}
 	m.mu.Lock()
 	if err := m.checkActiveLocked(id); err != nil {
 		m.mu.Unlock()
@@ -466,6 +482,9 @@ func (m *ProcessManager) StopInstance(id string) error {
 
 // RestartInstance stops a live instance if needed and launches it again.
 func (m *ProcessManager) RestartInstance(id string) (uint16, error) {
+	if err := checkPendingAutoBackup(id); err != nil {
+		return 0, err
+	}
 	m.mu.Lock()
 	if err := m.checkActiveLocked(id); err != nil {
 		m.mu.Unlock()

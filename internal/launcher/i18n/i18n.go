@@ -679,6 +679,160 @@ func (l Locale) TaskResumeNotPaused() string {
 	}
 }
 
+// BackupSafetyNote is recorded on the automatic pre-restore safety backup.
+func (l Locale) BackupSafetyNote(name string) string {
+	switch l {
+	case ZhCn:
+		return "恢复前安全备份：" + name + "。"
+	case RuRu:
+		return "Страховочная копия перед восстановлением: " + name + "."
+	case JaJp:
+		return "復元前のセーフティバックアップ：" + name + "。"
+	default:
+		return "Pre-restore safety backup: " + name + "."
+	}
+}
+
+// BackupSafetyNoteNone is recorded when no safety backup was needed.
+func (l Locale) BackupSafetyNoteNone() string {
+	switch l {
+	case ZhCn:
+		return "实例原本没有数据目录，未创建恢复前安全备份。"
+	case RuRu:
+		return "У экземпляра не было каталога данных, поэтому страховочная копия перед восстановлением не создавалась."
+	case JaJp:
+		return "インスタンスにデータディレクトリがなかったため、復元前のセーフティバックアップは作成されませんでした。"
+	default:
+		return "The instance had no data directory, so no pre-restore safety backup was created."
+	}
+}
+
+// BackupDataRootNotDir reports a staged data root that is not a directory.
+func (l Locale) BackupDataRootNotDir() string {
+	switch l {
+	case ZhCn:
+		return "备份的 data 根路径不是普通目录，已拒绝恢复"
+	case RuRu:
+		return "Корень data в резервной копии не является обычным каталогом; восстановление отклонено"
+	case JaJp:
+		return "バックアップの data ルートが通常のディレクトリではないため、復元を拒否しました"
+	default:
+		return "The backup's data root is not a regular directory; restore was refused"
+	}
+}
+
+// BackupSafetyFailed reports a failed pre-restore safety backup.
+func (l Locale) BackupSafetyFailed(detail string) string {
+	switch l {
+	case ZhCn:
+		return "恢复前安全备份失败，已中止恢复：" + detail
+	case RuRu:
+		return "Не удалось создать страховочную копию перед восстановлением, восстановление прервано: " + detail
+	case JaJp:
+		return "復元前のセーフティバックアップに失敗したため、復元を中止しました：" + detail
+	default:
+		return "The pre-restore safety backup failed, so the restore was aborted: " + detail
+	}
+}
+
+// BackupVersionUpdateFailedRolledBack reports version update failure with rollback.
+func (l Locale) BackupVersionUpdateFailedRolledBack(detail, note string) string {
+	switch l {
+	case ZhCn:
+		return "恢复后更新实例版本失败，已回滚数据：" + detail + "。" + note
+	case RuRu:
+		return "Не удалось обновить версию экземпляра после восстановления; данные откачены: " + detail + ". " + note
+	case JaJp:
+		return "復元後のインスタンスバージョン更新に失敗したため、データをロールバックしました：" + detail + "。" + note
+	default:
+		return "Updating the instance version after the restore failed; the data was rolled back: " + detail + ". " + note
+	}
+}
+
+// BackupVersionUpdateFailedRollbackFailed reports both restore update errors.
+func (l Locale) BackupVersionUpdateFailedRollbackFailed(detail, rollback, note string) string {
+	switch l {
+	case ZhCn:
+		return "恢复后更新实例版本失败（" + detail + "），且回滚数据失败（" + rollback + "）。" + note
+	case RuRu:
+		return "Не удалось обновить версию экземпляра после восстановления (" + detail + "), и откат данных также не удался (" + rollback + "). " + note
+	case JaJp:
+		return "復元後のインスタンスバージョン更新に失敗し（" + detail + "）、データのロールバックにも失敗しました（" + rollback + "）。" + note
+	default:
+		return "Updating the instance version after the restore failed (" + detail + "), and rolling the data back also failed (" + rollback + "). " + note
+	}
+}
+
+// BackupInstanceMismatch reports a backup for a different instance.
+func (l Locale) BackupInstanceMismatch() string {
+	switch l {
+	case ZhCn:
+		return "备份与目标实例不匹配，已中止恢复"
+	case RuRu:
+		return "Резервная копия не соответствует целевому экземпляру; восстановление прервано"
+	case JaJp:
+		return "バックアップが対象インスタンスと一致しないため、復元を中止しました"
+	default:
+		return "The backup does not match the target instance; restore was aborted"
+	}
+}
+
+// PendingAutoBackupStart reports an unfinished upgrade backup blocking start.
+func (l Locale) PendingAutoBackupStart(filename, path string) string {
+	switch l {
+	case ZhCn:
+		return "检测到未处理的自动备份 " + filename + "（" + path + "）。这通常表示上次升降级的数据还原失败。请先在“备份管理”中手动恢复该备份并确认数据，再启动实例。"
+	case RuRu:
+		return "Обнаружена необработанная автоматическая резервная копия " + filename + " (" + path + "). Обычно это означает, что восстановление данных при прошлой смене версии не удалось. Сначала восстановите эту копию вручную в разделе «Управление резервными копиями» и проверьте данные, затем запускайте экземпляр."
+	case JaJp:
+		return "未処理の自動バックアップ " + filename + "（" + path + "）が検出されました。通常、前回のバージョン変更でのデータ復元に失敗したことを意味します。「バックアップ管理」でこのバックアップを手動で復元してデータを確認してから、インスタンスを起動してください。"
+	default:
+		return "An unhandled automatic backup " + filename + " (" + path + ") was detected. This usually means the data restore of the last version change failed. Restore this backup manually in \"Backup Management\" and verify the data before starting the instance."
+	}
+}
+
+// PendingAutoBackupUpdate reports an unfinished upgrade backup blocking update.
+func (l Locale) PendingAutoBackupUpdate(filename, path string) string {
+	switch l {
+	case ZhCn:
+		return "检测到未处理的自动备份 " + filename + "（" + path + "）。这通常表示上次升降级的数据还原失败。请先在“备份管理”中手动恢复该备份并确认数据，再继续升降级。"
+	case RuRu:
+		return "Обнаружена необработанная автоматическая резервная копия " + filename + " (" + path + "). Обычно это означает, что восстановление данных при прошлой смене версии не удалось. Сначала восстановите эту копию вручную в разделе «Управление резервными копиями» и проверьте данные, затем продолжайте смену версии."
+	case JaJp:
+		return "未処理の自動バックアップ " + filename + "（" + path + "）が検出されました。通常、前回のバージョン変更でのデータ復元に失敗したことを意味します。「バックアップ管理」でこのバックアップを手動で復元してデータを確認してから、バージョン変更を続行してください。"
+	default:
+		return "An unhandled automatic backup " + filename + " (" + path + ") was detected. This usually means the data restore of the last version change failed. Restore this backup manually in \"Backup Management\" and verify the data before continuing the version change."
+	}
+}
+
+// HotBackupRestartFailed reports a created backup with restart failure.
+func (l Locale) HotBackupRestartFailed(detail string) string {
+	switch l {
+	case ZhCn:
+		return "备份已创建，但重启实例失败：" + detail
+	case RuRu:
+		return "Резервная копия создана, но не удалось перезапустить экземпляр: " + detail
+	case JaJp:
+		return "バックアップは作成されましたが、インスタンスの再起動に失敗しました：" + detail
+	default:
+		return "The backup was created, but restarting the instance failed: " + detail
+	}
+}
+
+// HotBackupFailedAndRestartFailed reports both hot-backup failures.
+func (l Locale) HotBackupFailedAndRestartFailed(backupError, restartError string) string {
+	switch l {
+	case ZhCn:
+		return "备份失败：" + backupError + "；随后重启实例也失败：" + restartError
+	case RuRu:
+		return "Резервное копирование не удалось: " + backupError + "; последующий перезапуск экземпляра также не удался: " + restartError
+	case JaJp:
+		return "バックアップに失敗しました：" + backupError + "。その後のインスタンス再起動にも失敗しました：" + restartError
+	default:
+		return "The backup failed: " + backupError + "; restarting the instance afterwards also failed: " + restartError
+	}
+}
+
 // localeFromTag maps an OS locale tag onto a supported locale.
 func localeFromTag(tag string) Locale {
 	normalized := strings.ToLower(strings.TrimSpace(tag))

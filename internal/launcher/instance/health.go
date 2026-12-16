@@ -26,7 +26,7 @@ import (
 
 const (
 	diskWarningBytes  = 1024 * 1024 * 1024
-	diskCriticalBytes = 256 * 1024 * 1024
+	diskCriticalBytes = platform.DiskCriticalBytes
 	commandTimeout    = 15 * time.Second
 	connectTimeout    = time.Second
 )
@@ -332,7 +332,7 @@ func checkDiskSpaceHealth(instanceID string) HealthCheck {
 	if err != nil {
 		return newHealthCheck(string(HealthKeyDiskSpace), string(HealthStatusWarning), "space_unavailable", nil)
 	}
-	available, err := availableDiskBytes(instanceDir)
+	available, err := platform.AvailableDiskBytes(instanceDir)
 	if err != nil {
 		return newHealthCheck(string(HealthKeyDiskSpace), string(HealthStatusWarning), "space_unavailable", nil)
 	}

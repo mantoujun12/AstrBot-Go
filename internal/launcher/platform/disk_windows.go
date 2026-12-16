@@ -1,6 +1,6 @@
 //go:build windows
 
-package instance
+package platform
 
 import (
 	"strings"
@@ -8,7 +8,8 @@ import (
 	"golang.org/x/sys/windows"
 )
 
-func availableDiskBytes(path string) (uint64, error) {
+// AvailableDiskBytes returns free bytes available to the caller at path.
+func AvailableDiskBytes(path string) (uint64, error) {
 	if !strings.HasSuffix(path, `\`) && !strings.HasSuffix(path, "/") {
 		path += `\`
 	}

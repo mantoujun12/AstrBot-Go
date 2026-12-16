@@ -1,29 +1,28 @@
-import { invoke } from "@tauri-apps/api/core";
+import {
+  CreateBackup,
+  CreateHotBackup,
+  DeleteBackup,
+  RestoreBackup,
+} from "../../bindings/github.com/mantoujun12/AstrBot-Go/internal/launcher/service/backupservice.js";
 
 export function createBackup(
   instanceId: string,
   note?: string,
 ): Promise<string> {
-  return invoke<string>("create_backup", {
-    instanceId,
-    note: note ?? null,
-  });
+  return CreateBackup(instanceId, note ?? null);
 }
 
 export function createHotBackup(
   instanceId: string,
   note?: string,
 ): Promise<string> {
-  return invoke<string>("create_hot_backup", {
-    instanceId,
-    note: note ?? null,
-  });
+  return CreateHotBackup(instanceId, note ?? null);
 }
 
 export function restoreBackup(backupPath: string): Promise<void> {
-  return invoke("restore_backup", { backupPath });
+  return RestoreBackup(backupPath);
 }
 
 export function deleteBackup(backupPath: string): Promise<void> {
-  return invoke("delete_backup", { backupPath });
+  return DeleteBackup(backupPath);
 }

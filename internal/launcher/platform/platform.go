@@ -8,6 +8,10 @@ import (
 	"runtime"
 )
 
+// DiskCriticalBytes is the free-space floor required before instance data
+// mutations are allowed.
+const DiskCriticalBytes = 256 << 20
+
 // IsLinux reports whether the launcher runs on Linux.
 func IsLinux() bool {
 	return runtime.GOOS == "linux"
