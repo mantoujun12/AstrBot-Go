@@ -33,7 +33,7 @@ wails3 dev -config ./build/config.yml       # Start the Tauri desktop app in dev
 wails3 build     # Build the desktop bundle
 ```
 
-Backend checks (run inside `src-tauri/`):
+Backend checks:
 
 ```bash
 gofmt -l internal main.go
@@ -79,7 +79,7 @@ Keep each commit and pull request focused on a single concern.
 ### Verification Before Submitting
 
 - Frontend changes: run `pnpm build`.
-- Rust or Tauri changes: run `gofmt -l internal main.go`, `go vet ./...`, and `go build ./...` in `src-tauri/`.
+- Rust or Tauri changes: run `gofmt -l internal main.go`, `go vet ./...`, and `go build ./...`.
 - Desktop interaction, process, backup, or download changes: verify with `wails3 dev -config ./build/config.yml` when possible and describe the manual test steps in the pull request.
 
 ### Changelog Rules
@@ -129,7 +129,7 @@ wails3 dev -config ./build/config.yml       # 启动 Tauri 桌面端开发应用
 wails3 build     # 构建桌面安装包
 ```
 
-后端检查（在 `src-tauri/` 目录下运行）：
+后端检查：
 
 ```bash
 gofmt -l internal main.go
@@ -175,7 +175,7 @@ go build ./...
 ### 提交前验证
 
 - 前端改动：至少运行 `pnpm build`。
-- Rust 或 Tauri 配置改动：在 `src-tauri/` 下运行 `gofmt -l internal main.go`、`go vet ./...` 和 `go build ./...`。
+- Go 配置改动：运行 `gofmt -l internal main.go`、`go vet ./...` 和 `go build ./...`。
 - 涉及桌面交互、进程行为、备份恢复或下载流程的改动：尽可能通过 `wails3 dev -config ./build/config.yml` 完成桌面联调，并在 PR 中说明手动验证步骤。
 
 ### 变更日志规范

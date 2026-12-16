@@ -20,7 +20,7 @@ Keep entries brief and describe only user-visible changes. Do not add empty sect
 
 When preparing a release, create a version-bump PR:
 
-1. Set the release version in `package.json`, `src-tauri/Cargo.toml`, and `src-tauri/tauri.conf.json`.
+1. Set the release version in `package.json` and `build/config.yml`.
 2. Run `cargo check` in `src-tauri/`. Cargo will update the `astrbot-go` version in `src-tauri/Cargo.lock`; before committing, confirm that the lockfile contains only the expected version change.
 3. Rename `unreleased.md` to `v<version>.md`, for example `v0.2.0.md`. The version file will form the first part of the GitHub Release notes. The workflow then appends GitHub's automatically generated changelog, including contributors and the Full Changelog link, separated by a divider.
 4. Add the full Markdown link to the source PR to every entry in the version file. Use parentheses for English entries, for example `([#8](https://github.com/mantoujun12/AstrBot-Go/pull/8))`, and full-width parentheses for Chinese entries, for example `（[#8](https://github.com/mantoujun12/AstrBot-Go/pull/8)）`. The English and Chinese entries for the same logical change must link to the same PR.
@@ -56,8 +56,7 @@ After releasing, continue development by adding changes to the new `unreleased.m
 
 准备发版时创建一个版本更新 PR：
 
-1. 将 `package.json`、`src-tauri/Cargo.toml`、`src-tauri/tauri.conf.json` 的版本号改为发布版本。
-2. 在 `src-tauri/` 下运行 `cargo check`，Cargo 会自动更新 `src-tauri/Cargo.lock` 中 `astrbot-go` 的版本；提交前确认锁文件只包含预期的版本变化。
+1. 将 `package.json` 和 `build/config.yml` 的版本号改为发布版本。
 3. 将 `unreleased.md` 改名为 `v<版本号>.md`，例如 `v0.2.0.md`。版本文件的内容会作为 GitHub Release 说明的第一部分，工作流随后附上 GitHub 自动生成的变更列表（包括贡献者和 Full Changelog 链接），两者以分隔线隔开。
 4. 为版本文件中的每条记录补上来源 PR 的完整 Markdown 链接：英文条目使用半角括号，例如 `([#8](https://github.com/mantoujun12/AstrBot-Go/pull/8))`；中文条目使用全角括号，例如 `（[#8](https://github.com/mantoujun12/AstrBot-Go/pull/8)）`。同一逻辑条目的英文和中文必须链接到同一个 PR。
 5. 新建空的 `unreleased.md`，供下一轮开发使用。
