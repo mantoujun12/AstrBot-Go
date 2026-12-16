@@ -108,10 +108,17 @@ jobs:
 
       - run: pnpm install --frozen-lockfile
 
-      - name: Build app bundle
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go.mod
+
+      - name: Install Wails CLI
         run: |
-          pnpm tauri build --debug \
-            --config '{"bundle":{"createUpdaterArtifacts":false}}'
+          go install github.com/wailsapp/wails/v3/cmd/wails3@v3.1.0
+          echo "$(go env GOPATH)/bin" >> "$GITHUB_PATH"
+
+      - name: Build app bundle
+        run: wails3 task darwin:create:app:bundle ARCH=$(go env GOARCH)
 
       - name: Set screen resolution
         run: |
@@ -124,7 +131,7 @@ jobs:
       - name: Launch app and capture window
         run: |
           set -u
-          APP="src-tauri/target/debug/bundle/macos/AstrBot Go.app"
+          APP="bin/astrbot-go.app"
           test -d "$APP"
           codesign --force --deep --sign - "$APP"
           echo "--- spctl ---"
