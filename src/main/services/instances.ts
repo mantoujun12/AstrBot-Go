@@ -5,6 +5,7 @@ import {
 } from "../../bindings/github.com/mantoujun12/AstrBot-Go/internal/launcher/service/configservice.js";
 import {
   CheckInstanceHealth,
+  CheckLock,
   ClearInstanceData,
   ClearInstanceVenv,
   ClearPycache,
@@ -16,6 +17,7 @@ import {
   RestartInstance,
   StartInstance,
   StopInstance,
+  UpdateInstance,
 } from "../../bindings/github.com/mantoujun12/AstrBot-Go/internal/launcher/service/instanceservice.js";
 import type {
   LockCheckTarget,
@@ -49,7 +51,7 @@ export function updateInstance(
   instanceId: string,
   request: UpdateInstanceRequest,
 ): Promise<void> {
-  return invoke("update_instance", { instanceId, request });
+  return UpdateInstance(instanceId, request);
 }
 
 export function deleteInstance(instanceId: string): Promise<void> {
@@ -91,14 +93,11 @@ export function openInstanceCoreFolder(instanceId: string): Promise<void> {
 }
 
 export function checkLock(input: LockCheckInput): Promise<void> {
-  const args: Record<string, string> = { target: input.target };
-  if (input.instanceId !== undefined) {
-    args.instanceId = input.instanceId;
-  }
-  if (input.backupPath !== undefined) {
-    args.backupPath = input.backupPath;
-  }
-  return invoke("check_lock", args);
+  return CheckLock(
+    input.target,
+    input.instanceId ?? null,
+    input.backupPath ?? null,
+  );
 }
 
 export function clearInstanceData(instanceId: string): Promise<void> {

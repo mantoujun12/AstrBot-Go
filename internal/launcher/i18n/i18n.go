@@ -833,6 +833,91 @@ func (l Locale) HotBackupFailedAndRestartFailed(backupError, restartError string
 	}
 }
 
+// AutoBackupRestoreFailed reports a failed automatic backup restore after a
+// version change.
+func (l Locale) AutoBackupRestoreFailed(path, detail string) string {
+	switch l {
+	case ZhCn:
+		return "自动备份还原失败，已保留备份 " + path + "。请在“备份管理”中手动恢复该备份并确认数据。原始错误：" + detail
+	case RuRu:
+		return "Не удалось восстановить автоматическую резервную копию; копия сохранена по пути " + path + ". Восстановите её вручную в разделе «Управление резервными копиями» и проверьте данные. Исходная ошибка: " + detail
+	case JaJp:
+		return "自動バックアップの復元に失敗しました。バックアップは " + path + " に保持されています。「バックアップ管理」で手動で復元してデータを確認してください。元のエラー：" + detail
+	default:
+		return "Restoring the automatic backup failed; the backup was kept at " + path + ". Restore it manually in \"Backup Management\" and verify the data. Original error: " + detail
+	}
+}
+
+// CheckLockMissingInstance reports a lock check without an instance id.
+func (l Locale) CheckLockMissingInstance() string {
+	switch l {
+	case ZhCn:
+		return "check_lock 缺少 instance_id"
+	case RuRu:
+		return "В check_lock отсутствует instance_id"
+	case JaJp:
+		return "check_lock に instance_id がありません"
+	default:
+		return "check_lock is missing instance_id"
+	}
+}
+
+// CheckLockMissingBackup reports a lock check without a backup path.
+func (l Locale) CheckLockMissingBackup() string {
+	switch l {
+	case ZhCn:
+		return "check_lock 缺少 backup_path"
+	case RuRu:
+		return "В check_lock отсутствует backup_path"
+	case JaJp:
+		return "check_lock に backup_path がありません"
+	default:
+		return "check_lock is missing backup_path"
+	}
+}
+
+// LockTargetLocked reports files held by another process.
+func (l Locale) LockTargetLocked() string {
+	switch l {
+	case ZhCn:
+		return "目标路径被占用，请关闭相关进程后重试"
+	case RuRu:
+		return "Целевой путь занят; закройте связанные процессы и повторите попытку"
+	case JaJp:
+		return "対象パスが占有されています。関連プロセスを閉じてから再試行してください"
+	default:
+		return "The target path is locked; close the related processes and try again"
+	}
+}
+
+// LockCheckMaxSessions reports Restart Manager session exhaustion.
+func (l Locale) LockCheckMaxSessions() string {
+	switch l {
+	case ZhCn:
+		return "系统 Restart Manager 会话数已达上限，无法检测占用状态"
+	case RuRu:
+		return "Достигнут предел сеансов Restart Manager; не удаётся проверить состояние блокировки"
+	case JaJp:
+		return "システムの Restart Manager セッション数が上限に達したため、占有状態を検出できません"
+	default:
+		return "The system Restart Manager session limit was reached; lock state cannot be checked"
+	}
+}
+
+// LockCheckFailed reports a failed lock state query.
+func (l Locale) LockCheckFailed() string {
+	switch l {
+	case ZhCn:
+		return "目标路径占用状态检测失败"
+	case RuRu:
+		return "Не удалось проверить, заблокирован ли целевой путь"
+	case JaJp:
+		return "対象パスの占有状態の検出に失敗しました"
+	default:
+		return "Failed to check whether the target path is locked"
+	}
+}
+
 // localeFromTag maps an OS locale tag onto a supported locale.
 func localeFromTag(tag string) Locale {
 	normalized := strings.ToLower(strings.TrimSpace(tag))

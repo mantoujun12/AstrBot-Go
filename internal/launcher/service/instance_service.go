@@ -3,14 +3,18 @@ package service
 import (
 	"context"
 	"os"
+	"path/filepath"
+	"strings"
 
 	"github.com/wailsapp/wails/v3/pkg/application"
 
 	"github.com/mantoujun12/AstrBot-Go/internal/launcher/apperr"
+	"github.com/mantoujun12/AstrBot-Go/internal/launcher/backup"
 	"github.com/mantoujun12/AstrBot-Go/internal/launcher/config"
 	"github.com/mantoujun12/AstrBot-Go/internal/launcher/desktop"
 	"github.com/mantoujun12/AstrBot-Go/internal/launcher/i18n"
 	"github.com/mantoujun12/AstrBot-Go/internal/launcher/instance"
+	"github.com/mantoujun12/AstrBot-Go/internal/launcher/lockcheck"
 	"github.com/mantoujun12/AstrBot-Go/internal/launcher/paths"
 	"github.com/mantoujun12/AstrBot-Go/internal/launcher/process"
 	"github.com/mantoujun12/AstrBot-Go/internal/launcher/tasks"
@@ -49,6 +53,88 @@ func NewInstanceService(manager *process.ProcessManager) *InstanceService {
 // CreateInstance registers a new instance record and creates its directory.
 func (s *InstanceService) CreateInstance(name, version string, port uint16) error {
 	return instance.CreateInstance(name, version, port)
+}
+
+// UpdateInstance applies instance settings or runs the version-change
+// pipeline with task-center progress.
+func (s *InstanceService) UpdateInstance(instanceID string, request instance.UpdateInstanceRequest) error {
+	guard, err := s.process.AcquireGuard(instanceID)
+	if err != nil {
+		return err
+	}
+	defer guard.Release()
+
+	versionChange := false
+	if request.Version != nil {
+		if manifest, loadErr := config.LoadManifest(); loadErr == nil {
+			if record, ok := manifest.Instances[instanceID]; ok {
+				versionChange = record.Version != *request.Version
+			}
+		}
+	}
+	if !versionChange {
+		return instance.UpdateInstance(context.Background(), instanceID, request)
+	}
+	spec := instanceTaskSpec(tasks.KindDeploy, "tasks.titles.deployInstance", instanceID)
+	return tasks.Execute(context.Background(), spec, func(taskCtx tasks.TaskContext) error {
+		if err := taskCtx.CheckCancelled(); err != nil {
+			return err
+		}
+		return instance.UpdateInstance(taskCtx.Context(), instanceID, request)
+	})
+}
+
+func checkInstanceDataLock(instanceID string) error {
+	if err := instance.ValidateInstanceID(instanceID); err != nil {
+		return err
+	}
+	coreDir, err := paths.InstanceCoreDir(instanceID)
+	if err != nil {
+		return apperr.Io(err.Error())
+	}
+	dataDir := filepath.Join(coreDir, "data")
+	if info, statErr := os.Stat(dataDir); statErr != nil || !info.IsDir() {
+		return nil
+	}
+	files, err := lockcheck.CollectFilesForLockCheck(dataDir)
+	if err != nil {
+		return err
+	}
+	return lockcheck.EnsureTargetNotLocked(files)
+}
+
+// CheckLock verifies that the target instance data is not held open by
+// another process before a destructive operation.
+func (s *InstanceService) CheckLock(target string, instanceID *string, backupPath *string) error {
+	locale := i18n.Current()
+	switch target {
+	case "instance_data", "backup_create", "instance_upgrade":
+		if instanceID == nil || strings.TrimSpace(*instanceID) == "" {
+			return apperr.Other(locale.CheckLockMissingInstance())
+		}
+		guard, err := s.process.AcquireGuard(*instanceID)
+		if err != nil {
+			return err
+		}
+		defer guard.Release()
+		return checkInstanceDataLock(*instanceID)
+	case "backup_restore":
+		if backupPath == nil || strings.TrimSpace(*backupPath) == "" {
+			return apperr.Other(locale.CheckLockMissingBackup())
+		}
+		_, metadata, err := backup.ResolveRestoreBackupInput(*backupPath)
+		if err != nil {
+			return err
+		}
+		guard, err := s.process.AcquireGuard(metadata.InstanceID)
+		if err != nil {
+			return err
+		}
+		defer guard.Release()
+		return checkInstanceDataLock(metadata.InstanceID)
+	default:
+		return apperr.Other("Unknown lock check target: " + target)
+	}
 }
 
 // DeleteInstance removes an instance record and its files, provided no
