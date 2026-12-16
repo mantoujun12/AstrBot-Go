@@ -30,6 +30,23 @@ jobs:
 
       - run: pnpm install --frozen-lockfile
 
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go.mod
+
+      - name: Install GTK4 and WebKitGTK 6.0 development packages
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libgtk-4-dev libwebkitgtk-6.0-dev
+
+      - name: Install Wails CLI
+        run: |
+          go install github.com/wailsapp/wails/v3/cmd/wails3@v3.1.0
+          echo "$(go env GOPATH)/bin" >> "$GITHUB_PATH"
+
+      - name: Generate Wails bindings
+        run: wails3 task common:generate:bindings
+
       - run: pnpm build
 
       - name: Install Playwright

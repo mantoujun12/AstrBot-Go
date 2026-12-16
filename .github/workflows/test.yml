@@ -32,6 +32,25 @@ jobs:
 
       - run: pnpm install --frozen-lockfile
 
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go.mod
+
+      - name: Install GTK4 and WebKitGTK 6.0 development packages
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libgtk-4-dev libwebkitgtk-6.0-dev
+
+      - name: Install Wails CLI
+        run: |
+          go install github.com/wailsapp/wails/v3/cmd/wails3@v3.1.0
+          echo "$(go env GOPATH)/bin" >> "$GITHUB_PATH"
+
+      # src/bindings is gitignored and imported by the frontend, so generate
+      # it before any pnpm command.
+      - name: Generate Wails bindings
+        run: wails3 task common:generate:bindings
+
       # One run produces both the lcov coverage report and the JUnit
       # test report for Codecov Test Analytics.
       - name: Run tests with coverage
@@ -80,12 +99,10 @@ jobs:
 
       - run: pnpm install --frozen-lockfile
 
-      # main.go embeds dist/ with go:embed, so the frontend must be built before
-      # any Go command. The Codecov token is intentionally not passed here; the
+      # main.go embeds dist/ with go:embed, and the frontend imports the generated
+      # src/bindings, so bindings and the frontend build must run before any Go
+      # command. The Codecov token is intentionally not passed here; the
       # bundle-stats upload belongs to the frontend job.
-      - name: Build frontend for go:embed
-        run: pnpm build
-
       - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
           go-version-file: go.mod
@@ -96,6 +113,17 @@ jobs:
         run: |
           sudo apt-get update
           sudo apt-get install -y libgtk-4-dev libwebkitgtk-6.0-dev
+
+      - name: Install Wails CLI
+        run: |
+          go install github.com/wailsapp/wails/v3/cmd/wails3@v3.1.0
+          echo "$(go env GOPATH)/bin" >> "$GITHUB_PATH"
+
+      - name: Generate Wails bindings
+        run: wails3 task common:generate:bindings
+
+      - name: Build frontend for go:embed
+        run: pnpm build
 
       - name: Check formatting
         run: |
