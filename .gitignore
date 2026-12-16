@@ -25,3 +25,9 @@ test-report.junit.xml
 *.njsproj
 *.sln
 *.sw?
+
+# Wails Go build
+bin
+*.syso
+src/bindings
+.task/

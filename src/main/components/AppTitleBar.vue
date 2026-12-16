@@ -36,6 +36,7 @@ const {
         class="app-titlebar__drag"
         data-tauri-drag-region
         aria-hidden="true"
+        style="--wails-draggable: drag"
       ></div>
       <div v-if="!isMac" class="app-titlebar__controls">
         <button

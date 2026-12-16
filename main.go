@@ -1,0 +1,73 @@
+// Command astrbot-go is the Wails v3 desktop launcher for AstrBot.
+package main
+
+import (
+	"embed"
+	"log"
+
+	"github.com/wailsapp/wails/v3/pkg/application"
+)
+
+// The production frontend build is embedded into the binary and served by the
+// Wails asset server. Development builds ignore the embedded files and proxy
+// to the Vite dev server announced through FRONTEND_DEVSERVER_URL, which
+// `wails3 dev` starts and configures.
+//
+//go:embed all:dist
+var assets embed.FS
+
+const (
+	// appIdentifier doubles as the single-instance lock key and keeps the
+	// identifier of the previous Tauri builds.
+	appIdentifier = "com.github.mantoujun12.astrbot-go"
+	mainWindow    = "main"
+)
+
+func main() {
+	var app *application.App
+	app = application.New(application.Options{
+		Name:        "AstrBot Go",
+		Description: "Desktop launcher for AstrBot",
+		Assets: application.AssetOptions{
+			Handler: application.AssetFileServerFS(assets),
+			// Served asset paths never carry diagnostics, so logging each
+			// request would only drown the launcher log.
+			DisableLogging: true,
+		},
+		SingleInstance: &application.SingleInstanceOptions{
+			UniqueID: appIdentifier,
+			OnSecondInstanceLaunch: func(application.SecondInstanceData) {
+				// Matches the previous single-instance behaviour: activating
+				// a second launch presents the existing main window.
+				if window, ok := app.Window.GetByName(mainWindow); ok {
+					window.Show()
+					window.UnMinimise()
+					window.Focus()
+				}
+			},
+		},
+	})
+
+	app.Window.NewWithOptions(application.WebviewWindowOptions{
+		Name:  mainWindow,
+		Title: "AstrBot Go",
+		// Window geometry from the previous tauri.conf.json.
+		Width:     1280,
+		Height:    720,
+		MinWidth:  640,
+		MinHeight: 480,
+		// The web content draws its own title bar.
+		Frameless:      true,
+		BackgroundType: application.BackgroundTypeTranslucent,
+		Windows: application.WindowsWindow{
+			// Auto selects the best translucent backdrop for the running
+			// Windows build and degrades on older releases.
+			BackdropType: application.Auto,
+		},
+		URL: "/",
+	})
+
+	if err := app.Run(); err != nil {
+		log.Fatal(err)
+	}
+}
