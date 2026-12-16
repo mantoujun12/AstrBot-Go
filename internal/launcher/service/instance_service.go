@@ -15,8 +15,11 @@ import (
 	"github.com/mantoujun12/AstrBot-Go/internal/launcher/i18n"
 	"github.com/mantoujun12/AstrBot-Go/internal/launcher/instance"
 	"github.com/mantoujun12/AstrBot-Go/internal/launcher/lockcheck"
+	launcherNet "github.com/mantoujun12/AstrBot-Go/internal/launcher/net"
+	"github.com/mantoujun12/AstrBot-Go/internal/launcher/network"
 	"github.com/mantoujun12/AstrBot-Go/internal/launcher/paths"
 	"github.com/mantoujun12/AstrBot-Go/internal/launcher/process"
+	"github.com/mantoujun12/AstrBot-Go/internal/launcher/proxy"
 	"github.com/mantoujun12/AstrBot-Go/internal/launcher/tasks"
 )
 
@@ -483,4 +486,194 @@ func (s *InstanceService) RebuildInstanceManifest() (instance.RebuildInstanceMan
 		return instance.RebuildInstanceManifestResult{}, apperr.InstanceRunning()
 	}
 	return instance.RebuildInstanceManifestFromDisk()
+}
+
+// FetchPluginMarket fetches one page of the official plugin market.
+func (s *InstanceService) FetchPluginMarket(page, pageSize *int64, search, category, sortBy *string) (instance.PluginMarketPage, error) {
+	currentPage := int64(1)
+	if page != nil {
+		currentPage = *page
+	}
+	currentSize := int64(30)
+	if pageSize != nil {
+		currentSize = *pageSize
+	}
+	return instance.FetchPluginMarket(context.Background(), network.APIClient(), currentPage, currentSize, search, category, sortBy)
+}
+
+// ListInstancePlugins lists installed plugins.
+func (s *InstanceService) ListInstancePlugins(instanceID string) ([]instance.InstancePlugin, error) {
+	dataDir, err := instance.GetInstanceDataDir(instanceID)
+	if err != nil {
+		return nil, err
+	}
+	return instance.ListPlugins(dataDir)
+}
+
+// InstallInstancePlugin downloads and installs a plugin archive.
+func (s *InstanceService) InstallInstancePlugin(instanceID string, request instance.PluginInstallRequest) (instance.InstancePlugin, error) {
+	guard, err := s.process.AcquireGuard(instanceID)
+	if err != nil {
+		return instance.InstancePlugin{}, err
+	}
+	defer guard.Release()
+	dataDir, err := instance.GetInstanceDataDir(instanceID)
+	if err != nil {
+		return instance.InstancePlugin{}, err
+	}
+	var settings *proxy.Settings
+	if cfg, cfgErr := config.LoadConfig(); cfgErr == nil {
+		if resolved, settingsErr := network.ProxySettings(&cfg); settingsErr == nil {
+			settings = resolved
+		}
+	}
+	client, err := launcherNet.BuildHTTPSDownloadClientWithProxy(settings)
+	if err != nil {
+		return instance.InstancePlugin{}, err
+	}
+	return instance.InstallPlugin(context.Background(), client, dataDir, request)
+}
+
+// SetInstancePluginEnabled toggles a plugin preference.
+func (s *InstanceService) SetInstancePluginEnabled(instanceID, dirName string, enabled bool) error {
+	guard, err := s.process.AcquireGuard(instanceID)
+	if err != nil {
+		return err
+	}
+	defer guard.Release()
+	dataDir, err := instance.GetInstanceDataDir(instanceID)
+	if err != nil {
+		return err
+	}
+	return instance.SetPluginEnabled(dataDir, dirName, enabled)
+}
+
+// UninstallInstancePlugin removes a plugin and optional side data.
+func (s *InstanceService) UninstallInstancePlugin(instanceID, dirName string, deleteConfig, deleteData bool) error {
+	guard, err := s.process.AcquireGuard(instanceID)
+	if err != nil {
+		return err
+	}
+	defer guard.Release()
+	dataDir, err := instance.GetInstanceDataDir(instanceID)
+	if err != nil {
+		return err
+	}
+	return instance.UninstallPlugin(dataDir, dirName, deleteConfig, deleteData)
+}
+
+// ListInstanceSkills lists local skills.
+func (s *InstanceService) ListInstanceSkills(instanceID string) ([]instance.InstanceSkill, error) {
+	dataDir, err := instance.GetInstanceDataDir(instanceID)
+	if err != nil {
+		return nil, err
+	}
+	return instance.ListSkills(dataDir), nil
+}
+
+func builtinStarsDir(instanceID string) (string, error) {
+	coreDir, err := paths.InstanceCoreDir(instanceID)
+	if err != nil {
+		return "", err
+	}
+	return filepath.Join(coreDir, "astrbot", "builtin_stars"), nil
+}
+
+// ListInstancePluginSkills lists plugin and builtin-provided skills.
+func (s *InstanceService) ListInstancePluginSkills(instanceID string) ([]instance.InstancePluginSkill, error) {
+	dataDir, err := instance.GetInstanceDataDir(instanceID)
+	if err != nil {
+		return nil, err
+	}
+	builtinRoot, err := builtinStarsDir(instanceID)
+	if err != nil {
+		return nil, err
+	}
+	return instance.ListPluginSkills(dataDir, builtinRoot), nil
+}
+
+// ListInstanceSkillFiles lists one skill directory level.
+func (s *InstanceService) ListInstanceSkillFiles(instanceID string, request instance.SkillFileRequest) ([]instance.SkillDirEntry, error) {
+	dataDir, err := instance.GetInstanceDataDir(instanceID)
+	if err != nil {
+		return nil, err
+	}
+	builtinRoot, err := builtinStarsDir(instanceID)
+	if err != nil {
+		return nil, err
+	}
+	return instance.ListSkillFiles(dataDir, builtinRoot, request)
+}
+
+// ReadInstanceSkillFile reads one UTF-8 skill file.
+func (s *InstanceService) ReadInstanceSkillFile(instanceID string, request instance.SkillFileRequest) (string, error) {
+	dataDir, err := instance.GetInstanceDataDir(instanceID)
+	if err != nil {
+		return "", err
+	}
+	builtinRoot, err := builtinStarsDir(instanceID)
+	if err != nil {
+		return "", err
+	}
+	return instance.ReadSkillFile(dataDir, builtinRoot, request)
+}
+
+// WriteInstanceSkillFile writes one local skill file under the guard.
+func (s *InstanceService) WriteInstanceSkillFile(instanceID string, request instance.SkillFileRequest, content string) error {
+	guard, err := s.process.AcquireGuard(instanceID)
+	if err != nil {
+		return err
+	}
+	defer guard.Release()
+	dataDir, err := instance.GetInstanceDataDir(instanceID)
+	if err != nil {
+		return err
+	}
+	builtinRoot, err := builtinStarsDir(instanceID)
+	if err != nil {
+		return err
+	}
+	return instance.WriteSkillFile(dataDir, builtinRoot, request, content)
+}
+
+// SetInstanceSkillEnabled toggles a local skill's active flag.
+func (s *InstanceService) SetInstanceSkillEnabled(instanceID, name string, enabled bool) error {
+	guard, err := s.process.AcquireGuard(instanceID)
+	if err != nil {
+		return err
+	}
+	defer guard.Release()
+	dataDir, err := instance.GetInstanceDataDir(instanceID)
+	if err != nil {
+		return err
+	}
+	return instance.SetSkillActive(dataDir, name, enabled)
+}
+
+// DeleteInstanceSkill removes a local skill.
+func (s *InstanceService) DeleteInstanceSkill(instanceID, name string) error {
+	guard, err := s.process.AcquireGuard(instanceID)
+	if err != nil {
+		return err
+	}
+	defer guard.Release()
+	dataDir, err := instance.GetInstanceDataDir(instanceID)
+	if err != nil {
+		return err
+	}
+	return instance.DeleteSkill(dataDir, name)
+}
+
+// InstallInstanceSkillZip imports skills from a local ZIP archive.
+func (s *InstanceService) InstallInstanceSkillZip(instanceID string, request instance.SkillZipInstall) ([]string, error) {
+	guard, err := s.process.AcquireGuard(instanceID)
+	if err != nil {
+		return nil, err
+	}
+	defer guard.Release()
+	dataDir, err := instance.GetInstanceDataDir(instanceID)
+	if err != nil {
+		return nil, err
+	}
+	return instance.InstallSkillZip(dataDir, request)
 }
