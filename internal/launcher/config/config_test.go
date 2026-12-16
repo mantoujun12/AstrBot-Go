@@ -14,11 +14,15 @@ import (
 // so no test ever touches the OS store.
 type memoryBackend struct {
 	entries map[string]string
+	// failAll fails every operation, like a missing secret-service daemon.
 	failAll bool
+	// failGet fails reads only, so migration read-back verification fails
+	// after a successful store.
+	failGet bool
 }
 
 func (m *memoryBackend) Get(key string) (string, bool, error) {
-	if m.failAll {
+	if m.failAll || m.failGet {
 		return "", false, mockFailure{}
 	}
 	value, found := m.entries[key]
@@ -60,6 +64,7 @@ func resetBackend(t *testing.T) *memoryBackend {
 	t.Helper()
 	sharedBackend.entries = map[string]string{}
 	sharedBackend.failAll = false
+	sharedBackend.failGet = false
 	return sharedBackend
 }
 
@@ -346,6 +351,204 @@ func TestSetProxyPasswordFlows(t *testing.T) {
 	}
 	if got := config.EffectiveProxyPassword(); got != "fallback" {
 		t.Errorf("effective password = %q, want the plaintext fallback", got)
+	}
+}
+
+func TestProxyPasswordMigrationCountsAndIsIdempotent(t *testing.T) {
+	backend := resetBackend(t)
+	dir := t.TempDir()
+	path := filepath.Join(dir, "config.json")
+	writeRecordFile(t, path, `{"proxy_url":"http://proxy:7890","proxy_password":"p@ss"}`)
+
+	var config AppConfig
+	if err := json.Unmarshal([]byte(readRecordFile(t, path)), &config); err != nil {
+		t.Fatal(err)
+	}
+	if migrated := migrateConfigSecrets(&config, path); migrated != 1 {
+		t.Fatalf("migrated = %d, want 1", migrated)
+	}
+	if config.ProxyPassword != "" {
+		t.Errorf("plaintext password was not scrubbed: %q", config.ProxyPassword)
+	}
+	if got := backend.entries[secrets.ProxyPasswordKey]; got != "p@ss" {
+		t.Errorf("keychain value = %q", got)
+	}
+
+	var onDisk AppConfig
+	if err := json.Unmarshal([]byte(readRecordFile(t, path)), &onDisk); err != nil {
+		t.Fatal(err)
+	}
+	if onDisk.ProxyPassword != "" {
+		t.Error("the scrubbed record still contains the secret")
+	}
+	if onDisk.ProxyURL != "http://proxy:7890" {
+		t.Errorf("proxy_url = %q", onDisk.ProxyURL)
+	}
+
+	// Idempotent: nothing left to migrate and the record stays untouched.
+	before := readRecordFile(t, path)
+	if migrated := migrateConfigSecrets(&config, path); migrated != 0 {
+		t.Errorf("second migration = %d, want 0", migrated)
+	}
+	if text := readRecordFile(t, path); text != before {
+		t.Error("an idempotent migration rewrote the record")
+	}
+}
+
+func TestFailedKeychainVerificationKeepsThePlaintext(t *testing.T) {
+	backend := resetBackend(t)
+	backend.failGet = true
+	dir := t.TempDir()
+	path := filepath.Join(dir, "config.json")
+	original := `{"proxy_password":"keep-me"}`
+	writeRecordFile(t, path, original)
+
+	var config AppConfig
+	if err := json.Unmarshal([]byte(readRecordFile(t, path)), &config); err != nil {
+		t.Fatal(err)
+	}
+	if migrated := migrateConfigSecrets(&config, path); migrated != 0 {
+		t.Fatalf("migrated = %d, want 0 when the read-back fails", migrated)
+	}
+	if config.ProxyPassword != "keep-me" {
+		t.Errorf("plaintext password was lost: %q", config.ProxyPassword)
+	}
+	if text := readRecordFile(t, path); text != original {
+		t.Error("a failed verification must leave the record untouched")
+	}
+}
+
+func TestTrayStyleToleratesMalformedValues(t *testing.T) {
+	for _, raw := range []string{"null", "42", `{"style":"panel"}`, "[]", "true"} {
+		var style TrayStyle
+		if err := json.Unmarshal([]byte(raw), &style); err != nil {
+			t.Fatalf("raw value %s must not fail deserialization: %v", raw, err)
+		}
+		if style != TrayStylePanel {
+			t.Errorf("raw value %s produced %q, want panel", raw, style)
+		}
+	}
+}
+
+func TestAppConfigKeepsOtherFieldsWhenTrayStyleIsMalformed(t *testing.T) {
+	resetBackend(t)
+	var config AppConfig
+	if err := json.Unmarshal([]byte(`{
+        "tray_style": {"unexpected": true},
+        "github_proxy": "https://gh.example/",
+        "close_to_tray": false,
+        "tray_panel_height": 412.0
+    }`), &config); err != nil {
+		t.Fatal(err)
+	}
+	if config.TrayStyle != TrayStylePanel {
+		t.Errorf("tray_style = %q", config.TrayStyle)
+	}
+	if config.GitHubProxy != "https://gh.example/" {
+		t.Errorf("github_proxy = %q", config.GitHubProxy)
+	}
+	if config.CloseToTray {
+		t.Error("close_to_tray was overridden by the default")
+	}
+	if config.TrayPanelHeight == nil || *config.TrayPanelHeight != 412 {
+		t.Errorf("tray_panel_height = %v", config.TrayPanelHeight)
+	}
+
+	var numeric AppConfig
+	if err := json.Unmarshal([]byte(`{"tray_style": 7, "github_proxy": "https://gh.example/"}`), &numeric); err != nil {
+		t.Fatal(err)
+	}
+	if numeric.TrayStyle != TrayStylePanel || numeric.GitHubProxy != "https://gh.example/" {
+		t.Errorf("numeric tray_style produced %+v", numeric)
+	}
+}
+
+func TestLauncherUpdatePreferencesDefaultToAutoCheckOnly(t *testing.T) {
+	resetBackend(t)
+	var config AppConfig
+	if err := json.Unmarshal([]byte(`{}`), &config); err != nil {
+		t.Fatal(err)
+	}
+	if !config.AutoCheckLauncherUpdate {
+		t.Error("auto_check_launcher_update must default to true")
+	}
+	if config.AutoUpdateLauncher {
+		t.Error("auto_update_launcher must default to false")
+	}
+
+	var stored AppConfig
+	if err := json.Unmarshal([]byte(`{"auto_check_launcher_update":false,"auto_update_launcher":true}`), &stored); err != nil {
+		t.Fatal(err)
+	}
+	if stored.AutoCheckLauncherUpdate || !stored.AutoUpdateLauncher {
+		t.Errorf("stored preferences were not respected: %+v", stored)
+	}
+}
+
+func TestNotificationAndComponentSwitchesDefaultToEnabled(t *testing.T) {
+	resetBackend(t)
+	var config AppConfig
+	if err := json.Unmarshal([]byte(`{}`), &config); err != nil {
+		t.Fatal(err)
+	}
+	if !config.CheckComponentUpdate || !config.NotificationsEnabled ||
+		!config.NotificationAlertsEnabled || !config.NotificationCompletionsEnabled {
+		t.Error("an old config record must load with every switch on")
+	}
+
+	var stored AppConfig
+	if err := json.Unmarshal([]byte(`{"notifications_enabled":false,"notification_alerts_enabled":false,"notification_completions_enabled":false,"check_component_update":false}`), &stored); err != nil {
+		t.Fatal(err)
+	}
+	if stored.NotificationsEnabled || stored.NotificationAlertsEnabled ||
+		stored.NotificationCompletionsEnabled || stored.CheckComponentUpdate {
+		t.Errorf("stored switches were not respected: %+v", stored)
+	}
+}
+
+func TestNetworkSourceFieldsDefaultToEmpty(t *testing.T) {
+	resetBackend(t)
+	var config AppConfig
+	if err := json.Unmarshal([]byte(`{}`), &config); err != nil {
+		t.Fatal(err)
+	}
+	if config.PythonMirror != "" || config.UvMirror != "" {
+		t.Errorf("mirror defaults = %q, %q", config.PythonMirror, config.UvMirror)
+	}
+	if config.AllowLocalDnsProbe {
+		t.Error("allow_local_dns_probe must default to false")
+	}
+	if config.TrayPanelHeight != nil {
+		t.Errorf("tray_panel_height = %v, want nil", config.TrayPanelHeight)
+	}
+}
+
+func TestLanguagePreferenceRoundTripsExactTags(t *testing.T) {
+	cases := []struct {
+		preference LanguagePreference
+		tag        string
+	}{
+		{LanguageSystem, "system"},
+		{LanguageZhCN, "zh-CN"},
+		{LanguageEnUS, "en-US"},
+		{LanguageRuRU, "ru-RU"},
+		{LanguageJaJP, "ja-JP"},
+	}
+	for _, item := range cases {
+		encoded, err := json.Marshal(item.preference)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if string(encoded) != `"`+item.tag+`"` {
+			t.Errorf("encoded %s as %s", item.tag, encoded)
+		}
+		var decoded LanguagePreference
+		if err := json.Unmarshal(encoded, &decoded); err != nil {
+			t.Fatal(err)
+		}
+		if decoded != item.preference {
+			t.Errorf("decoded %s as %q", item.tag, decoded)
+		}
 	}
 }
 

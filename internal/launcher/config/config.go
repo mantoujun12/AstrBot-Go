@@ -256,13 +256,14 @@ func (c *AppConfig) SetProxyPassword(password string) {
 
 // migrateConfigSecrets moves a plaintext proxy password into the OS
 // credential store. Cheap after the first run: with no plaintext field
-// left, nothing is written.
-func migrateConfigSecrets(config *AppConfig, path string) {
+// left, nothing is written. Returns 1 when the password migrated.
+func migrateConfigSecrets(config *AppConfig, path string) int {
 	if !migrateSecretField(secrets.ProxyPasswordKey, &config.ProxyPassword) {
-		return
+		return 0
 	}
 	persistScrubbedRecord(path, config)
 	slog.Info("Migrated the proxy password into the OS keychain")
+	return 1
 }
 
 // migrateSecretField moves one plaintext secret into the credential
