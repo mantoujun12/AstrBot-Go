@@ -918,6 +918,118 @@ func (l Locale) LockCheckFailed() string {
 	}
 }
 
+// ScheduleRunAtRequired reports a one-time job without an execution time.
+func (l Locale) ScheduleRunAtRequired() string {
+	switch l {
+	case ZhCn:
+		return "请选择执行时间"
+	case RuRu:
+		return "Выберите время выполнения"
+	case JaJp:
+		return "実行時刻を選択してください"
+	default:
+		return "Choose an execution time"
+	}
+}
+
+// ScheduleTimeInvalid reports an unparsable execution time.
+func (l Locale) ScheduleTimeInvalid() string {
+	switch l {
+	case ZhCn:
+		return "执行时间格式无效"
+	case RuRu:
+		return "Недействительный формат времени выполнения"
+	case JaJp:
+		return "実行時刻の形式が無効です"
+	default:
+		return "The execution time format is invalid"
+	}
+}
+
+// ScheduleTimeInPast reports a one-time job scheduled in the past.
+func (l Locale) ScheduleTimeInPast() string {
+	switch l {
+	case ZhCn:
+		return "执行时间必须晚于当前时间"
+	case RuRu:
+		return "Время выполнения должно быть позже текущего момента"
+	case JaJp:
+		return "実行時刻は現在時刻より後である必要があります"
+	default:
+		return "The execution time must be in the future"
+	}
+}
+
+// ScheduleIntervalRequired reports an interval job without an interval.
+func (l Locale) ScheduleIntervalRequired() string {
+	switch l {
+	case ZhCn:
+		return "请填写执行间隔"
+	case RuRu:
+		return "Укажите интервал выполнения"
+	case JaJp:
+		return "実行間隔を入力してください"
+	default:
+		return "Enter an execution interval"
+	}
+}
+
+// ScheduleIntervalOutOfRange reports an out-of-range interval.
+func (l Locale) ScheduleIntervalOutOfRange() string {
+	switch l {
+	case ZhCn:
+		return "执行间隔超出允许范围"
+	case RuRu:
+		return "Интервал выполнения выходит за допустимый диапазон"
+	case JaJp:
+		return "実行間隔が許容範囲を超えています"
+	default:
+		return "The execution interval is out of the allowed range"
+	}
+}
+
+// ScheduleWeekdayInvalid reports a weekday outside 0-6.
+func (l Locale) ScheduleWeekdayInvalid() string {
+	switch l {
+	case ZhCn:
+		return "星期取值无效"
+	case RuRu:
+		return "Недействительное значение дня недели"
+	case JaJp:
+		return "曜日の値が無効です"
+	default:
+		return "The weekday value is invalid"
+	}
+}
+
+// ScheduleJobNotFound reports an unknown scheduled job id.
+func (l Locale) ScheduleJobNotFound() string {
+	switch l {
+	case ZhCn:
+		return "定时任务不存在"
+	case RuRu:
+		return "Запланированная задача не существует"
+	case JaJp:
+		return "スケジュールタスクが存在しません"
+	default:
+		return "The scheduled job does not exist"
+	}
+}
+
+// ScheduleNoNextRun reports enabling a job that has no future run time.
+func (l Locale) ScheduleNoNextRun() string {
+	switch l {
+	case ZhCn:
+		return "该任务已没有可执行的下次时间"
+	case RuRu:
+		return "У этой задачи больше нет времени следующего запуска"
+	case JaJp:
+		return "このタスクには次の実行時刻がありません"
+	default:
+		return "This job has no future run time"
+	}
+}
+
 // localeFromTag maps an OS locale tag onto a supported locale.
 func localeFromTag(tag string) Locale {
 	normalized := strings.ToLower(strings.TrimSpace(tag))

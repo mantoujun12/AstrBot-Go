@@ -38,6 +38,8 @@ func main() {
 	processManager := process.NewManager()
 	processManager.SetLauncher(lifecycle.LaunchInstance)
 	processManager.StartMonitor()
+	instanceService := service.NewInstanceService(processManager)
+	backupService := service.NewBackupService(processManager)
 	var app *application.App
 	app = application.New(application.Options{
 		Name:        "AstrBot Go",
@@ -51,8 +53,9 @@ func main() {
 			application.NewService(&service.TaskService{}),
 			application.NewService(&service.LogService{}),
 			application.NewService(service.NewAppService(processManager)),
-			application.NewService(service.NewBackupService(processManager)),
-			application.NewService(service.NewInstanceService(processManager)),
+			application.NewService(backupService),
+			application.NewService(instanceService),
+			application.NewService(service.NewSchedulerService(instanceService, backupService)),
 			application.NewService(service.NewDataDirService(processManager)),
 			application.NewService(&service.NetworkService{}),
 			application.NewService(&service.GitHubService{}),
