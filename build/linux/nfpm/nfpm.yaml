@@ -1,0 +1,24 @@
+name: "astrbot-go"
+arch: "amd64"
+platform: "linux"
+version: "0.7.0"
+section: "default"
+priority: "extra"
+maintainer: "mantoujun12 <202384594+mantoujun12@users.noreply.github.com>"
+description: "Desktop launcher for AstrBot"
+vendor: "mantoujun12"
+homepage: "https://github.com/mantoujun12/AstrBot-Go"
+license: "MIT"
+release: "1"
+
+contents:
+  - src: "./bin/astrbot-go"
+    dst: "/usr/local/bin/astrbot-go"
+  - src: "./build/appicon.png"
+    dst: "/usr/share/icons/hicolor/256x256/apps/astrbot-go.png"
+  - src: "./build/linux/astrbot-go.desktop"
+    dst: "/usr/share/applications/astrbot-go.desktop"
+
+depends:
+  - libgtk-4-1
+  - libwebkitgtk-6.0-4
