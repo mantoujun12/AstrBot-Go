@@ -78,3 +78,15 @@ func TestNormalizeHostAndLoopback(t *testing.T) {
 		t.Error("loopback detection mismatch")
 	}
 }
+
+func TestDashboardScopeComparesCredentialsWithoutHashing(t *testing.T) {
+	a := dashboardScope{baseURL: "http://127.0.0.1:6185", username: "admin", password: "secret"}
+	b := a
+	if !a.equal(b) {
+		t.Fatal("identical scopes must match")
+	}
+	b.password = "different"
+	if a.equal(b) {
+		t.Fatal("changed password must start a new scope")
+	}
+}

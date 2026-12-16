@@ -153,11 +153,18 @@ func stripCommonTopDir(rel, top string) (string, bool) {
 }
 
 func safeJoin(dest, rel string) (string, error) {
-	joined := filepath.Join(dest, filepath.FromSlash(rel))
-	base := filepath.Clean(dest)
-	cleaned := filepath.Clean(joined)
-	relative, err := filepath.Rel(base, cleaned)
-	if err != nil || relative == ".." || strings.HasPrefix(relative, ".."+string(os.PathSeparator)) || filepath.IsAbs(relative) {
+	for _, part := range strings.Split(rel, "/") {
+		if part == "" || part == "." || part == ".." {
+			return "", archivePathError("archive entry escapes destination")
+		}
+	}
+	base, err := filepath.Abs(dest)
+	if err != nil {
+		return "", archiveError(err)
+	}
+	base = filepath.Clean(base)
+	cleaned := filepath.Join(base, filepath.FromSlash(rel))
+	if !strings.HasPrefix(cleaned, base+string(os.PathSeparator)) {
 		return "", archivePathError("archive entry escapes destination")
 	}
 	return cleaned, nil

@@ -7,7 +7,7 @@ import (
 	"bufio"
 	"bytes"
 	"context"
-	"crypto/sha256"
+	"crypto/subtle"
 	"encoding/base64"
 	"encoding/json"
 	"errors"
@@ -84,9 +84,16 @@ type ChatStreamEvent struct {
 }
 
 type dashboardScope struct {
-	baseURL        string
-	username       string
-	passwordDigest [32]byte
+	baseURL  string
+	username string
+	password string
+}
+
+func (s dashboardScope) equal(other dashboardScope) bool {
+	if s.baseURL != other.baseURL || s.username != other.username {
+		return false
+	}
+	return subtle.ConstantTimeCompare([]byte(s.password), []byte(other.password)) == 1
 }
 
 type dashboardSession struct {
@@ -208,11 +215,11 @@ func (a *AuthState) resolve(manager *process.ProcessManager, instanceID string) 
 		return instanceEndpoint{}, nil, err
 	}
 	scope := dashboardScope{
-		baseURL:        baseURL(endpoint.host, endpoint.port),
-		username:       strings.TrimSpace(endpoint.username),
-		passwordDigest: sha256.Sum256([]byte(endpoint.password)),
+		baseURL:  baseURL(endpoint.host, endpoint.port),
+		username: strings.TrimSpace(endpoint.username),
+		password: endpoint.password,
 	}
-	if existing, ok := a.sessions[instanceID]; ok && existing.scope == scope {
+	if existing, ok := a.sessions[instanceID]; ok && existing.scope.equal(scope) {
 		return endpoint, existing, nil
 	}
 	session := &dashboardSession{scope: scope}
