@@ -6,6 +6,7 @@ import (
 	"github.com/wailsapp/wails/v3/pkg/application"
 
 	"github.com/mantoujun12/AstrBot-Go/internal/launcher/apperr"
+	"github.com/mantoujun12/AstrBot-Go/internal/launcher/config"
 	"github.com/mantoujun12/AstrBot-Go/internal/launcher/i18n"
 	"github.com/mantoujun12/AstrBot-Go/internal/launcher/instance"
 	"github.com/mantoujun12/AstrBot-Go/internal/launcher/paths"
@@ -98,6 +99,36 @@ func (s *InstanceService) OpenInstanceCoreFolder(instanceID string) error {
 		return apperr.Io(err.Error())
 	}
 	return nil
+}
+
+// CheckInstanceHealth runs the health checks for an instance.
+func (s *InstanceService) CheckInstanceHealth(instanceID string) (instance.HealthReport, error) {
+	if err := instance.ValidateInstanceID(instanceID); err != nil {
+		return instance.HealthReport{}, err
+	}
+	manifest, err := config.LoadManifest()
+	if err != nil {
+		return instance.HealthReport{}, err
+	}
+	record, ok := manifest.Instances[instanceID]
+	if !ok {
+		return instance.HealthReport{}, apperr.InstanceNotFound(instanceID)
+	}
+
+	var runningPort *uint16
+	isTransitioning := false
+	if s.process != nil {
+		if info, found := s.process.GetRuntimeInfo()[instanceID]; found {
+			switch info.Kind {
+			case process.RuntimeLive:
+				port := info.Port
+				runningPort = &port
+			case process.RuntimeStarting, process.RuntimeStopping:
+				isTransitioning = true
+			}
+		}
+	}
+	return instance.CheckInstanceHealth(instanceID, &record, runningPort, isTransitioning), nil
 }
 
 // GetResourceAlertThreshold reads the stored resource alert thresholds for

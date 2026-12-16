@@ -23,6 +23,9 @@ const (
 type instanceEntry struct {
 	kind               slotKind
 	resourceThresholds ResourceAlertThreshold
+	port               uint16
+	dashboardEnabled   bool
+	startedAtMs        *int64
 }
 
 // restartTracker records crash signals used by auto-restart handling.
@@ -33,12 +36,79 @@ type restartTracker struct {
 	cancelled      bool
 }
 
+// RuntimeKind identifies the lifecycle phase of a tracked instance.
+type RuntimeKind string
+
+const (
+	RuntimeStarting RuntimeKind = "starting"
+	RuntimeLive     RuntimeKind = "live"
+	RuntimeStopping RuntimeKind = "stopping"
+)
+
+// InstanceRuntimeInfo describes one instance's runtime state.
+type InstanceRuntimeInfo struct {
+	Kind             RuntimeKind
+	Port             uint16
+	DashboardEnabled bool
+	StartedAtMs      *int64
+}
+
+// RestartInfo describes recorded crash signals for one instance.
+type RestartInfo struct {
+	LastExitReason string
+	Attempts       uint32
+	Completed      uint32
+}
+
 // ProcessManager tracks per-instance lifecycle and CRUD guard state.
 type ProcessManager struct {
 	mu           sync.Mutex
 	slots        map[string]instanceEntry
 	restarts     map[string]*restartTracker
 	shuttingDown bool
+}
+
+// GetRuntimeInfo returns the runtime state of every non-guarded slot.
+func (m *ProcessManager) GetRuntimeInfo() map[string]InstanceRuntimeInfo {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	info := make(map[string]InstanceRuntimeInfo, len(m.slots))
+	for id, entry := range m.slots {
+		switch entry.kind {
+		case slotStarting:
+			info[id] = InstanceRuntimeInfo{Kind: RuntimeStarting}
+		case slotLive:
+			info[id] = InstanceRuntimeInfo{
+				Kind:             RuntimeLive,
+				Port:             entry.port,
+				DashboardEnabled: entry.dashboardEnabled,
+				StartedAtMs:      entry.startedAtMs,
+			}
+		case slotStopping:
+			info[id] = InstanceRuntimeInfo{
+				Kind:             RuntimeStopping,
+				Port:             entry.port,
+				DashboardEnabled: entry.dashboardEnabled,
+				StartedAtMs:      entry.startedAtMs,
+			}
+		}
+	}
+	return info
+}
+
+// GetRestartInfo returns crash-signal state for every tracked instance.
+func (m *ProcessManager) GetRestartInfo() map[string]RestartInfo {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	info := make(map[string]RestartInfo, len(m.restarts))
+	for id, tracker := range m.restarts {
+		info[id] = RestartInfo{
+			LastExitReason: tracker.lastExitReason,
+			Attempts:       tracker.attempts,
+			Completed:      tracker.completed,
+		}
+	}
+	return info
 }
 
 // NewManager creates an empty process manager.

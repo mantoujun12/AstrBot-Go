@@ -4,6 +4,7 @@ import {
   SaveInstanceSourceEnabled,
 } from "../../bindings/github.com/mantoujun12/AstrBot-Go/internal/launcher/service/configservice.js";
 import {
+  CheckInstanceHealth,
   ClearInstanceData,
   ClearInstanceVenv,
   ClearPycache,
@@ -15,6 +16,10 @@ import {
 import type {
   LockCheckTarget,
   InstanceHealthReport,
+  InstanceHealthGrade,
+  InstanceHealthCheckKey,
+  InstanceHealthCheckStatus,
+  InstanceHealthDetailCode,
   DiscoveredInstancesSnapshot,
   RebuildInstanceManifestResult,
   RepairPreserveScope,
@@ -66,7 +71,15 @@ export function restartInstance(instanceId: string): Promise<number> {
 export function checkInstanceHealth(
   instanceId: string,
 ): Promise<InstanceHealthReport> {
-  return invoke<InstanceHealthReport>("check_instance_health", { instanceId });
+  return CheckInstanceHealth(instanceId).then((report) => ({
+    overall: report.overall as InstanceHealthGrade,
+    checks: (report.checks ?? []).map((check) => ({
+      key: check.key as InstanceHealthCheckKey,
+      status: check.status as InstanceHealthCheckStatus,
+      detail_code: check.detail_code as InstanceHealthDetailCode,
+      value: check.value,
+    })),
+  }));
 }
 
 export function openInstanceCoreFolder(instanceId: string): Promise<void> {
