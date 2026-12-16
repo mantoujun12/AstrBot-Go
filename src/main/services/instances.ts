@@ -3,6 +3,10 @@ import {
   SaveInstanceScanPaths,
   SaveInstanceSourceEnabled,
 } from "../../bindings/github.com/mantoujun12/AstrBot-Go/internal/launcher/service/configservice.js";
+import {
+  CreateInstance,
+  RebuildInstanceManifest,
+} from "../../bindings/github.com/mantoujun12/AstrBot-Go/internal/launcher/service/instanceservice.js";
 import type {
   LockCheckTarget,
   InstanceHealthReport,
@@ -24,7 +28,7 @@ export function createInstance(
   version: string,
   port: number,
 ): Promise<void> {
-  return invoke("create_instance", { name, version, port });
+  return CreateInstance(name, version, port);
 }
 
 export function updateInstance(
@@ -95,7 +99,7 @@ export function repairInstance(
 }
 
 export function rebuildInstanceManifest(): Promise<RebuildInstanceManifestResult> {
-  return invoke<RebuildInstanceManifestResult>("rebuild_instance_manifest");
+  return RebuildInstanceManifest();
 }
 
 export function discoverInstances(): Promise<DiscoveredInstancesSnapshot> {

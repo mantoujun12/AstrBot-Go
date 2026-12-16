@@ -257,6 +257,60 @@ func ComponentDir(name string) (string, error) {
 	return filepath.Join(root, name), nil
 }
 
+// VersionsDir returns the directory storing downloaded version archives.
+func VersionsDir() (string, error) {
+	dir, err := DataDir()
+	if err != nil {
+		return "", err
+	}
+	return filepath.Join(dir, "versions"), nil
+}
+
+// VersionZipPath returns the archive path for a version tag.
+func VersionZipPath(version string) (string, error) {
+	dir, err := VersionsDir()
+	if err != nil {
+		return "", err
+	}
+	return filepath.Join(dir, version+".zip"), nil
+}
+
+// InstancesDir returns the directory containing all instance roots.
+func InstancesDir() (string, error) {
+	dir, err := DataDir()
+	if err != nil {
+		return "", err
+	}
+	return filepath.Join(dir, "instances"), nil
+}
+
+// InstanceDir returns the root directory for an instance.
+func InstanceDir(instanceID string) (string, error) {
+	dir, err := InstancesDir()
+	if err != nil {
+		return "", err
+	}
+	return filepath.Join(dir, instanceID), nil
+}
+
+// InstanceCoreDir returns the extracted core directory for an instance.
+func InstanceCoreDir(instanceID string) (string, error) {
+	dir, err := InstanceDir(instanceID)
+	if err != nil {
+		return "", err
+	}
+	return filepath.Join(dir, "core"), nil
+}
+
+// InstanceVenvDir returns the virtual environment directory for an instance.
+func InstanceVenvDir(instanceID string) (string, error) {
+	dir, err := InstanceDir(instanceID)
+	if err != nil {
+		return "", err
+	}
+	return filepath.Join(dir, "venv"), nil
+}
+
 // UVExePath returns the uv executable path inside a uv component directory.
 func UVExePath(uvDir string) string {
 	if runtime.GOOS == "windows" {
