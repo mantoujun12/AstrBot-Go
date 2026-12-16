@@ -111,7 +111,7 @@
 #
 # References / 参考
 # - Wails v3: https://github.com/wailsapp/wails
-# - pnpm/setup: https://github.com/pnpm/setup
+# - pnpm/action-setup: https://github.com/pnpm/action-setup
 # - Semantic Versioning: https://semver.org/
 # - Keep a Changelog: https://keepachangelog.com/
 # - GitHub Actions workflow syntax: https://docs.github.com/actions/reference/workflows-and-actions/workflow-syntax
@@ -357,13 +357,19 @@ jobs:
         with:
           persist-credentials: false
 
-      - name: Setup pnpm and Node
-        uses: pnpm/setup@731dfb6463bbd11c11fd0ee11fe00ed0e36d48a1 # v3.2.0
+      - name: Setup pnpm
+        uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
         with:
-          version: 12
-          runtime: node@24
-          cache: true
-          require-lockfile: true
+          version: 10
+
+      - name: Setup Node
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24
+          cache: pnpm
+
+      - name: Install frontend dependencies
+        run: pnpm install --frozen-lockfile
 
       - name: Setup Go
         uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
