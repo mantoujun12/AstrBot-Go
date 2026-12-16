@@ -1,5 +1,5 @@
 # Codecov configuration for AstrBot-Go.
-# Only the frontend (Vitest) uploads coverage;
+# Frontend (Vitest) and Go (go test) upload coverage;
 # see .github/workflows/test.yml.
 # Reference: https://docs.codecov.com/docs/codecovyml-reference
 

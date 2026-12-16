@@ -30,6 +30,23 @@ jobs:
 
       - run: pnpm install --frozen-lockfile
 
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go.mod
+
+      - name: Install GTK4 and WebKitGTK 6.0 development packages
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libgtk-4-dev libwebkitgtk-6.0-dev
+
+      - name: Install Wails CLI
+        run: |
+          go install github.com/wailsapp/wails/v3/cmd/wails3@v3.1.0
+          echo "$(go env GOPATH)/bin" >> "$GITHUB_PATH"
+
+      - name: Generate Wails bindings
+        run: wails3 task common:generate:bindings
+
       - run: pnpm build
 
       - name: Install Playwright
@@ -91,10 +108,17 @@ jobs:
 
       - run: pnpm install --frozen-lockfile
 
-      - name: Build app bundle
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go.mod
+
+      - name: Install Wails CLI
         run: |
-          pnpm tauri build --debug \
-            --config '{"bundle":{"createUpdaterArtifacts":false}}'
+          go install github.com/wailsapp/wails/v3/cmd/wails3@v3.1.0
+          echo "$(go env GOPATH)/bin" >> "$GITHUB_PATH"
+
+      - name: Build app bundle
+        run: wails3 task darwin:create:app:bundle ARCH=$(go env GOARCH)
 
       - name: Set screen resolution
         run: |
@@ -107,7 +131,7 @@ jobs:
       - name: Launch app and capture window
         run: |
           set -u
-          APP="src-tauri/target/debug/bundle/macos/AstrBot Go.app"
+          APP="bin/astrbot-go.app"
           test -d "$APP"
           codesign --force --deep --sign - "$APP"
           echo "--- spctl ---"
@@ -167,8 +191,19 @@ jobs:
 
       - run: pnpm install --frozen-lockfile
 
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go.mod
+
+      - name: Install Wails CLI
+        shell: pwsh
+        run: |
+          go install github.com/wailsapp/wails/v3/cmd/wails3@v3.1.0
+          Add-Content -Path $env:GITHUB_PATH -Value (Join-Path (go env GOPATH) "bin")
+
       - name: Build app
-        run: pnpm tauri build --debug --no-bundle
+        shell: pwsh
+        run: wails3 task windows:build ARCH=amd64
 
       - name: Set screen resolution
         shell: pwsh
@@ -247,7 +282,7 @@ jobs:
       - name: Launch app and capture screen
         shell: pwsh
         run: |
-          $exe = "src-tauri/target/debug/astrbot-go.exe"
+          $exe = "bin/astrbot-go.exe"
           if (-not (Test-Path $exe)) { throw "binary not found: $exe" }
           $p = Start-Process -FilePath (Resolve-Path $exe).Path -PassThru
           Start-Sleep -Seconds 12

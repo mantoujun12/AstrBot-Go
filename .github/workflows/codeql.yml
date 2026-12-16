@@ -1,0 +1,49 @@
+# Runs CodeQL on the Go sources and uploads the findings to GitHub code
+# scanning as SARIF. It replaces rust-clippy.yml, which only analyzed the
+# legacy Tauri backend.
+#
+# build-mode "none" extracts the Go sources without compiling them, so the
+# frontend assets embedded by main.go (dist/) and the GTK/WebKit cgo
+# dependencies are not needed. More details at
+# https://docs.github.com/en/code-security/reference/code-scanning/codeql/build-options-for-compiled-languages
+
+name: CodeQL
+
+on:
+  push:
+    branches: ["main"]
+  pull_request:
+    branches: ["main"]
+  schedule:
+    - cron: "27 21 * * 4"
+
+permissions:
+  contents: read
+
+jobs:
+  analyze:
+    name: CodeQL (Go)
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    permissions:
+      contents: read
+      security-events: write
+      # Only required for a private repository by
+      # github/codeql-action to get the Action run status
+      actions: read
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Initialize CodeQL
+        uses: github/codeql-action/init@915412ff23e8b7659517e607487dbeae018f2934 # v4.39.5
+        with:
+          languages: go
+          build-mode: none
+
+      - name: Analyze
+        uses: github/codeql-action/analyze@915412ff23e8b7659517e607487dbeae018f2934 # v4.39.5
+        with:
+          category: "/language:go"

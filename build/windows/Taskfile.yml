@@ -64,6 +64,16 @@ tasks:
       ARG_FLAG: '{{if eq .ARCH "amd64"}}AMD64{{else}}ARM64{{end}}'
       INSTALL_SCOPE: '{{.INSTALL_SCOPE | default "machine"}}'
 
+  create:msi:installer:
+    summary: Creates a per-machine MSI with the pinned WiX 3.14 toolset (Windows only)
+    platforms: [windows]
+    deps:
+      - task: build
+    vars:
+      ARCH: '{{.ARCH | default ARCH}}'
+    cmds:
+      - powershell -NoProfile -ExecutionPolicy Bypass -File build/windows/msi/build-msi.ps1 -Arch {{.ARCH}} -BinPath {{.BIN_DIR}}/{{.APP_NAME}}.exe -OutDir {{.BIN_DIR}}
+
   sign:
     summary: Signs the Windows executable
     desc: |
