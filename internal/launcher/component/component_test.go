@@ -170,3 +170,24 @@ func TestVersionComparisonAndUpdateStates(t *testing.T) {
 		t.Errorf("unknown state = %v", unknown.State)
 	}
 }
+
+func TestCmdQuotedLiteralRejectsQuotesAndLineBreaks(t *testing.T) {
+	for _, value := range []string{"a\"b", "a\rb", "a\nb", "a\x00b"} {
+		if _, err := cmdQuotedLiteral(value); err == nil {
+			t.Errorf("cmdQuotedLiteral(%q) accepted unsafe value", value)
+		}
+	}
+	got, err := cmdQuotedLiteral("https://registry.example/a%20b?flag=1&name=hi!")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got != "https://registry.example/a%%20b?flag=1&name=hi!" {
+		t.Errorf("cmdQuotedLiteral = %q", got)
+	}
+}
+
+func TestPS1SingleQuotedLiteralEscapesQuotes(t *testing.T) {
+	if got := ps1SingleQuotedLiteral("a'‘’‚‛b"); got != "a''‘‘’’‚‚‛‛b" {
+		t.Errorf("ps1SingleQuotedLiteral = %q", got)
+	}
+}
