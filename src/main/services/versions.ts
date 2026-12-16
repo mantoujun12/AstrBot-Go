@@ -1,8 +1,14 @@
 import { invoke } from "@tauri-apps/api/core";
+import { FetchReleases } from "../../bindings/github.com/mantoujun12/AstrBot-Go/internal/launcher/service/githubservice.js";
 import type { GitHubRelease } from "../types/launcher";
 
 export function fetchReleases(forceRefresh = false): Promise<GitHubRelease[]> {
-  return invoke<GitHubRelease[]>("fetch_releases", { forceRefresh });
+  return FetchReleases(forceRefresh).then((releases) =>
+    (releases ?? []).map((release) => ({
+      ...release,
+      assets: release.assets ?? [],
+    })),
+  );
 }
 
 export function installVersion(release: GitHubRelease): Promise<void> {
