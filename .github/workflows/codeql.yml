@@ -2,9 +2,11 @@
 # scanning as SARIF. It replaces rust-clippy.yml, which only analyzed the
 # legacy Tauri backend.
 #
-# build-mode "none" extracts the Go sources without compiling them, so the
-# frontend assets embedded by main.go (dist/) and the GTK/WebKit cgo
-# dependencies are not needed. More details at
+# Go requires a real build for CodeQL (build-mode "none" is unsupported), so
+# this mirrors the Go test job's Wails prerequisites: generate frontend
+# bindings, build dist/ for go:embed, and install the GTK/WebKit headers before
+# creating the database with the manual build mode.
+# More details at
 # https://docs.github.com/en/code-security/reference/code-scanning/codeql/build-options-for-compiled-languages
 
 name: CodeQL
@@ -37,11 +39,49 @@ jobs:
         with:
           persist-credentials: false
 
+      - name: Setup pnpm
+        uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+        with:
+          version: 10
+
+      - name: Setup Node
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 22
+          cache: pnpm
+
+      - name: Install frontend dependencies
+        run: pnpm install --frozen-lockfile
+
+      - name: Setup Go
+        uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go.mod
+
+      - name: Install GTK4 and WebKitGTK 6.0 development packages
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libgtk-4-dev libwebkitgtk-6.0-dev
+
+      - name: Install Wails CLI
+        run: |
+          go install github.com/wailsapp/wails/v3/cmd/wails3@v3.1.0
+          echo "$(go env GOPATH)/bin" >> "$GITHUB_PATH"
+
+      - name: Generate Wails bindings
+        run: wails3 task common:generate:bindings
+
+      - name: Build frontend for go:embed
+        run: pnpm build
+
       - name: Initialize CodeQL
         uses: github/codeql-action/init@915412ff23e8b7659517e607487dbeae018f2934 # v4.39.5
         with:
           languages: go
-          build-mode: none
+          build-mode: manual
+
+      - name: Build Go for CodeQL
+        run: go build ./...
 
       - name: Analyze
         uses: github/codeql-action/analyze@915412ff23e8b7659517e607487dbeae018f2934 # v4.39.5
