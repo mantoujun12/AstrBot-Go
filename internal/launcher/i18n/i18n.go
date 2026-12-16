@@ -238,6 +238,21 @@ func (l Locale) ProxyTestFailed() string {
 	}
 }
 
+// UVRequiredForDeps reports that enabling uv-based dependency installs
+// requires the uv component.
+func (l Locale) UVRequiredForDeps() string {
+	switch l {
+	case ZhCn:
+		return "uv 组件未安装，无法启用 uv 安装依赖"
+	case RuRu:
+		return "Компонент uv не установлен, поэтому нельзя включить установку зависимостей через uv"
+	case JaJp:
+		return "uv コンポーネントがインストールされていないため、uv による依存関係のインストールを有効にできません"
+	default:
+		return "The uv component is not installed, so uv cannot be enabled for dependency installation"
+	}
+}
+
 // localeFromTag maps an OS locale tag onto a supported locale.
 func localeFromTag(tag string) Locale {
 	normalized := strings.ToLower(strings.TrimSpace(tag))

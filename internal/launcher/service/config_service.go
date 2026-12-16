@@ -2,9 +2,9 @@
 // services callable from the frontend through generated bindings.
 //
 // ConfigService implements the configuration operations whose backing
-// modules are ported. Operations that also depend on the network probe,
-// HTTP client, component, or tray subsystems stay unbound until those
-// modules land, so no bound method silently drops half of its contract.
+// modules are ported. Operations that depend on the tray stay unbound
+// until that subsystem lands, so no bound method silently drops half of
+// its contract.
 package service
 
 import (
@@ -17,8 +17,10 @@ import (
 	"github.com/wailsapp/wails/v3/pkg/application"
 
 	"github.com/mantoujun12/AstrBot-Go/internal/launcher/apperr"
+	"github.com/mantoujun12/AstrBot-Go/internal/launcher/component"
 	"github.com/mantoujun12/AstrBot-Go/internal/launcher/config"
 	"github.com/mantoujun12/AstrBot-Go/internal/launcher/i18n"
+	"github.com/mantoujun12/AstrBot-Go/internal/launcher/instance"
 	"github.com/mantoujun12/AstrBot-Go/internal/launcher/net"
 	"github.com/mantoujun12/AstrBot-Go/internal/launcher/network"
 	"github.com/mantoujun12/AstrBot-Go/internal/launcher/paths"
@@ -221,6 +223,49 @@ func (s *ConfigService) SaveReduceMotionPreference(reduceMotionPreference config
 	}
 	emitPreferencesChanged()
 	return nil
+}
+
+// SaveUseUvForDeps stores the uv dependency-install toggle; enabling it
+// requires the uv component to be installed.
+func (s *ConfigService) SaveUseUvForDeps(useUvForDeps bool) error {
+	if useUvForDeps && !component.IsUVInstalled() {
+		return apperr.Other(i18n.Current().UVRequiredForDeps())
+	}
+	return saveConfigFlag(func(config *config.AppConfig) {
+		config.UseUvForDeps = useUvForDeps
+	})
+}
+
+// SaveInstanceSourceEnabled persists a discovery source toggle. Only ids of
+// registered sources are accepted so the config cannot accumulate entries
+// for unknown or retired integrations.
+func (s *ConfigService) SaveInstanceSourceEnabled(source string, enabled bool) error {
+	source = strings.TrimSpace(source)
+	if !instance.IsRegisteredSource(source) {
+		return apperr.Other("Unknown instance source: " + source)
+	}
+	return saveConfigFlag(func(config *config.AppConfig) {
+		if enabled {
+			delete(config.InstanceSourceEnabled, source)
+		} else {
+			config.InstanceSourceEnabled[source] = false
+		}
+	})
+}
+
+// SaveInstanceScanPaths validates and stores the directory-scan roots,
+// returning the canonicalized paths that were stored.
+func (s *ConfigService) SaveInstanceScanPaths(pathsToSave []string) ([]string, error) {
+	validated, err := instance.ValidateScanPaths(pathsToSave)
+	if err != nil {
+		return nil, err
+	}
+	if err := saveConfigFlag(func(config *config.AppConfig) {
+		config.InstanceScanPaths = validated
+	}); err != nil {
+		return nil, err
+	}
+	return validated, nil
 }
 
 // SaveGitHubProxy stores the GitHub proxy prefix after verifying it can

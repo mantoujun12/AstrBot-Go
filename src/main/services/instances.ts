@@ -1,4 +1,8 @@
 import { invoke } from "@tauri-apps/api/core";
+import {
+  SaveInstanceScanPaths,
+  SaveInstanceSourceEnabled,
+} from "../../bindings/github.com/mantoujun12/AstrBot-Go/internal/launcher/service/configservice.js";
 import type {
   LockCheckTarget,
   InstanceHealthReport,
@@ -102,9 +106,9 @@ export function saveInstanceSourceEnabled(
   source: string,
   enabled: boolean,
 ): Promise<void> {
-  return invoke("save_instance_source_enabled", { source, enabled });
+  return SaveInstanceSourceEnabled(source, enabled);
 }
 
 export function saveInstanceScanPaths(paths: string[]): Promise<string[]> {
-  return invoke<string[]>("save_instance_scan_paths", { paths });
+  return SaveInstanceScanPaths(paths).then((saved) => saved ?? []);
 }

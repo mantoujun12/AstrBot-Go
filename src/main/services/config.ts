@@ -30,6 +30,7 @@ import {
   SaveReduceMotionPreference,
   SaveThemePreference,
   SaveUseShortInstanceId,
+  SaveUseUvForDeps,
   SaveUvMirror,
 } from "../../bindings/github.com/mantoujun12/AstrBot-Go/internal/launcher/service/configservice.js";
 import {
@@ -68,7 +69,7 @@ export function savePypiMirror(pypiMirror: string): Promise<void> {
 }
 
 export function saveUseUvForDeps(useUvForDeps: boolean): Promise<void> {
-  return invoke("save_use_uv_for_deps", { useUvForDeps });
+  return SaveUseUvForDeps(useUvForDeps);
 }
 
 export function saveLanguagePreference(

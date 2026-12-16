@@ -14,6 +14,7 @@ import (
 	"log/slog"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"sync"
 )
@@ -236,6 +237,40 @@ func EnsureDataDirs() error {
 		}
 	}
 	return nil
+}
+
+// ComponentsDir returns the root directory for runtime components.
+func ComponentsDir() (string, error) {
+	dir, err := DataDir()
+	if err != nil {
+		return "", err
+	}
+	return filepath.Join(dir, "components"), nil
+}
+
+// ComponentDir returns a specific runtime component's directory.
+func ComponentDir(name string) (string, error) {
+	root, err := ComponentsDir()
+	if err != nil {
+		return "", err
+	}
+	return filepath.Join(root, name), nil
+}
+
+// UVExePath returns the uv executable path inside a uv component directory.
+func UVExePath(uvDir string) string {
+	if runtime.GOOS == "windows" {
+		return filepath.Join(uvDir, "uv.exe")
+	}
+	return filepath.Join(uvDir, "uv")
+}
+
+// UVxExePath returns the uvx executable path inside a uv component directory.
+func UVxExePath(uvDir string) string {
+	if runtime.GOOS == "windows" {
+		return filepath.Join(uvDir, "uvx.exe")
+	}
+	return filepath.Join(uvDir, "uvx")
 }
 
 // VersionListCachePath returns the path to the releases cache file.
