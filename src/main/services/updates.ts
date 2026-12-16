@@ -1,6 +1,8 @@
 import { invoke } from "@tauri-apps/api/core";
+import { CheckComponentUpdates } from "../../bindings/github.com/mantoujun12/AstrBot-Go/internal/launcher/service/componentservice.js";
 import type {
   ComponentUpdateCheckResult,
+  ComponentUpdateState,
   InstanceUpdateCheckResult,
 } from "../types/launcher";
 
@@ -15,7 +17,15 @@ export function checkInstanceUpdates(
 export function checkComponentUpdates(
   forceRefresh = false,
 ): Promise<ComponentUpdateCheckResult> {
-  return invoke<ComponentUpdateCheckResult>("check_component_updates", {
-    forceRefresh,
-  });
+  return CheckComponentUpdates(forceRefresh).then((result) => ({
+    check_enabled: result.check_enabled,
+    components: (result.components ?? []).map((item) => ({
+      component_id: item.component_id,
+      runtime_id: item.runtime_id,
+      installed_version: item.installed_version,
+      latest_version: item.latest_version,
+      state: item.state as ComponentUpdateState,
+      error: item.error,
+    })),
+  }));
 }
