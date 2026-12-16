@@ -423,10 +423,18 @@ jobs:
         shell: pwsh
         run: |
           $ErrorActionPreference = "Stop"
-          wails3 task windows:create:nsis:installer "ARCH=${{ matrix.goarch }}"
-          if ($LASTEXITCODE -ne 0) { throw "NSIS build failed" }
-          wails3 task windows:create:msi:installer "ARCH=${{ matrix.goarch }}"
-          if ($LASTEXITCODE -ne 0) { throw "MSI build failed" }
+          function Invoke-WithRetry {
+            param([scriptblock]$Action, [string]$Label)
+            for ($attempt = 1; $attempt -le 3; $attempt++) {
+              & $Action
+              if ($LASTEXITCODE -eq 0) { return }
+              if ($attempt -eq 3) { throw "$Label failed after 3 attempts (exit code $LASTEXITCODE)" }
+              Write-Host "::warning::$Label failed (attempt $attempt), retrying"
+              Start-Sleep -Seconds ($attempt * 10)
+            }
+          }
+          Invoke-WithRetry { wails3 task windows:create:nsis:installer "ARCH=${{ matrix.goarch }}" } "NSIS build"
+          Invoke-WithRetry { wails3 task windows:create:msi:installer "ARCH=${{ matrix.goarch }}" } "MSI build"
           pwsh -NoProfile -ExecutionPolicy Bypass -File scripts/portable.ps1 -SkipBuild -Target ${{ matrix.portable_target }} -Version $env:VERSION
           if ($LASTEXITCODE -ne 0) { throw "Portable zip build failed" }
           New-Item -ItemType Directory -Force dist | Out-Null
@@ -440,7 +448,20 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          wails3 task linux:package ARCH=${{ matrix.goarch }}
+          retry() {
+            local attempt
+            for attempt in 1 2 3; do
+              if "$@"; then
+                return 0
+              fi
+              if [ "${attempt}" -eq 3 ]; then
+                return 1
+              fi
+              echo "::warning::Wails 构建失败（第 ${attempt} 次），准备重试：$*"
+              sleep $((attempt * 10))
+            done
+          }
+          retry wails3 task linux:package ARCH=${{ matrix.goarch }}
           mkdir -p dist
           appimage=$(find bin -maxdepth 1 -type f -name 'astrbot-go-*.AppImage' | sort | head -n 1)
           if [ -z "${appimage}" ]; then
@@ -455,7 +476,20 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          wails3 task darwin:package ARCH=${{ matrix.goarch }}
+          retry() {
+            local attempt
+            for attempt in 1 2 3; do
+              if "$@"; then
+                return 0
+              fi
+              if [ "${attempt}" -eq 3 ]; then
+                return 1
+              fi
+              echo "::warning::Wails 构建失败（第 ${attempt} 次），准备重试：$*"
+              sleep $((attempt * 10))
+            done
+          }
+          retry wails3 task darwin:package ARCH=${{ matrix.goarch }}
           mkdir -p dist
           COPYFILE_DISABLE=1 tar -czf "dist/AstrBot-Go_${VERSION}_darwin_${{ matrix.goarch }}.app.tar.gz" -C bin astrbot-go.app
           cp bin/astrbot-go.dmg "dist/AstrBot-Go_${VERSION}_darwin_${{ matrix.goarch }}.dmg"
