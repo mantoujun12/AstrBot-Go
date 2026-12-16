@@ -548,3 +548,12 @@ func ComponentUpdatesCachePath() (string, error) {
 	}
 	return filepath.Join(dir, "component_updates.json"), nil
 }
+
+// BackupsDir returns the directory storing instance backups.
+func BackupsDir() (string, error) {
+	dir, err := DataDir()
+	if err != nil {
+		return "", err
+	}
+	return filepath.Join(dir, "backups"), nil
+}

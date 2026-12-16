@@ -538,6 +538,21 @@ func (l Locale) UVCacheCleanFailed(status, detail string) string {
 	}
 }
 
+// BackupCorruptedPlaceholder is the instance name placeholder shown for a
+// backup whose metadata cannot be read.
+func (l Locale) BackupCorruptedPlaceholder() string {
+	switch l {
+	case ZhCn:
+		return "（损坏备份）"
+	case RuRu:
+		return "(повреждённая резервная копия)"
+	case JaJp:
+		return "（破損したバックアップ）"
+	default:
+		return "(Corrupted backup)"
+	}
+}
+
 // localeFromTag maps an OS locale tag onto a supported locale.
 func localeFromTag(tag string) Locale {
 	normalized := strings.ToLower(strings.TrimSpace(tag))

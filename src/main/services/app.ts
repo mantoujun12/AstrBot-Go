@@ -1,17 +1,60 @@
-import { invoke } from "@tauri-apps/api/core";
 import { getVersion } from "@tauri-apps/api/app";
 import { open } from "@tauri-apps/plugin-dialog";
 import { openUrl } from "@tauri-apps/plugin-opener";
+import { GetAppSnapshot } from "../../bindings/github.com/mantoujun12/AstrBot-Go/internal/launcher/service/appservice.js";
 import {
   OpenFolder,
   SetDataDir,
 } from "../../bindings/github.com/mantoujun12/AstrBot-Go/internal/launcher/service/datadirservice.js";
 import { i18n } from "../i18n";
-import type { AppSnapshot, DataDirChangeResult } from "../types/launcher";
+import type {
+  AppConfig,
+  AppSnapshot,
+  DataDirChangeResult,
+  InstanceState,
+  LanguagePreference,
+  ReduceMotionPreference,
+  ThemePreference,
+  TrayStyle,
+} from "../types/launcher";
 import { isHttpUrl } from "../utils/network";
 
-export function getAppSnapshot(): Promise<AppSnapshot> {
-  return invoke<AppSnapshot>("get_app_snapshot");
+export async function getAppSnapshot(): Promise<AppSnapshot> {
+  const snapshot = await GetAppSnapshot();
+  const sourceMap = snapshot.config.instance_source_enabled ?? {};
+  const instanceSourceEnabled: Record<string, boolean> = {};
+  for (const [key, enabled] of Object.entries(sourceMap)) {
+    if (typeof enabled === "boolean") {
+      instanceSourceEnabled[key] = enabled;
+    }
+  }
+  const config = {
+    ...snapshot.config,
+    tray_style: snapshot.config.tray_style as TrayStyle,
+    theme_preference: snapshot.config.theme_preference as ThemePreference,
+    language_preference: snapshot.config.language_preference as LanguagePreference,
+    reduce_motion_preference:
+      snapshot.config.reduce_motion_preference as ReduceMotionPreference,
+    instance_source_enabled: instanceSourceEnabled,
+    instance_scan_paths: snapshot.config.instance_scan_paths ?? [],
+  } as AppConfig;
+  return {
+    instances: (snapshot.instances ?? []).map((instance) => ({
+      ...instance,
+      state: instance.state as InstanceState,
+    })),
+    versions: snapshot.versions ?? [],
+    backups: snapshot.backups ?? [],
+    components: {
+      components: (snapshot.components.components ?? []).map((status) => ({
+        ...status,
+        runtimes: status.runtimes ?? [],
+      })),
+    },
+    config,
+    proxy_password_configured: snapshot.proxy_password_configured,
+    data_dir: snapshot.data_dir,
+  };
 }
 
 export function openFolder(path: string): Promise<void> {
