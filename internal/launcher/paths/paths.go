@@ -10,6 +10,7 @@ package paths
 
 import (
 	"encoding/json"
+	"errors"
 	"fmt"
 	"log/slog"
 	"os"
@@ -17,6 +18,16 @@ import (
 	"runtime"
 	"strings"
 	"sync"
+
+	"github.com/mantoujun12/AstrBot-Go/internal/launcher/fsops"
+)
+
+// Data directory validation errors, mapped to localized messages by callers.
+var (
+	ErrDataDirEmpty       = errors.New("the data directory is empty")
+	ErrDataDirNotAbsolute = errors.New("the data directory is not an absolute path")
+	ErrDataDirIsFile      = errors.New("the data directory points at a file")
+	ErrConfigDirUnknown   = errors.New("the application config directory could not be determined")
 )
 
 const (
@@ -65,7 +76,8 @@ var (
 )
 
 var (
-	resolveOnce  sync.Once
+	cacheMu      sync.RWMutex
+	cacheLoaded  bool
 	resolvedDir  string
 	resolvedMode Mode
 	resolveErr   error
@@ -81,8 +93,8 @@ func launcherConfigDir() string {
 	return filepath.Join(dir, LauncherConfigSubdir)
 }
 
-// defaultDataDir returns the default data directory (~/.astrbot_go).
-func defaultDataDir() (string, error) {
+// DefaultDataDir returns the default data directory (~/.astrbot_go).
+func DefaultDataDir() (string, error) {
 	home, err := homeDirFn()
 	if err != nil {
 		return "", fmt.Errorf("cannot find home directory: %w", err)
@@ -100,16 +112,16 @@ func portableDataDirFor(exeDir string) string {
 	return ""
 }
 
-// validateDataDir checks a user-provided data directory path.
-func validateDataDir(dir string) error {
+// ValidateDataDir checks a user-provided data directory path.
+func ValidateDataDir(dir string) error {
 	if dir == "" {
-		return fmt.Errorf("the data directory is empty")
+		return ErrDataDirEmpty
 	}
 	if !filepath.IsAbs(dir) {
-		return fmt.Errorf("the data directory is not an absolute path")
+		return ErrDataDirNotAbsolute
 	}
 	if info, err := os.Stat(dir); err == nil && !info.IsDir() {
-		return fmt.Errorf("the data directory points at a file")
+		return ErrDataDirIsFile
 	}
 	return nil
 }
@@ -136,7 +148,7 @@ func loadDataDirOverride() string {
 		return ""
 	}
 	dir := strings.TrimSpace(override.DataDir)
-	if err := validateDataDir(dir); err != nil {
+	if err := ValidateDataDir(dir); err != nil {
 		slog.Warn("Stored data dir override is invalid, ignoring it: " + filepath.Base(dir))
 		return ""
 	}
@@ -158,7 +170,7 @@ func resolveDataDir() (string, Mode, error) {
 	if portable != "" {
 		return portable, ModePortable, nil
 	}
-	dir, err := defaultDataDir()
+	dir, err := DefaultDataDir()
 	if err != nil {
 		return "", "", err
 	}
@@ -176,15 +188,89 @@ func resolvePortableDataDir() (string, error) {
 }
 
 func resolveCached() (string, Mode, error) {
-	resolveOnce.Do(func() {
+	cacheMu.RLock()
+	if cacheLoaded {
+		dir, mode, err := resolvedDir, resolvedMode, resolveErr
+		cacheMu.RUnlock()
+		return dir, mode, err
+	}
+	cacheMu.RUnlock()
+
+	cacheMu.Lock()
+	defer cacheMu.Unlock()
+	if !cacheLoaded {
 		resolvedDir, resolvedMode, resolveErr = resolveDataDir()
-	})
+		cacheLoaded = true
+	}
 	return resolvedDir, resolvedMode, resolveErr
 }
 
 // resetForTest re-resolves the cached data directory on the next use.
 func resetForTest() {
-	resolveOnce = sync.Once{}
+	cacheMu.Lock()
+	cacheLoaded = false
+	resolvedDir = ""
+	resolvedMode = ""
+	resolveErr = nil
+	cacheMu.Unlock()
+}
+
+// persistDataDirOverride writes or removes the override file atomically.
+func persistDataDirOverride(newDir string) error {
+	configDir := launcherConfigDir()
+	if configDir == "" {
+		return ErrConfigDirUnknown
+	}
+	overridePath := filepath.Join(configDir, dataDirOverrideFile)
+
+	if newDir == "" {
+		if err := os.Remove(overridePath); err != nil && !os.IsNotExist(err) {
+			return err
+		}
+		return nil
+	}
+
+	if err := ValidateDataDir(newDir); err != nil {
+		return err
+	}
+	if err := os.MkdirAll(configDir, 0o755); err != nil {
+		return err
+	}
+	payload, err := json.Marshal(dataDirOverride{DataDir: newDir})
+	if err != nil {
+		return err
+	}
+	tempPath, err := fsops.UniqueSiblingPath(overridePath, "tmp")
+	if err != nil {
+		return err
+	}
+	if err := os.WriteFile(tempPath, payload, 0o666); err != nil {
+		_ = os.Remove(tempPath)
+		return err
+	}
+	if err := fsops.ReplaceFileAtomically(tempPath, overridePath); err != nil {
+		_ = os.Remove(tempPath)
+		return err
+	}
+	return nil
+}
+
+// SetDataDirOverride persists a data directory override, or removes it to
+// fall back to the default when newDir is empty, and re-resolves the cache.
+func SetDataDirOverride(newDir string) error {
+	if err := persistDataDirOverride(newDir); err != nil {
+		return err
+	}
+	dir, mode, resolveFailure := resolveDataDir()
+	cacheMu.Lock()
+	resolvedDir, resolvedMode, resolveErr = dir, mode, resolveFailure
+	cacheLoaded = true
+	cacheMu.Unlock()
+	if resolveFailure != nil {
+		return resolveFailure
+	}
+	slog.Info("Data directory mode: " + string(mode))
+	return nil
 }
 
 // DataDir returns the root data directory for the application.

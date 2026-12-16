@@ -198,3 +198,63 @@ func TestEnsureDataDirsCreatesTheRecordSubdirectories(t *testing.T) {
 		}
 	}
 }
+
+func TestSetDataDirOverridePersistsAndResets(t *testing.T) {
+	home, _, _ := redirectEnvironment(t)
+	custom := filepath.Join(t.TempDir(), "custom")
+	if err := os.MkdirAll(custom, 0o755); err != nil {
+		t.Fatal(err)
+	}
+
+	if err := SetDataDirOverride(custom); err != nil {
+		t.Fatal(err)
+	}
+	dir, err := DataDir()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if dir != custom {
+		t.Errorf("dir = %q, want %q", dir, custom)
+	}
+	mode, err := DataDirMode()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if mode != ModeOverride {
+		t.Errorf("mode = %q, want override", mode)
+	}
+
+	if err := SetDataDirOverride(""); err != nil {
+		t.Fatal(err)
+	}
+	dir, err = DataDir()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if want := filepath.Join(home, defaultDataDirName); dir != want {
+		t.Errorf("dir after reset = %q, want %q", dir, want)
+	}
+}
+
+func TestSetDataDirOverrideRejectsRelativePath(t *testing.T) {
+	redirectEnvironment(t)
+	if err := SetDataDirOverride("relative/path"); err == nil {
+		t.Fatal("relative override was accepted")
+	}
+}
+
+func TestResolveWithinDirRejectsTraversalAndOutsideTargets(t *testing.T) {
+	base := t.TempDir()
+	inside := filepath.Join(base, "child")
+	outside := t.TempDir()
+	if err := os.MkdirAll(inside, 0o755); err != nil {
+		t.Fatal(err)
+	}
+
+	if _, err := ResolveWithinDir(base, inside); err != nil {
+		t.Fatalf("inside target rejected: %v", err)
+	}
+	if _, err := ResolveWithinDir(base, outside); err == nil {
+		t.Fatal("outside target accepted")
+	}
+}

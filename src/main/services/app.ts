@@ -2,6 +2,10 @@ import { invoke } from "@tauri-apps/api/core";
 import { getVersion } from "@tauri-apps/api/app";
 import { open } from "@tauri-apps/plugin-dialog";
 import { openUrl } from "@tauri-apps/plugin-opener";
+import {
+  OpenFolder,
+  SetDataDir,
+} from "../../bindings/github.com/mantoujun12/AstrBot-Go/internal/launcher/service/datadirservice.js";
 import { i18n } from "../i18n";
 import type { AppSnapshot, DataDirChangeResult } from "../types/launcher";
 import { isHttpUrl } from "../utils/network";
@@ -11,7 +15,7 @@ export function getAppSnapshot(): Promise<AppSnapshot> {
 }
 
 export function openFolder(path: string): Promise<void> {
-  return invoke("open_folder", { path });
+  return OpenFolder(path);
 }
 
 export async function openExternalUrl(url: string): Promise<void> {
@@ -22,7 +26,7 @@ export async function openExternalUrl(url: string): Promise<void> {
 }
 
 export function setDataDir(newDir: string): Promise<DataDirChangeResult> {
-  return invoke<DataDirChangeResult>("set_data_dir", { newDir });
+  return SetDataDir(newDir);
 }
 
 export function getAppVersion(): Promise<string> {

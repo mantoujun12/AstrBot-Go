@@ -253,6 +253,134 @@ func (l Locale) UVRequiredForDeps() string {
 	}
 }
 
+// DataDirEmpty reports that the data directory path is empty.
+func (l Locale) DataDirEmpty() string {
+	switch l {
+	case ZhCn:
+		return "数据目录不能为空"
+	case RuRu:
+		return "Каталог данных не может быть пустым"
+	case JaJp:
+		return "データディレクトリを空にすることはできません"
+	default:
+		return "The data directory cannot be empty"
+	}
+}
+
+// DataDirNotAbsolute reports that the data directory path is not absolute.
+func (l Locale) DataDirNotAbsolute() string {
+	switch l {
+	case ZhCn:
+		return "数据目录必须是绝对路径"
+	case RuRu:
+		return "Каталог данных должен быть абсолютным путём"
+	case JaJp:
+		return "データディレクトリは絶対パスである必要があります"
+	default:
+		return "The data directory must be an absolute path"
+	}
+}
+
+// DataDirIsFile reports that the chosen data directory exists as a file.
+func (l Locale) DataDirIsFile() string {
+	switch l {
+	case ZhCn:
+		return "目标路径已存在且是一个文件，请选择一个文件夹"
+	case RuRu:
+		return "Целевой путь уже существует и является файлом; выберите папку"
+	case JaJp:
+		return "対象パスは既に存在しファイルです。フォルダーを選択してください"
+	default:
+		return "The target path already exists and is a file; choose a folder"
+	}
+}
+
+// ConfigDirUnknown reports that the OS config directory could not be found.
+func (l Locale) ConfigDirUnknown() string {
+	switch l {
+	case ZhCn:
+		return "无法确定应用配置目录，请检查操作系统环境后重试"
+	case RuRu:
+		return "Не удалось определить каталог конфигурации приложения; проверьте окружение ОС и повторите попытку"
+	case JaJp:
+		return "アプリの設定ディレクトリを特定できません。OS 環境を確認してから再試行してください"
+	default:
+		return "The app config directory could not be determined; check the OS environment and try again"
+	}
+}
+
+// DataDirChangeRunning reports that running instances block changing the
+// data directory.
+func (l Locale) DataDirChangeRunning() string {
+	switch l {
+	case ZhCn:
+		return "请先停止所有运行中的实例，再更改数据目录"
+	case RuRu:
+		return "Остановите все запущенные экземпляры перед сменой каталога данных"
+	case JaJp:
+		return "データディレクトリを変更する前に、実行中のすべてのインスタンスを停止してください"
+	default:
+		return "Stop all running instances before changing the data directory"
+	}
+}
+
+// DataDirUnchanged reports that the new data directory equals the current one.
+func (l Locale) DataDirUnchanged() string {
+	switch l {
+	case ZhCn:
+		return "新数据目录与当前数据目录相同"
+	case RuRu:
+		return "Новый каталог данных совпадает с текущим"
+	case JaJp:
+		return "新しいデータディレクトリは現在のものと同じです"
+	default:
+		return "The new data directory is the same as the current one"
+	}
+}
+
+// FolderNotFound reports that the folder to open does not exist.
+func (l Locale) FolderNotFound() string {
+	switch l {
+	case ZhCn:
+		return "目标文件夹不存在"
+	case RuRu:
+		return "Целевая папка не существует"
+	case JaJp:
+		return "対象フォルダーが存在しません"
+	default:
+		return "The target folder does not exist"
+	}
+}
+
+// FolderOutsideDataDir reports that only folders inside the data directory
+// may be opened.
+func (l Locale) FolderOutsideDataDir() string {
+	switch l {
+	case ZhCn:
+		return "只能打开数据目录内的文件夹"
+	case RuRu:
+		return "Можно открывать только папки внутри каталога данных"
+	case JaJp:
+		return "データディレクトリ内のフォルダーのみ開けます"
+	default:
+		return "Only folders inside the data directory can be opened"
+	}
+}
+
+// InstanceCoreMissing reports that an instance's core folder is absent.
+func (l Locale) InstanceCoreMissing() string {
+	switch l {
+	case ZhCn:
+		return "实例 core 文件夹不存在，可以尝试先运行一次实例后再打开。"
+	case RuRu:
+		return "Папка core экземпляра не существует; попробуйте сначала запустить экземпляр, затем открыть её."
+	case JaJp:
+		return "インスタンスの core フォルダーが存在しません。先にインスタンスを一度実行してから開いてください。"
+	default:
+		return "The instance core folder does not exist; try running the instance once before opening it."
+	}
+}
+
 // localeFromTag maps an OS locale tag onto a supported locale.
 func localeFromTag(tag string) Locale {
 	normalized := strings.ToLower(strings.TrimSpace(tag))
