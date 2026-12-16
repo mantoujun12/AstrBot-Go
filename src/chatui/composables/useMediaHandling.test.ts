@@ -1,14 +1,14 @@
 import { effectScope, ref } from "vue";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
-import { invoke } from "@tauri-apps/api/core";
+import { ChatUploadFile } from "../../bindings/github.com/mantoujun12/AstrBot-Go/internal/launcher/service/chatservice.js";
 import { useMediaHandling } from "./useMediaHandling";
 
-vi.mock("@tauri-apps/api/core", { spy: true });
+vi.mock("../../bindings/github.com/mantoujun12/AstrBot-Go/internal/launcher/service/chatservice.js", { spy: true });
 vi.mock("@/i18n/composables", () => ({
   useModuleI18n: () => ({ tm: (key: string) => key }),
 }));
 
-const ipc = vi.mocked(invoke);
+const ipc = vi.mocked(ChatUploadFile);
 const uploaded = { attachment_id: "attachment", filename: "stored", type: "image" };
 let scope: ReturnType<typeof effectScope>;
 
@@ -62,10 +62,12 @@ it("keeps the original IPC recipient and discards stale clipboard results and qu
   } as unknown as ClipboardEvent);
 
   await vi.waitFor(() => {
-    expect(ipc).toHaveBeenCalledWith("chat_upload_file", expect.objectContaining({
-      instanceId: "original",
-      filename: "first.png",
-    }));
+    expect(ipc).toHaveBeenCalledWith(
+      "original",
+      "first.png",
+      "image/png",
+      expect.any(String),
+    );
   });
   target.value = "replacement";
   response.resolve(uploaded);

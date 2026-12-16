@@ -41,6 +41,7 @@ func main() {
 	instanceService := service.NewInstanceService(processManager)
 	backupService := service.NewBackupService(processManager)
 	windowService := service.NewWindowService(processManager)
+	chatService := service.NewChatService(processManager)
 	var app *application.App
 	app = application.New(application.Options{
 		OnShutdown: func() {
@@ -62,6 +63,7 @@ func main() {
 			application.NewService(service.NewSchedulerService(instanceService, backupService)),
 			application.NewService(service.NewDataDirService(processManager)),
 			application.NewService(windowService),
+			application.NewService(chatService),
 			application.NewService(&service.NetworkService{}),
 			application.NewService(&service.GitHubService{}),
 		},

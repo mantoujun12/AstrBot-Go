@@ -6,8 +6,14 @@
  * API traffic is forwarded raw through `dashboard_api_request`.
  */
 
-import { Channel, invoke } from "@tauri-apps/api/core";
 import { Events } from "@wailsio/runtime";
+import {
+  ChatFetchMedia,
+  ChatResumeRun,
+  ChatSendMessage,
+  ChatUploadFile,
+  DashboardApiRequest,
+} from "../../bindings/github.com/mantoujun12/AstrBot-Go/internal/launcher/service/chatservice.js";
 import {
   ChatWindowTarget,
   OpenChatWindow,
@@ -150,7 +156,7 @@ export function dashboardApiRequest(
   path: string,
   body?: unknown,
 ): Promise<unknown> {
-  return invoke<unknown>("dashboard_api_request", { instanceId, method, path, body });
+  return DashboardApiRequest(instanceId, method, path, body ?? null);
 }
 
 export interface ChatUploadInput {
@@ -169,12 +175,12 @@ export async function uploadChatFile(
   instanceId: string,
   input: ChatUploadInput,
 ): Promise<ChatUploadedFile> {
-  const value: unknown = await invoke("chat_upload_file", {
+  const value: unknown = await ChatUploadFile(
     instanceId,
-    filename: input.filename,
-    contentType: input.contentType,
-    base64: input.base64,
-  });
+    input.filename,
+    input.contentType,
+    input.base64,
+  );
   if (
     !isRecord(value) ||
     typeof value.attachment_id !== "string" ||
@@ -202,63 +208,84 @@ export interface ChatMediaPayload {
  * Fetches one chat attachment as base64. The dashboard origin and JWT stay in
  * Rust; the island turns the payload into a blob URL.
  */
-export function fetchChatMedia(
+export async function fetchChatMedia(
   instanceId: string,
   path: string,
 ): Promise<ChatMediaPayload> {
-  return invoke<ChatMediaPayload>("chat_fetch_media", { instanceId, path });
+  const payload = await ChatFetchMedia(instanceId, path);
+  return { mime: payload.mime, base64: payload.base64 };
 }
 
-function createChatEventChannel(
+function newRequestID(): string {
+  if (typeof crypto !== "undefined" && typeof crypto.randomUUID === "function") {
+    return crypto.randomUUID();
+  }
+  return `${Date.now()}-${Math.random().toString(36).slice(2)}`;
+}
+
+function subscribeChatStream(
+  requestID: string,
   onEvent: (event: ChatStreamEvent) => void,
-): Channel<unknown> {
-  const channel = new Channel<unknown>();
-  channel.onmessage = (message) => {
-    const event = toChatStreamEvent(message);
-    if (event) {
-      onEvent(event);
+): () => void {
+  const cancel = Events.On(`chat-stream:${requestID}` as never, (event) => {
+    const parsed = toChatStreamEvent(event.data);
+    if (parsed) {
+      onEvent(parsed);
+    }
+  });
+  return () => {
+    try {
+      (cancel as () => void)();
+    } catch {
+      // The listener is already gone.
     }
   };
-  return channel;
 }
 
 /**
  * Sends one message and resolves when the stream completes. Streamed events
- * are delivered through a Tauri IPC channel; malformed events are dropped.
+ * are delivered on a per-request Wails event; malformed events are dropped.
  */
-export function sendChatMessage(
+export async function sendChatMessage(
   input: ChatSendInput,
   onEvent: (event: ChatStreamEvent) => void,
 ): Promise<void> {
-  const channel = createChatEventChannel(onEvent);
-  return invoke("chat_send_message", {
-    instanceId: input.instanceId,
-    sessionId: input.sessionId,
-    message: input.message,
-    provider: input.provider,
-    model: input.model,
-    enableStreaming: input.enableStreaming ?? true,
-    enableReasoning: input.enableReasoning ?? true,
-    skipUserHistory: input.skipUserHistory ?? false,
-    turnId: input.turnId ?? null,
-    locale: input.locale ?? null,
-    mode: input.mode ?? null,
-    targetMessageId: input.targetMessageId == null ? null : String(input.targetMessageId),
-    onEvent: channel,
-  });
+  const requestID = newRequestID();
+  const unsubscribe = subscribeChatStream(requestID, onEvent);
+  try {
+    await ChatSendMessage(
+      input.instanceId,
+      input.sessionId,
+      input.message,
+      input.provider,
+      input.model,
+      input.enableStreaming ?? true,
+      input.enableReasoning ?? true,
+      input.skipUserHistory ?? false,
+      input.turnId ?? null,
+      input.locale ?? null,
+      input.mode ?? null,
+      input.targetMessageId == null ? null : String(input.targetMessageId),
+      requestID,
+    );
+  } finally {
+    unsubscribe();
+  }
 }
 
 /** Reconnects to an active run and resolves when its stream completes. */
-export function resumeChatRun(
+export async function resumeChatRun(
   instanceId: string,
   runId: string,
   onEvent: (event: ChatStreamEvent) => void,
 ): Promise<void> {
-  return invoke("chat_resume_run", {
-    instanceId,
-    runId,
-    onEvent: createChatEventChannel(onEvent),
-  });
+  const requestID = newRequestID();
+  const unsubscribe = subscribeChatStream(requestID, onEvent);
+  try {
+    await ChatResumeRun(instanceId, runId, requestID);
+  } finally {
+    unsubscribe();
+  }
 }
 
 /**

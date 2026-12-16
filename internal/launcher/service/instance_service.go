@@ -11,6 +11,7 @@ import (
 	"github.com/mantoujun12/AstrBot-Go/internal/launcher/apperr"
 	"github.com/mantoujun12/AstrBot-Go/internal/launcher/backup"
 	"github.com/mantoujun12/AstrBot-Go/internal/launcher/config"
+	"github.com/mantoujun12/AstrBot-Go/internal/launcher/dashboard"
 	"github.com/mantoujun12/AstrBot-Go/internal/launcher/desktop"
 	"github.com/mantoujun12/AstrBot-Go/internal/launcher/i18n"
 	"github.com/mantoujun12/AstrBot-Go/internal/launcher/instance"
@@ -152,6 +153,7 @@ func (s *InstanceService) DeleteInstance(instanceID string) error {
 	result := instance.DeleteInstance(instanceID)
 	s.process.ForgetRestartTracking(instanceID)
 	desktop.Remove(instanceID)
+	dashboard.Invalidate(instanceID)
 	return result
 }
 

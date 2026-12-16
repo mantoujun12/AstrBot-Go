@@ -1,4 +1,5 @@
 import { invoke } from "@tauri-apps/api/core";
+import { GetWebuiSession } from "../../bindings/github.com/mantoujun12/AstrBot-Go/internal/launcher/service/chatservice.js";
 import {
   SaveInstanceScanPaths,
   SaveInstanceSourceEnabled,
@@ -62,8 +63,15 @@ export function startInstance(instanceId: string): Promise<number> {
   return StartInstance(instanceId);
 }
 
-export function getWebuiSession(instanceId: string): Promise<WebuiSession> {
-  return invoke<WebuiSession>("get_webui_session", { instanceId });
+export async function getWebuiSession(
+  instanceId: string,
+): Promise<WebuiSession> {
+  const session = await GetWebuiSession(instanceId);
+  return {
+    token: session.token,
+    username: session.username,
+    source: session.source as WebuiSession["source"],
+  };
 }
 
 export function stopInstance(instanceId: string): Promise<void> {
