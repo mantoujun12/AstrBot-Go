@@ -110,7 +110,10 @@ type AppConfig struct {
 	GitHubProxy string `json:"github_proxy"`
 	ProxyURL    string `json:"proxy_url"`
 	ProxyPort   string `json:"proxy_port"`
-	// ProxyPassword holds legacy plaintext until the OS credential store
+	// ProxyUsername is the HTTP proxy login, stored in plaintext like the
+	// other non-secret proxy fields.
+	ProxyUsername string `json:"proxy_username"`
+	// ProxyPassword holds legacy plaintext until the credential store
 	// takes over.
 	ProxyPassword string `json:"proxy_password,omitempty"`
 	// ProxyPasswordCleared suppresses the credential-store lookup after an
