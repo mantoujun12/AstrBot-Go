@@ -16,6 +16,7 @@ import (
 	"github.com/mantoujun12/AstrBot-Go/internal/launcher/events"
 	"github.com/mantoujun12/AstrBot-Go/internal/launcher/i18n"
 	"github.com/mantoujun12/AstrBot-Go/internal/launcher/logbus"
+	"github.com/mantoujun12/AstrBot-Go/internal/launcher/paths"
 	"github.com/mantoujun12/AstrBot-Go/internal/launcher/redact"
 )
 
@@ -74,6 +75,8 @@ const (
 type instanceEntry struct {
 	kind               slotKind
 	resourceThresholds ResourceAlertThreshold
+	resourceHistory    *ResourceHistory
+	alertTracker       *alertTracker
 	pid                uint32
 	executablePath     string
 	port               uint16
@@ -305,8 +308,25 @@ func (m *ProcessManager) SetLiveResourceThresholds(id string, thresholds Resourc
 		return false
 	}
 	entry.resourceThresholds = thresholds
+	if !thresholds.Enabled && entry.alertTracker != nil {
+		entry.alertTracker.clear()
+	}
 	m.slots[id] = entry
 	return true
+}
+
+// GetResourceHistory returns the retained resource samples for a live
+// instance, oldest first.
+func (m *ProcessManager) GetResourceHistory(id string) []ResourceSample {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	entry, ok := m.slots[id]
+	if !ok || entry.kind != slotLive || entry.resourceHistory == nil {
+		return []ResourceSample{}
+	}
+	result := make([]ResourceSample, len(entry.resourceHistory.samples))
+	copy(result, entry.resourceHistory.samples)
+	return result
 }
 
 func configuredResourceThresholds(instanceID string) ResourceAlertThreshold {
@@ -390,6 +410,8 @@ func (m *ProcessManager) launchAndFinalize(id string) (uint16, error) {
 	m.slots[id] = instanceEntry{
 		kind:               slotLive,
 		resourceThresholds: thresholds,
+		resourceHistory:    newResourceHistory(),
+		alertTracker:       newAlertTracker(),
 		pid:                result.PID,
 		executablePath:     result.ExecutablePath,
 		port:               result.Port,
@@ -596,6 +618,7 @@ func (m *ProcessManager) monitorTick() {
 
 	for _, snapshot := range snapshots {
 		if IsExpectedProcessAlive(snapshot.pid, snapshot.exe) {
+			m.sampleResources(snapshot.id, snapshot.pid)
 			continue
 		}
 		removed := false
@@ -611,6 +634,80 @@ func (m *ProcessManager) monitorTick() {
 		slog.Info(fmt.Sprintf("Removed dead process tracking entry for instance %s", snapshot.id))
 		m.notify()
 		m.handleUnexpectedExit(snapshot.id, fmt.Sprintf("process exited (pid %d)", snapshot.pid))
+	}
+}
+
+func (m *ProcessManager) sampleResources(id string, pid uint32) {
+	m.mu.Lock()
+	entry, ok := m.slots[id]
+	if !ok || entry.kind != slotLive || entry.pid != pid || entry.resourceHistory == nil {
+		m.mu.Unlock()
+		return
+	}
+	history := entry.resourceHistory
+	meter := history.meter
+	nextTick := history.diskSampleTick + 1
+	lastDisk := history.lastDiskBytes
+	m.mu.Unlock()
+
+	cpuPercent, memoryBytes := sampleProcessResources(pid, &meter)
+	diskBytes := lastDisk
+	if isDiskSampleDue(nextTick) {
+		if dir, err := paths.InstanceDir(id); err == nil {
+			if sampled := computeDiskUsage(dir); sampled != nil {
+				diskBytes = sampled
+			}
+		}
+	}
+	sample := ResourceSample{
+		Timestamp:   unixSecondsNow(),
+		CPUPercent:  cpuPercent,
+		MemoryBytes: memoryBytes,
+		DiskBytes:   diskBytes,
+	}
+
+	alerts := make([]ResourceAlertEvent, 0)
+	m.mu.Lock()
+	entry, ok = m.slots[id]
+	if !ok || entry.kind != slotLive || entry.pid != pid || entry.resourceHistory == nil {
+		m.mu.Unlock()
+		return
+	}
+	entry.resourceHistory.meter = meter
+	entry.resourceHistory.diskSampleTick = nextTick
+	entry.resourceHistory.push(sample)
+	if entry.alertTracker == nil {
+		entry.alertTracker = newAlertTracker()
+	}
+	threshold := entry.resourceThresholds
+	if !threshold.Enabled {
+		entry.alertTracker.clear()
+	} else {
+		breached := make(map[string]bool)
+		for _, metric := range threshold.breachedMetrics(sample) {
+			breached[metric] = true
+		}
+		for _, metric := range []string{"cpu", "memory", "disk"} {
+			if !entry.alertTracker.observe(metric, breached[metric]) {
+				continue
+			}
+			value, valueOK := sampleMetric(sample, metric)
+			limit, limitOK := threshold.thresholdFor(metric)
+			if !valueOK || !limitOK {
+				continue
+			}
+			alerts = append(alerts, ResourceAlertEvent{
+				InstanceID: id,
+				Metric:     metric,
+				Value:      value,
+				Threshold:  limit,
+			})
+		}
+	}
+	m.slots[id] = entry
+	m.mu.Unlock()
+	for _, alert := range alerts {
+		events.Emit("resource-alert", alert)
 	}
 }
 

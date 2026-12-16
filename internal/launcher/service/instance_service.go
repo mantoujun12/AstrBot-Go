@@ -277,6 +277,18 @@ func (s *InstanceService) RepairInstance(instanceID, preserveScope string) error
 	})
 }
 
+// GetInstanceResourceHistory returns retained resource samples for a live
+// instance.
+func (s *InstanceService) GetInstanceResourceHistory(instanceID string) ([]process.ResourceSample, error) {
+	if err := instance.ValidateInstanceID(instanceID); err != nil {
+		return nil, err
+	}
+	if s.process == nil {
+		return []process.ResourceSample{}, nil
+	}
+	return s.process.GetResourceHistory(instanceID), nil
+}
+
 // CheckInstanceHealth runs the health checks for an instance.
 func (s *InstanceService) CheckInstanceHealth(instanceID string) (instance.HealthReport, error) {
 	if err := instance.ValidateInstanceID(instanceID); err != nil {
