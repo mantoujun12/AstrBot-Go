@@ -68,6 +68,7 @@ func main() {
 			application.NewService(service.NewDataDirService(processManager)),
 			application.NewService(windowService),
 			application.NewService(chatService),
+			application.NewService(service.NewUpdaterService()),
 			application.NewService(&service.NetworkService{}),
 			application.NewService(&service.GitHubService{}),
 		},
