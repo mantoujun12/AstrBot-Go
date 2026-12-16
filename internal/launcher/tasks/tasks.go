@@ -18,6 +18,7 @@ import (
 	"time"
 
 	"github.com/mantoujun12/AstrBot-Go/internal/launcher/apperr"
+	"github.com/mantoujun12/AstrBot-Go/internal/launcher/download"
 	"github.com/mantoujun12/AstrBot-Go/internal/launcher/events"
 	"github.com/mantoujun12/AstrBot-Go/internal/launcher/fsops"
 	"github.com/mantoujun12/AstrBot-Go/internal/launcher/i18n"
@@ -565,6 +566,9 @@ func RequestCancel(id string) error {
 		m.mu.Unlock()
 		return apperr.Other(i18n.Current().TaskNotCancellable())
 	}
+	if runtime.controlRef != nil {
+		download.CancelControl(*runtime.controlRef)
+	}
 	runtime.cancel()
 	m.records[index].Status = StatusCancelling
 	m.records[index].UpdatedAt = nowRFC3339()
@@ -602,7 +606,13 @@ func RequestPause(id string) error {
 		m.mu.Unlock()
 		return apperr.Other(i18n.Current().TaskPauseNotRunning())
 	}
+	ref := m.runtimes[id].controlRef
 	m.mu.Unlock()
+	if ref != nil {
+		if err := download.PauseControl(*ref); err != nil {
+			return err
+		}
+	}
 	return updateStatus(id, StatusPaused, "paused", "tasks.status.paused", "已暂停")
 }
 
@@ -629,7 +639,13 @@ func RequestResume(id string) error {
 		m.mu.Unlock()
 		return apperr.Other(i18n.Current().TaskResumeNotPaused())
 	}
+	ref := m.runtimes[id].controlRef
 	m.mu.Unlock()
+	if ref != nil {
+		if err := download.ResumeControl(*ref); err != nil {
+			return err
+		}
+	}
 	return updateStatus(id, StatusRunning, "running", "tasks.status.running", "运行中")
 }
 

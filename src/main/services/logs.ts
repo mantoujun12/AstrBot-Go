@@ -1,4 +1,4 @@
-import { save } from "@tauri-apps/plugin-dialog";
+import { Dialogs } from "@wailsio/runtime";
 import {
   ExportDiagnosticsBundle,
   GetInstanceLogs,
@@ -27,10 +27,10 @@ export async function getInstanceLogs(
  */
 export async function exportDiagnosticsBundle(): Promise<boolean> {
   const stamp = new Date().toISOString().slice(0, 19).replace(/[T:]/g, "-");
-  const destination = await save({
-    defaultPath: `astrbot-diagnostics-${stamp}.zip`,
-    filters: [{ name: "ZIP", extensions: ["zip"] }],
-    title: i18n.global.t("logs.exportDiagnostics"),
+  const destination = await Dialogs.SaveFile({
+    Filename: `astrbot-diagnostics-${stamp}.zip`,
+    Filters: [{ DisplayName: "ZIP", Pattern: "*.zip" }],
+    Title: i18n.global.t("logs.exportDiagnostics"),
   });
   if (typeof destination !== "string" || destination.trim() === "") {
     return false;

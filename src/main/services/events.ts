@@ -19,7 +19,7 @@ import { toScheduledJob } from "./scheduled";
 import { toTaskRecord } from "./tasks";
 import type { TrayPanelAction } from "./tray";
 
-type UnlistenFn = () => void;
+export type UnlistenFn = () => void;
 
 /**
  * Subscribe to a backend event through the Wails runtime while keeping the

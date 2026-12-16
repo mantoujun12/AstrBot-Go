@@ -28,13 +28,11 @@ const {
     <header
       class="app-titlebar"
       :class="{ 'app-titlebar--mac': isMac }"
-      data-tauri-decorum-tb
       :aria-label="t('shell.titleBar.label')"
     >
       <TitleBarTabs />
       <div
         class="app-titlebar__drag"
-        data-tauri-drag-region
         aria-hidden="true"
         style="--wails-draggable: drag"
       ></div>

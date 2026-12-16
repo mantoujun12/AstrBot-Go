@@ -8,7 +8,7 @@
 import { computed, onBeforeUnmount, onMounted, provide, ref, watch } from "vue";
 import { useI18n } from "vue-i18n";
 import { useDisplay, useTheme } from "vuetify";
-import type { UnlistenFn } from "@tauri-apps/api/event";
+import type { UnlistenFn } from "../main/services/events";
 import { applyLanguagePreference, i18n } from "../main/i18n";
 import { normalizeLocaleTag } from "../main/i18n/locale";
 import { toUserMessage } from "../main/services/errors";
@@ -246,7 +246,7 @@ registerLocaleSwitch((preference) => {
   <div class="chatui-host" :class="{ 'is-dark': theme.global.current.value.dark }">
     <!-- Native title-bar drag surface. No decorum script is registered for this
          window, so this is the only drag region in the page. -->
-    <div class="chatui-titlebar-drag" data-tauri-drag-region aria-hidden="true" />
+    <div class="chatui-titlebar-drag" style="--wails-draggable: drag" aria-hidden="true" />
     <div
       v-if="chatHeader.title"
       class="chatui-titlebar-title"

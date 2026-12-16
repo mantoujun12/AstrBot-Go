@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import type { UnlistenFn } from "@tauri-apps/api/event";
+import type { UnlistenFn } from "../../services/events";
 import {
   computed,
   nextTick,

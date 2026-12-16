@@ -109,3 +109,16 @@ func (s *WindowService) ChatWindowTarget() string {
 	defer s.targetMu.Unlock()
 	return s.target
 }
+
+// SetWindowTheme applies the native window title-bar theme where supported.
+func (s *WindowService) SetWindowTheme(dark bool) error {
+	app := application.Get()
+	if app == nil {
+		return nil
+	}
+	window, ok := app.Window.GetByName("main")
+	if !ok || window == nil {
+		return nil
+	}
+	return applyNativeWindowTheme(window, dark)
+}

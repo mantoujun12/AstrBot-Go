@@ -67,6 +67,7 @@ func main() {
 			application.NewService(instanceService),
 			application.NewService(service.NewSchedulerService(instanceService, backupService)),
 			application.NewService(service.NewDataDirService(processManager)),
+			application.NewService(service.NewVersionService(processManager)),
 			application.NewService(windowService),
 			application.NewService(chatService),
 			application.NewService(service.NewUpdaterService()),

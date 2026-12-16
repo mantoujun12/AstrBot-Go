@@ -17,6 +17,7 @@ import (
 	"github.com/wailsapp/wails/v3/pkg/application"
 
 	"github.com/mantoujun12/AstrBot-Go/internal/launcher/apperr"
+	"github.com/mantoujun12/AstrBot-Go/internal/launcher/autostart"
 	"github.com/mantoujun12/AstrBot-Go/internal/launcher/component"
 	"github.com/mantoujun12/AstrBot-Go/internal/launcher/config"
 	"github.com/mantoujun12/AstrBot-Go/internal/launcher/i18n"
@@ -422,3 +423,12 @@ func (s *ConfigService) SaveLanguagePreference(languagePreference string) error 
 	emitPreferencesChanged()
 	return nil
 }
+
+// IsAutostartEnabled reports whether the launcher registers itself at login.
+func (s *ConfigService) IsAutostartEnabled() (bool, error) { return autostart.Enabled() }
+
+// EnableAutostart registers the launcher at login.
+func (s *ConfigService) EnableAutostart() error { return autostart.Enable() }
+
+// DisableAutostart removes the login registration.
+func (s *ConfigService) DisableAutostart() error { return autostart.Disable() }

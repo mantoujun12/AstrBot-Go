@@ -18,6 +18,7 @@ import (
 	"github.com/mantoujun12/AstrBot-Go/internal/launcher/instance"
 	"github.com/mantoujun12/AstrBot-Go/internal/launcher/paths"
 	"github.com/mantoujun12/AstrBot-Go/internal/launcher/process"
+	"github.com/mantoujun12/AstrBot-Go/internal/launcher/updater"
 )
 
 // AppSnapshot is the full launcher state delivered to the frontend.
@@ -160,3 +161,6 @@ func (s *AppService) GetAppSnapshot() (AppSnapshot, error) {
 		DataDir:                 dataDir,
 	}, nil
 }
+
+// GetAppVersion returns the launcher version string.
+func (s *AppService) GetAppVersion() string { return updater.Version }

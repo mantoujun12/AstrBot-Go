@@ -1,4 +1,3 @@
-import { invoke } from "@tauri-apps/api/core";
 import { GetWebuiSession } from "../../bindings/github.com/mantoujun12/AstrBot-Go/internal/launcher/service/chatservice.js";
 import {
   SaveInstanceScanPaths,
@@ -21,6 +20,7 @@ import {
   StopInstance,
   UpdateInstance,
 } from "../../bindings/github.com/mantoujun12/AstrBot-Go/internal/launcher/service/instanceservice.js";
+import { ListDiscoveredInstances } from "../../bindings/github.com/mantoujun12/AstrBot-Go/internal/launcher/service/versionservice.js";
 import type {
   LockCheckTarget,
   InstanceHealthReport,
@@ -132,8 +132,28 @@ export function rebuildInstanceManifest(): Promise<RebuildInstanceManifestResult
   return RebuildInstanceManifest();
 }
 
-export function discoverInstances(): Promise<DiscoveredInstancesSnapshot> {
-  return invoke<DiscoveredInstancesSnapshot>("list_discovered_instances");
+export async function discoverInstances(): Promise<DiscoveredInstancesSnapshot> {
+  const snapshot = await ListDiscoveredInstances();
+  return {
+    sources: snapshot.sources ?? [],
+    instances: (snapshot.instances ?? []).map((item) => ({
+      source: item.source,
+      id: item.id,
+      name: item.name,
+      webui_url: item.webui_url,
+      state: item.state as DiscoveredInstancesSnapshot["instances"][number]["state"],
+      capabilities: item.capabilities ?? { read_only: true },
+      detail: item.detail
+        ? {
+            kind: item.detail.kind,
+            host: item.detail.host ?? "",
+            port: item.detail.port ?? 0,
+            version: item.detail.version ?? "",
+            path: item.detail.path ?? "",
+          } as DiscoveredInstancesSnapshot["instances"][number]["detail"]
+        : null,
+    })),
+  };
 }
 
 export function saveInstanceSourceEnabled(

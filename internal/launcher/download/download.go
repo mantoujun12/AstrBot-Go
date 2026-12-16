@@ -259,6 +259,21 @@ func downloadFileInner(ctx context.Context, client *net.Client, rawURL string, f
 
 	buffer := make([]byte, 32*1024)
 	for {
+		if opts != nil && opts.Control != nil {
+			state := opts.Control.State()
+			if state == ControlCancelled {
+				opts.EmitProgress(downloaded, total, Percent0To99(downloaded, total), nil, "downloading", MessageCancelled)
+				return downloadOutcome{}, apperr.DownloadCancelled()
+			}
+			if state == ControlPaused {
+				opts.EmitProgress(downloaded, total, Percent0To99(downloaded, total), nil, "downloading", MessagePaused)
+				if err := opts.Control.WaitForChange(ctx); err != nil {
+					return downloadOutcome{}, apperr.DownloadCancelled()
+				}
+				opts.EmitProgress(downloaded, total, Percent0To99(downloaded, total), nil, "downloading", MessageResuming)
+				continue
+			}
+		}
 		read, readErr := resp.Body.Read(buffer)
 		if read > 0 {
 			if _, err := file.Write(buffer[:read]); err != nil {

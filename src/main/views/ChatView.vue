@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { onBeforeUnmount, onMounted, ref, watch } from "vue";
-import type { UnlistenFn } from "@tauri-apps/api/event";
+import type { UnlistenFn } from "../services/events";
 import ChatUIHost from "../../chatui";
 import {
   getChatWindowTarget,

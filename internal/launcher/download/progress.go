@@ -88,8 +88,9 @@ type Progress struct {
 
 // Options carries the progress emission settings for a download.
 type Options struct {
-	ID   string
-	Emit func(Progress)
+	ID      string
+	Emit    func(Progress)
+	Control *Control
 }
 
 // EmitProgress sends one progress event when an emitter is configured.

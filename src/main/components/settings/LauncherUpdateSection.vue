@@ -18,7 +18,7 @@ import { toUserMessage } from "../../services/errors";
 import { runMutation, useLauncherStore } from "../../stores/launcher";
 import { showErrorToast } from "../../stores/toast";
 import { formatFileSize } from "../../utils/format";
-import type { UnlistenFn } from "@tauri-apps/api/event";
+import type { UnlistenFn } from "../../services/events";
 
 type UpdateStatus =
   | "idle"

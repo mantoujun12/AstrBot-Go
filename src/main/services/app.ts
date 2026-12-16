@@ -1,7 +1,5 @@
-import { getVersion } from "@tauri-apps/api/app";
-import { open } from "@tauri-apps/plugin-dialog";
-import { openUrl } from "@tauri-apps/plugin-opener";
-import { GetAppSnapshot } from "../../bindings/github.com/mantoujun12/AstrBot-Go/internal/launcher/service/appservice.js";
+import { Browser, Dialogs } from "@wailsio/runtime";
+import { GetAppSnapshot, GetAppVersion } from "../../bindings/github.com/mantoujun12/AstrBot-Go/internal/launcher/service/appservice.js";
 import {
   OpenFolder,
   SetDataDir,
@@ -65,7 +63,7 @@ export async function openExternalUrl(url: string): Promise<void> {
   if (!isHttpUrl(url)) {
     throw new Error(i18n.global.t("errors.unsupportedExternalUrl"));
   }
-  return openUrl(url);
+  return Browser.OpenURL(url);
 }
 
 export function setDataDir(newDir: string): Promise<DataDirChangeResult> {
@@ -73,14 +71,15 @@ export function setDataDir(newDir: string): Promise<DataDirChangeResult> {
 }
 
 export function getAppVersion(): Promise<string> {
-  return getVersion();
+  return GetAppVersion();
 }
 
 export async function pickDirectory(): Promise<string | null> {
-  const selected = await open({
-    directory: true,
-    multiple: false,
-    title: i18n.global.t("dialogs.pickDirectoryTitle"),
+  const selected = await Dialogs.OpenFile({
+    CanChooseDirectories: true,
+    CanChooseFiles: false,
+    AllowsMultipleSelection: false,
+    Title: i18n.global.t("dialogs.pickDirectoryTitle"),
   });
 
   if (typeof selected === "string" && selected.trim() !== "") {
@@ -94,9 +93,9 @@ export async function pickSkillZip(): Promise<{
   path: string;
   nameHint: string;
 } | null> {
-  const selected = await open({
-    multiple: false,
-    filters: [{ name: "ZIP", extensions: ["zip"] }],
+  const selected = await Dialogs.OpenFile({
+    AllowsMultipleSelection: false,
+    Filters: [{ DisplayName: "ZIP", Pattern: "*.zip" }],
   });
   if (typeof selected !== "string" || selected.trim() === "") {
     return null;
