@@ -161,3 +161,47 @@ func TestSafeJoinRejectsDotSegmentsAndPrefixCollisions(t *testing.T) {
 		}
 	}
 }
+
+func TestExtractZipRejectsAbsoluteMixedAndSymlinkEscapes(t *testing.T) {
+	root := t.TempDir()
+	for name, entries := range map[string]map[string]string{
+		"absolute":     {"/etc/passwd": "bad"},
+		"mixed":        {"data\\..\\escape.txt": "bad"},
+		"mixed-prefix": {"..\\escape.txt": "bad"},
+	} {
+		zipPath := filepath.Join(root, name+".zip")
+		writeTestZip(t, zipPath, entries)
+		if err := ExtractZipFlat(zipPath, filepath.Join(root, "dest-"+name), RejectSymlinks, DefaultLimits()); err == nil {
+			t.Errorf("zip with %s path was accepted", name)
+		}
+	}
+
+	symlinkZip := filepath.Join(root, "symlink-escape.zip")
+	file, err := os.Create(symlinkZip)
+	if err != nil {
+		t.Fatal(err)
+	}
+	writer := zip.NewWriter(file)
+	header := &zip.FileHeader{Name: "dir/link"}
+	header.SetMode(os.ModeSymlink | 0o777)
+	entry, err := writer.CreateHeader(header)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := entry.Write([]byte("../../outside.txt")); err != nil {
+		t.Fatal(err)
+	}
+	if err := writer.Close(); err != nil {
+		t.Fatal(err)
+	}
+	if err := file.Close(); err != nil {
+		t.Fatal(err)
+	}
+	dest := filepath.Join(root, "dest-symlink")
+	if err := ExtractZipFlat(symlinkZip, dest, AllowContainedSymlinks, DefaultLimits()); err == nil {
+		t.Fatal("escaping symlink entry was accepted")
+	}
+	if _, err := os.Lstat(filepath.Join(dest, "dir", "link")); !os.IsNotExist(err) {
+		t.Fatal("escaping symlink was created")
+	}
+}

@@ -152,22 +152,32 @@ func stripCommonTopDir(rel, top string) (string, bool) {
 	return stripped, true
 }
 
-func safeJoin(dest, rel string) (string, error) {
+func validateArchiveRelPath(rel string) (string, error) {
+	if rel == "" || strings.ContainsRune(rel, '\\') {
+		return "", archivePathError("archive entry escapes destination")
+	}
 	for _, part := range strings.Split(rel, "/") {
 		if part == "" || part == "." || part == ".." {
 			return "", archivePathError("archive entry escapes destination")
 		}
 	}
+	native := filepath.FromSlash(rel)
+	if filepath.IsAbs(native) || !filepath.IsLocal(native) {
+		return "", archivePathError("archive entry escapes destination")
+	}
+	return native, nil
+}
+
+func safeJoin(dest, rel string) (string, error) {
+	clean, err := validateArchiveRelPath(rel)
+	if err != nil {
+		return "", err
+	}
 	base, err := filepath.Abs(dest)
 	if err != nil {
 		return "", archiveError(err)
 	}
-	base = filepath.Clean(base)
-	cleaned := filepath.Join(base, filepath.FromSlash(rel))
-	if !strings.HasPrefix(cleaned, base+string(os.PathSeparator)) {
-		return "", archivePathError("archive entry escapes destination")
-	}
-	return cleaned, nil
+	return filepath.Join(base, clean), nil
 }
 
 type pendingLink struct {
@@ -194,55 +204,39 @@ func createQueuedLinks(dest string, links []pendingLink) error {
 	if len(links) == 0 {
 		return nil
 	}
-	base, err := filepath.Abs(dest)
+	root, err := os.OpenRoot(dest)
 	if err != nil {
 		return archiveError(err)
 	}
-	base, err = filepath.EvalSymlinks(base)
-	if err != nil {
-		return archiveError(err)
-	}
-
-	// Reserve every parent directory before installing any link so a link
-	// cannot replace an existing entry's parent.
+	defer func() { _ = root.Close() }()
 	for _, link := range links {
-		targetPath := filepath.Join(dest, filepath.FromSlash(link.path))
-		parent := filepath.Dir(targetPath)
-		relative, err := filepath.Rel(base, parent)
-		if err != nil || relative == ".." || strings.HasPrefix(relative, ".."+string(os.PathSeparator)) {
-			return archivePathError("symlink parent escapes destination")
+		linkPath, err := validateArchiveRelPath(link.path)
+		if err != nil {
+			return err
 		}
-		if err := os.MkdirAll(parent, 0o755); err != nil {
-			return archiveError(err)
-		}
-	}
-
-	for _, link := range links {
-		outPath := filepath.Join(dest, filepath.FromSlash(link.path))
-		parent := filepath.Dir(outPath)
-		targetAbs := filepath.Join(parent, filepath.FromSlash(link.target))
-		relativeTarget, err := filepath.Rel(base, filepath.Clean(targetAbs))
-		if err != nil || relativeTarget == ".." ||
-			strings.HasPrefix(relativeTarget, ".."+string(os.PathSeparator)) ||
-			filepath.IsAbs(relativeTarget) {
-			return archivePathError("symlink target escapes destination")
-		}
-		// If the target already exists, canonicalize it to reject jumps
-		// through an existing symlink outside the destination.
-		if resolved, evalErr := filepath.EvalSymlinks(targetAbs); evalErr == nil {
-			resolvedRelative, relErr := filepath.Rel(base, resolved)
-			if relErr != nil || resolvedRelative == ".." ||
-				strings.HasPrefix(resolvedRelative, ".."+string(os.PathSeparator)) ||
-				filepath.IsAbs(resolvedRelative) {
-				return archivePathError("symlink target escapes destination")
+		if parent := filepath.Dir(linkPath); parent != "." {
+			if err := root.MkdirAll(parent, 0o755); err != nil {
+				return archiveError(err)
 			}
 		}
-		relLinkTarget, err := filepath.Rel(parent, targetAbs)
+	}
+	for _, link := range links {
+		linkPath, err := validateArchiveRelPath(link.path)
+		if err != nil {
+			return err
+		}
+		parent := filepath.Dir(linkPath)
+		normalizedTarget := filepath.FromSlash(strings.ReplaceAll(link.target, "\\", "/"))
+		targetPath := filepath.Clean(filepath.Join(parent, normalizedTarget))
+		if filepath.IsAbs(targetPath) || !filepath.IsLocal(targetPath) {
+			return archivePathError("symlink target escapes destination")
+		}
+		relativeTarget, err := filepath.Rel(parent, targetPath)
 		if err != nil {
 			return archiveError(err)
 		}
-		if err := os.Symlink(relLinkTarget, outPath); err != nil {
-			return archivePathError("failed to create symlink at %s: %v", redact.PathName(outPath), err)
+		if err := root.Symlink(relativeTarget, linkPath); err != nil {
+			return archivePathError("failed to create symlink at %s: %v", redact.PathName(linkPath), err)
 		}
 	}
 	return nil
@@ -268,20 +262,26 @@ func (b *outputBudget) reserve(size uint64) error {
 	return nil
 }
 
-func writeEntry(outPath string, isDir bool, reader io.Reader, unixMode *uint32, declaredSize uint64, budget *outputBudget) error {
+func writeEntry(root *os.Root, relPath string, isDir bool, reader io.Reader, unixMode *uint32, declaredSize uint64, budget *outputBudget) error {
+	cleanPath, err := validateArchiveRelPath(filepath.ToSlash(relPath))
+	if err != nil {
+		return err
+	}
 	if isDir {
-		if err := os.MkdirAll(outPath, 0o755); err != nil {
-			return archivePathError("failed to create directory %s: %v", redact.PathName(outPath), err)
+		if err := root.MkdirAll(cleanPath, 0o755); err != nil {
+			return archivePathError("failed to create directory %s: %v", redact.PathName(relPath), err)
 		}
 		return nil
 	}
 	if err := budget.reserve(declaredSize); err != nil {
 		return err
 	}
-	if err := os.MkdirAll(filepath.Dir(outPath), 0o755); err != nil {
-		return archivePathError("failed to create directory %s: %v", redact.PathName(filepath.Dir(outPath)), err)
+	if parent := filepath.Dir(cleanPath); parent != "." {
+		if err := root.MkdirAll(parent, 0o755); err != nil {
+			return archivePathError("failed to create directory %s: %v", redact.PathName(filepath.Dir(relPath)), err)
+		}
 	}
-	file, err := os.Create(outPath)
+	file, err := root.OpenFile(cleanPath, os.O_WRONLY|os.O_CREATE|os.O_TRUNC, 0o644)
 	if err != nil {
 		return archiveError(err)
 	}
@@ -297,7 +297,7 @@ func writeEntry(outPath string, isDir bool, reader io.Reader, unixMode *uint32, 
 		return archivePathError("archive entry size mismatch: expected %d bytes, wrote %d bytes", declaredSize, written)
 	}
 	if runtime.GOOS != "windows" && unixMode != nil {
-		_ = os.Chmod(outPath, os.FileMode(*unixMode&0o777))
+		_ = root.Chmod(cleanPath, os.FileMode(*unixMode&0o777))
 	}
 	return nil
 }
@@ -363,6 +363,11 @@ func ExtractZipFlat(archivePath, destDir string, symlinks SymlinkPolicy, limits 
 	if err := os.MkdirAll(destDir, 0o755); err != nil {
 		return archiveError(err)
 	}
+	root, err := os.OpenRoot(destDir)
+	if err != nil {
+		return archiveError(err)
+	}
+	defer func() { _ = root.Close() }()
 	file, err := zip.OpenReader(archivePath)
 	if err != nil {
 		return archiveError(err)
@@ -391,7 +396,7 @@ func ExtractZipFlat(archivePath, destDir string, symlinks SymlinkPolicy, limits 
 		if !keep {
 			continue
 		}
-		outPath, err := safeJoin(destDir, stripped)
+		relPath, err := validateArchiveRelPath(stripped)
 		if err != nil {
 			return err
 		}
@@ -409,7 +414,7 @@ func ExtractZipFlat(archivePath, destDir string, symlinks SymlinkPolicy, limits 
 				_ = reader.Close()
 				return archivePathError("ZIP symlink target exceeds the %d byte limit", maxLinkTargetBytes)
 			}
-			accounted := size + uint64(len(outPath))
+			accounted := size + uint64(len(relPath))
 			if accounted > remainingLinkBytes {
 				_ = reader.Close()
 				return archivePathError("ZIP symlink entries exceed the total link limit")
@@ -437,7 +442,7 @@ func ExtractZipFlat(archivePath, destDir string, symlinks SymlinkPolicy, limits 
 			value := uint32(perm)
 			mode = &value
 		}
-		if err := writeEntry(outPath, isDir, reader, mode, entry.UncompressedSize64, budget); err != nil {
+		if err := writeEntry(root, relPath, isDir, reader, mode, entry.UncompressedSize64, budget); err != nil {
 			_ = reader.Close()
 			return err
 		}
@@ -460,6 +465,11 @@ func ExtractTarGzFlat(archivePath, destDir string, symlinks SymlinkPolicy, limit
 	if err := os.MkdirAll(destDir, 0o755); err != nil {
 		return archiveError(err)
 	}
+	root, err := os.OpenRoot(destDir)
+	if err != nil {
+		return archiveError(err)
+	}
+	defer func() { _ = root.Close() }()
 	file, err := os.Open(archivePath)
 	if err != nil {
 		return archiveError(err)
@@ -492,7 +502,7 @@ func ExtractTarGzFlat(archivePath, destDir string, symlinks SymlinkPolicy, limit
 		if !keep {
 			continue
 		}
-		outPath, err := safeJoin(destDir, stripped)
+		relPath, err := validateArchiveRelPath(stripped)
 		if err != nil {
 			return err
 		}
@@ -505,7 +515,7 @@ func ExtractTarGzFlat(archivePath, destDir string, symlinks SymlinkPolicy, limit
 			if uint64(len(header.Linkname)) > maxLinkTargetBytes {
 				return archivePathError("symlink target exceeds the %d byte limit", maxLinkTargetBytes)
 			}
-			accounted := uint64(len(header.Linkname)) + uint64(len(outPath))
+			accounted := uint64(len(header.Linkname)) + uint64(len(relPath))
 			if accounted > remainingLinkBytes {
 				return archivePathError("symlink entries exceed the total link limit")
 			}
@@ -515,10 +525,10 @@ func ExtractTarGzFlat(archivePath, destDir string, symlinks SymlinkPolicy, limit
 			}
 			pending = append(pending, pendingLink{path: stripped, target: header.Linkname})
 		case tar.TypeLink:
-			if err := extractTarHardLink(destDir, outPath, stripped, header.Linkname, topDir, extracted, budget); err != nil {
+			if err := extractTarHardLink(root, relPath, header.Linkname, topDir, extracted, budget); err != nil {
 				return err
 			}
-			extracted[filepath.Clean(outPath)] = struct{}{}
+			extracted[filepath.Clean(relPath)] = struct{}{}
 		case tar.TypeDir, tar.TypeReg, tar.TypeRegA:
 			isDir := header.Typeflag == tar.TypeDir
 			var mode *uint32
@@ -526,11 +536,11 @@ func ExtractTarGzFlat(archivePath, destDir string, symlinks SymlinkPolicy, limit
 				value := uint32(header.Mode)
 				mode = &value
 			}
-			if err := writeEntry(outPath, isDir, reader, mode, uint64(header.Size), budget); err != nil {
+			if err := writeEntry(root, relPath, isDir, reader, mode, uint64(header.Size), budget); err != nil {
 				return err
 			}
 			if !isDir {
-				extracted[filepath.Clean(outPath)] = struct{}{}
+				extracted[filepath.Clean(relPath)] = struct{}{}
 			}
 		default:
 			return archivePathError("unsupported tar entry type at %q", rawName)
@@ -545,42 +555,46 @@ func ExtractTarGzFlat(archivePath, destDir string, symlinks SymlinkPolicy, limit
 	return createQueuedLinks(destDir, pending)
 }
 
-func extractTarHardLink(destDir, outPath, stripped, targetName, topDir string, extracted map[string]struct{}, budget *outputBudget) error {
+func extractTarHardLink(root *os.Root, outRel, targetName, topDir string, extracted map[string]struct{}, budget *outputBudget) error {
 	if err := validateLinkTarget(targetName); err != nil {
 		return err
 	}
 	normalizedTarget := strings.ReplaceAll(targetName, "\\", "/")
-	var candidate string
+	var candidateRel string
 	if targetRel, ok := ParseEntryRelPath(normalizedTarget); ok {
 		if mapped, keep := stripCommonTopDir(targetRel, topDir); keep {
-			candidate = filepath.Join(destDir, filepath.FromSlash(mapped))
+			if clean, err := validateArchiveRelPath(mapped); err == nil {
+				candidateRel = clean
+			}
 		}
 	}
-	if candidate == "" {
-		candidate = filepath.Join(filepath.Dir(outPath), filepath.FromSlash(normalizedTarget))
+	if candidateRel == "" {
+		joined := filepath.Clean(filepath.Join(filepath.Dir(outRel), filepath.FromSlash(normalizedTarget)))
+		clean, err := validateArchiveRelPath(filepath.ToSlash(joined))
+		if err != nil {
+			return archivePathError("hard link target is unsafe")
+		}
+		candidateRel = clean
 	}
-	relative, err := filepath.Rel(destDir, filepath.Clean(candidate))
-	if err != nil || relative == ".." || strings.HasPrefix(relative, ".."+string(os.PathSeparator)) || filepath.IsAbs(relative) {
-		return archivePathError("hard link target is unsafe")
-	}
-	candidate = filepath.Clean(candidate)
-	if _, ok := extracted[candidate]; !ok {
+	if _, ok := extracted[filepath.Clean(candidateRel)]; !ok {
 		return archivePathError("hard link target is unsafe or was not extracted earlier in the archive")
 	}
-	if err := os.MkdirAll(filepath.Dir(outPath), 0o755); err != nil {
-		return archiveError(err)
+	if parent := filepath.Dir(outRel); parent != "." {
+		if err := root.MkdirAll(parent, 0o755); err != nil {
+			return archiveError(err)
+		}
 	}
-	if err := os.Link(candidate, outPath); err != nil {
-		info, statErr := os.Stat(candidate)
+	if err := root.Link(candidateRel, outRel); err != nil {
+		info, statErr := root.Stat(candidateRel)
 		if statErr != nil {
 			return archiveError(statErr)
 		}
-		source, openErr := os.Open(candidate)
+		source, openErr := root.Open(candidateRel)
 		if openErr != nil {
 			return archiveError(openErr)
 		}
 		defer func() { _ = source.Close() }()
-		return writeEntry(outPath, false, source, nil, uint64(info.Size()), budget)
+		return writeEntry(root, outRel, false, source, nil, uint64(info.Size()), budget)
 	}
 	return nil
 }

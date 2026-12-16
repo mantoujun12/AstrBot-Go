@@ -20,6 +20,11 @@ func ExtractZipMapped(archivePath, destDir string, symlinks SymlinkPolicy, limit
 	if err := os.MkdirAll(destDir, 0o755); err != nil {
 		return archiveError(err)
 	}
+	root, err := os.OpenRoot(destDir)
+	if err != nil {
+		return archiveError(err)
+	}
+	defer func() { _ = root.Close() }()
 	file, err := zip.OpenReader(archivePath)
 	if err != nil {
 		return archiveError(err)
@@ -42,7 +47,7 @@ func ExtractZipMapped(archivePath, destDir string, symlinks SymlinkPolicy, limit
 		if !ok {
 			return archivePathError("mapped destination is unsafe: %q", destRel)
 		}
-		outPath, err := safeJoin(destDir, cleanDest)
+		relPath, err := validateArchiveRelPath(cleanDest)
 		if err != nil {
 			return err
 		}
@@ -60,7 +65,7 @@ func ExtractZipMapped(archivePath, destDir string, symlinks SymlinkPolicy, limit
 				_ = reader.Close()
 				return archivePathError("ZIP symlink target exceeds the %d byte limit", maxLinkTargetBytes)
 			}
-			accounted := size + uint64(len(outPath))
+			accounted := size + uint64(len(relPath))
 			if accounted > remainingLinkBytes {
 				_ = reader.Close()
 				return archivePathError("ZIP symlink entries exceed the total link limit")
@@ -86,7 +91,7 @@ func ExtractZipMapped(archivePath, destDir string, symlinks SymlinkPolicy, limit
 		if perm := entry.Mode().Perm(); perm != 0 {
 			mode = new(uint32(perm))
 		}
-		if err := writeEntry(outPath, isDir, reader, mode, entry.UncompressedSize64, budget); err != nil {
+		if err := writeEntry(root, relPath, isDir, reader, mode, entry.UncompressedSize64, budget); err != nil {
 			_ = reader.Close()
 			return err
 		}
@@ -103,6 +108,11 @@ func ExtractTarGzMapped(archivePath, destDir string, symlinks SymlinkPolicy, lim
 	if err := os.MkdirAll(destDir, 0o755); err != nil {
 		return archiveError(err)
 	}
+	root, err := os.OpenRoot(destDir)
+	if err != nil {
+		return archiveError(err)
+	}
+	defer func() { _ = root.Close() }()
 	file, err := os.Open(archivePath)
 	if err != nil {
 		return archiveError(err)
@@ -138,7 +148,7 @@ func ExtractTarGzMapped(archivePath, destDir string, symlinks SymlinkPolicy, lim
 		if !ok {
 			return archivePathError("mapped destination is unsafe: %q", destRel)
 		}
-		outPath, err := safeJoin(destDir, cleanDest)
+		relPath, err := validateArchiveRelPath(cleanDest)
 		if err != nil {
 			return err
 		}
@@ -150,7 +160,7 @@ func ExtractTarGzMapped(archivePath, destDir string, symlinks SymlinkPolicy, lim
 			if uint64(len(header.Linkname)) > maxLinkTargetBytes {
 				return archivePathError("symlink target exceeds the %d byte limit", maxLinkTargetBytes)
 			}
-			accounted := uint64(len(header.Linkname)) + uint64(len(outPath))
+			accounted := uint64(len(header.Linkname)) + uint64(len(relPath))
 			if accounted > remainingLinkBytes {
 				return archivePathError("symlink entries exceed the total link limit")
 			}
@@ -168,28 +178,28 @@ func ExtractTarGzMapped(archivePath, destDir string, symlinks SymlinkPolicy, lim
 			if !targetKeep {
 				return archivePathError("hard link target was skipped: %q", header.Linkname)
 			}
-			targetPath, err := safeJoin(destDir, targetDest)
+			targetPath, err := validateArchiveRelPath(targetDest)
 			if err != nil {
 				return err
 			}
 			if _, exists := extracted[filepath.Clean(targetPath)]; !exists {
 				return archivePathError("hard link target has not been extracted: %q", header.Linkname)
 			}
-			if err := linkOrCopy(targetPath, outPath, budget); err != nil {
+			if err := linkOrCopy(root, targetPath, relPath, budget); err != nil {
 				return err
 			}
-			extracted[filepath.Clean(outPath)] = struct{}{}
+			extracted[filepath.Clean(relPath)] = struct{}{}
 		case tar.TypeDir, tar.TypeReg, tar.TypeRegA:
 			isDir := header.Typeflag == tar.TypeDir
 			var mode *uint32
 			if header.Mode != 0 {
 				mode = new(uint32(header.Mode))
 			}
-			if err := writeEntry(outPath, isDir, reader, mode, uint64(header.Size), budget); err != nil {
+			if err := writeEntry(root, relPath, isDir, reader, mode, uint64(header.Size), budget); err != nil {
 				return err
 			}
 			if !isDir {
-				extracted[filepath.Clean(outPath)] = struct{}{}
+				extracted[filepath.Clean(relPath)] = struct{}{}
 			}
 		default:
 			return archivePathError("unsupported tar entry type at %q", header.Name)
@@ -204,18 +214,20 @@ func ExtractTarGzMapped(archivePath, destDir string, symlinks SymlinkPolicy, lim
 	return createQueuedLinks(destDir, pending)
 }
 
-func linkOrCopy(source, dest string, budget *outputBudget) error {
-	if err := os.MkdirAll(filepath.Dir(dest), 0o755); err != nil {
-		return archiveError(err)
+func linkOrCopy(root *os.Root, source, dest string, budget *outputBudget) error {
+	if parent := filepath.Dir(dest); parent != "." {
+		if err := root.MkdirAll(parent, 0o755); err != nil {
+			return archiveError(err)
+		}
 	}
-	if err := os.Link(source, dest); err == nil {
+	if err := root.Link(source, dest); err == nil {
 		return nil
 	}
-	info, err := os.Stat(source)
+	info, err := root.Stat(source)
 	if err != nil {
 		return archiveError(err)
 	}
-	file, err := os.Open(source)
+	file, err := root.Open(source)
 	if err != nil {
 		return archiveError(err)
 	}
@@ -224,5 +236,5 @@ func linkOrCopy(source, dest string, budget *outputBudget) error {
 	if info.Mode().Perm() != 0 {
 		mode = new(uint32(info.Mode().Perm()))
 	}
-	return writeEntry(dest, false, file, mode, uint64(info.Size()), budget)
+	return writeEntry(root, dest, false, file, mode, uint64(info.Size()), budget)
 }

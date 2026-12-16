@@ -80,7 +80,11 @@ func readProcStat(pid uint32) (utime uint64, ppid uint32, stime uint64, startTim
 		}
 		return value
 	}
-	return parse(11), uint32(parse(1)), parse(12), parse(19), 0, 0, 0, true
+	ppidValue, err := strconv.ParseUint(fields[1], 10, 32)
+	if err != nil {
+		return 0, 0, 0, 0, 0, 0, 0, false
+	}
+	return parse(11), uint32(ppidValue), parse(12), parse(19), 0, 0, 0, true
 }
 
 func readProcResidentPages(pid uint32) (uint64, bool) {
