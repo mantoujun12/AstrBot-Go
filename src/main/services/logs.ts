@@ -1,8 +1,10 @@
-import { invoke } from "@tauri-apps/api/core";
 import { save } from "@tauri-apps/plugin-dialog";
-import { GetInstanceLogs } from "../../bindings/github.com/mantoujun12/AstrBot-Go/internal/launcher/service/logservice.js";
+import {
+  ExportDiagnosticsBundle,
+  GetInstanceLogs,
+} from "../../bindings/github.com/mantoujun12/AstrBot-Go/internal/launcher/service/logservice.js";
 import { i18n } from "../i18n";
-import type { DiagnosticsSummary, LogEntry } from "../types/launcher";
+import type { LogEntry } from "../types/launcher";
 import { toLogEntry } from "./events";
 
 /** Most recent persisted entries for a source (`system` or an instance id). */
@@ -33,8 +35,6 @@ export async function exportDiagnosticsBundle(): Promise<boolean> {
   if (typeof destination !== "string" || destination.trim() === "") {
     return false;
   }
-  await invoke<DiagnosticsSummary>("export_diagnostics_bundle", {
-    destination,
-  });
+  await ExportDiagnosticsBundle(destination);
   return true;
 }

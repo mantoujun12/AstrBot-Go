@@ -2,9 +2,11 @@ package service
 
 import (
 	"context"
+	"strings"
 
 	"github.com/wailsapp/wails/v3/pkg/application"
 
+	"github.com/mantoujun12/AstrBot-Go/internal/launcher/diagnostics"
 	"github.com/mantoujun12/AstrBot-Go/internal/launcher/logbus"
 	"github.com/mantoujun12/AstrBot-Go/internal/launcher/tasks"
 )
@@ -65,4 +67,9 @@ func (s *LogService) GetInstanceLogs(source string, tailLines *uint32) []logbus.
 		tail = 2000
 	}
 	return logbus.ReadHistory(source, int(tail))
+}
+
+// ExportDiagnosticsBundle writes a redacted diagnostics zip at destination.
+func (s *LogService) ExportDiagnosticsBundle(destination string) (diagnostics.Summary, error) {
+	return diagnostics.Export(strings.TrimSpace(destination))
 }
