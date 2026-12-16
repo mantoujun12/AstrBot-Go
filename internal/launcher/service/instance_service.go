@@ -100,6 +100,24 @@ func (s *InstanceService) OpenInstanceCoreFolder(instanceID string) error {
 	return nil
 }
 
+// GetResourceAlertThreshold reads the stored resource alert thresholds for
+// an instance.
+func (s *InstanceService) GetResourceAlertThreshold(instanceID string) (process.ResourceAlertThreshold, error) {
+	return instance.GetResourceAlertThreshold(instanceID)
+}
+
+// SetResourceAlertThreshold stores resource alert thresholds and applies
+// them to a live instance when one is running.
+func (s *InstanceService) SetResourceAlertThreshold(instanceID string, thresholds process.ResourceAlertThreshold) error {
+	if err := instance.SaveResourceAlertThreshold(instanceID, thresholds); err != nil {
+		return err
+	}
+	if s.process != nil {
+		s.process.SetLiveResourceThresholds(instanceID, thresholds)
+	}
+	return nil
+}
+
 // RebuildInstanceManifest rescans the data directory and rewrites the
 // version and instance records. It refuses to run while instances are
 // active.

@@ -21,7 +21,8 @@ const (
 )
 
 type instanceEntry struct {
-	kind slotKind
+	kind               slotKind
+	resourceThresholds ResourceAlertThreshold
 }
 
 // restartTracker records crash signals used by auto-restart handling.
@@ -103,6 +104,20 @@ func (m *ProcessManager) AcquireGuard(id string) (*InstanceGuard, error) {
 	}
 	m.slots[id] = instanceEntry{kind: slotGuard}
 	return &InstanceGuard{manager: m, instanceID: id}, nil
+}
+
+// SetLiveResourceThresholds updates the thresholds of a live instance. It
+// reports whether a live slot existed.
+func (m *ProcessManager) SetLiveResourceThresholds(id string, thresholds ResourceAlertThreshold) bool {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	entry, ok := m.slots[id]
+	if !ok || entry.kind != slotLive {
+		return false
+	}
+	entry.resourceThresholds = thresholds
+	m.slots[id] = entry
+	return true
 }
 
 // ActiveIDs returns the IDs of instances that are live or starting, in

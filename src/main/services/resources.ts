@@ -1,4 +1,8 @@
 import { invoke } from "@tauri-apps/api/core";
+import {
+  GetResourceAlertThreshold,
+  SetResourceAlertThreshold,
+} from "../../bindings/github.com/mantoujun12/AstrBot-Go/internal/launcher/service/instanceservice.js";
 import type {
   ResourceAlertThreshold,
   ResourceSample,
@@ -15,17 +19,12 @@ export function getInstanceResourceHistory(
 export function getResourceAlertThreshold(
   instanceId: string,
 ): Promise<ResourceAlertThreshold> {
-  return invoke<ResourceAlertThreshold>("get_resource_alert_threshold", {
-    instanceId,
-  });
+  return GetResourceAlertThreshold(instanceId);
 }
 
 export function setResourceAlertThreshold(
   instanceId: string,
   thresholds: ResourceAlertThreshold,
 ): Promise<void> {
-  return invoke("set_resource_alert_threshold", {
-    instanceId,
-    thresholds,
-  });
+  return SetResourceAlertThreshold(instanceId, thresholds);
 }
