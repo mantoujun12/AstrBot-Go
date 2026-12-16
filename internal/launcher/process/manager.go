@@ -16,6 +16,7 @@ import (
 	"github.com/mantoujun12/AstrBot-Go/internal/launcher/events"
 	"github.com/mantoujun12/AstrBot-Go/internal/launcher/i18n"
 	"github.com/mantoujun12/AstrBot-Go/internal/launcher/logbus"
+	launcherNotify "github.com/mantoujun12/AstrBot-Go/internal/launcher/notify"
 	"github.com/mantoujun12/AstrBot-Go/internal/launcher/paths"
 	"github.com/mantoujun12/AstrBot-Go/internal/launcher/redact"
 )
@@ -708,6 +709,7 @@ func (m *ProcessManager) sampleResources(id string, pid uint32) {
 	m.mu.Unlock()
 	for _, alert := range alerts {
 		events.Emit("resource-alert", alert)
+		launcherNotify.NotifyResourceAlert(alert.InstanceID, alert.Metric, alert.Value, alert.Threshold)
 	}
 }
 
@@ -771,6 +773,7 @@ func (m *ProcessManager) handleUnexpectedExit(id, reason string) {
 	willRetry := attempt <= maxRetries
 	slog.Warn(fmt.Sprintf("Instance %s exited unexpectedly (attempt %d/%d, reason: %s)", id, attempt, maxRetries, redact.Text(reason)))
 	if notify {
+		launcherNotify.NotifyInstanceExit(instance.Name, reason, attempt, maxRetries, willRetry)
 		events.Emit("instance-restart", instanceRestartEvent{
 			InstanceID:   id,
 			InstanceName: instance.Name,

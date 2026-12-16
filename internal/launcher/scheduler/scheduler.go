@@ -19,6 +19,7 @@ import (
 	"github.com/mantoujun12/AstrBot-Go/internal/launcher/events"
 	"github.com/mantoujun12/AstrBot-Go/internal/launcher/fsops"
 	"github.com/mantoujun12/AstrBot-Go/internal/launcher/i18n"
+	"github.com/mantoujun12/AstrBot-Go/internal/launcher/notify"
 	"github.com/mantoujun12/AstrBot-Go/internal/launcher/paths"
 	"github.com/mantoujun12/AstrBot-Go/internal/launcher/redact"
 )
@@ -590,9 +591,12 @@ func (e *Engine) recordOutcome(id string, outcomeErr error) {
 	if dataDir, err := e.dataDir(); err == nil {
 		_ = writeJobs(dataDir, e.jobs)
 	}
+	jobName := job.Name
+	jobAction := job.Action
 	result := cloneJobs(e.jobs)
 	e.mu.Unlock()
 	emitJobs(result)
+	notify.NotifyScheduledJob(jobName, jobAction, success)
 }
 
 // RunNow executes a job immediately and records its outcome.

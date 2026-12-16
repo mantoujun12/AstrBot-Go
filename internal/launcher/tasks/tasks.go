@@ -13,6 +13,7 @@ import (
 	"os"
 	"path/filepath"
 	"sort"
+	"strings"
 	"sync"
 	"time"
 
@@ -20,6 +21,7 @@ import (
 	"github.com/mantoujun12/AstrBot-Go/internal/launcher/events"
 	"github.com/mantoujun12/AstrBot-Go/internal/launcher/fsops"
 	"github.com/mantoujun12/AstrBot-Go/internal/launcher/i18n"
+	"github.com/mantoujun12/AstrBot-Go/internal/launcher/notify"
 	"github.com/mantoujun12/AstrBot-Go/internal/launcher/paths"
 )
 
@@ -454,6 +456,13 @@ func (m *taskManager) finish(id string, err error) {
 	m.mu.Unlock()
 	if runtime != nil {
 		events.Emit(taskUpdatedEvent, recordCopy)
+		if transitioned && (status == StatusSucceeded || status == StatusFailed) {
+			details := make([]string, 0, len(recordCopy.TitleArgs))
+			for _, value := range recordCopy.TitleArgs {
+				details = append(details, value)
+			}
+			notify.NotifyTaskFinished(string(recordCopy.Kind), status == StatusSucceeded, strings.Join(details, " · "))
+		}
 	}
 }
 
