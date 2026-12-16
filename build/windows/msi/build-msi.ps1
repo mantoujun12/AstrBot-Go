@@ -5,6 +5,9 @@
 # Usage:
 #   powershell -NoProfile -ExecutionPolicy Bypass -File build/windows/msi/build-msi.ps1 `
 #     -Arch amd64 -BinPath bin/astrbot-go.exe -OutDir bin [-WixDir <dir containing candle.exe>]
+#
+# Without -WixDir the pinned toolset is downloaded once into the fixed,
+# gitignored build/windows/msi/.wix314 directory.
 
 param(
     [Parameter(Mandatory)][ValidateSet("amd64", "arm64")][string]$Arch,
@@ -17,6 +20,9 @@ $ErrorActionPreference = "Stop"
 
 $wixUrl = "https://github.com/wixtoolset/wix3/releases/download/wix3141rtm/wix314-binaries.zip"
 $wixSha256 = "6ac824e1642d6f7277d0ed7ea09411a508f6116ba6fae0aa5f2c7daa2ff43d31"
+# Keep the pinned toolset in one fixed, gitignored cache directory so repeated
+# builds reuse the verified download instead of depending on TEMP.
+$wixCacheDir = Join-Path $PSScriptRoot ".wix314"
 
 $repoRoot = (Resolve-Path (Join-Path $PSScriptRoot "..\..\..")).Path
 $info = Get-Content -Raw (Join-Path $PSScriptRoot "..\info.json") | ConvertFrom-Json
@@ -30,12 +36,16 @@ if (-not $bundleId) { throw "productIdentifier not found in build/config.yml." }
 $homepage = (Get-Content -Raw (Join-Path $repoRoot "package.json") | ConvertFrom-Json).homepage
 
 if (-not $WixDir) {
-    $WixDir = Join-Path $env:TEMP "wix314-binaries"
+    $WixDir = Join-Path $wixCacheDir "binaries"
     if (-not (Test-Path (Join-Path $WixDir "candle.exe"))) {
-        $zip = Join-Path $env:TEMP "wix314-binaries.zip"
+        New-Item -ItemType Directory -Force -Path $wixCacheDir | Out-Null
+        $zip = Join-Path $wixCacheDir "wix314-binaries.zip"
         Invoke-WebRequest -Uri $wixUrl -OutFile $zip
         $actual = (Get-FileHash -Algorithm SHA256 -Path $zip).Hash
-        if ($actual -ne $wixSha256) { throw "WiX archive SHA256 mismatch: got $actual." }
+        if ($actual -ne $wixSha256) {
+            Remove-Item $zip -Force -ErrorAction SilentlyContinue
+            throw "WiX archive SHA256 mismatch: got $actual."
+        }
         Expand-Archive -Path $zip -DestinationPath $WixDir -Force
     }
 }
