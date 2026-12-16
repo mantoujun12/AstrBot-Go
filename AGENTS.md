@@ -12,11 +12,12 @@
 
 ## Project Overview
 
-`astrbot-go` is a desktop application built with Tauri 2, Vue 3, and pnpm. It provides a fast way to manage AstrBot instances, including version downloads, data backups, and automated Python runtime configuration.
+`astrbot-go` is a desktop application built with Go, Wails v3, Vue 3, and pnpm. It provides a fast way to manage AstrBot instances, including version downloads, data backups, and automated Python runtime configuration.
 
 Reference links:
 
 - [AstrBot upstream repository](https://github.com/AstrBotDevs/AstrBot)
+- [Wails v3 documentation](https://v3.wails.io/)
 - [Vuetify documentation](https://vuetifyjs.com)
 
 Repository documentation layout:
@@ -27,45 +28,63 @@ Repository documentation layout:
 
 ## Tech Stack
 
-- Tauri 2
+- Wails v3
+- Go
 - Vue 3
 - TypeScript
 - Vite
 - pnpm
 - Vuetify 4
 - Chart.js (MIT)
-- Rust
 
 ## Directory Responsibilities
 
 - `src/`: Vue frontend code, split by window: `main/` (launcher), `chatui/` (ported upstream chat island) and `tray/` (tray panel).
-- `internal/launcher/`: Tauri backend logic and command registration. `lib.rs` handles application assembly, while `main.rs` contains only the startup layer.
-- `internal/launcher/service/`: Tauri capability and permission configuration.
-- `build/config.yml`: Window, build, bundle, and security configuration.
+- `main.go`: Wails v3 application assembly, service registration, single-instance setup, and embedded frontend assets.
+- `internal/launcher/`: Go backend domain packages for configuration, paths, downloads, archives, processes, backups, instances, components, notifications, updater, and platform-specific code guarded by Go build tags.
+- `internal/launcher/service/`: Wails service wrappers exposed to the frontend. Register new services in `main.go` and regenerate bindings when signatures change.
+- `build/`: Wails build configuration, platform Taskfiles, and packaging assets (Windows NSIS/MSI, Linux AppImage/deb, macOS app/DMG).
+- `build/config.yml`: Wails build metadata, dev-mode configuration, and application identity.
+- `scripts/`: Windows portable zip packaging script.
 
-When extending functionality, separate pages, components, services, and state logic by responsibility. Do not put downloads, process management, backup and restore logic, or complex `invoke` calls into `App.vue`.
+When extending functionality, separate pages, components, services, and state logic by responsibility. Do not put downloads, process management, backup and restore logic, or complex frontend IPC calls into `App.vue`.
 
 ## Development Commands
 
-Use pnpm consistently. Do not mix npm or yarn, and do not edit `pnpm-lock.yaml` manually.
+Use pnpm consistently. Do not mix npm or yarn, and do not edit `pnpm-lock.yaml` manually. CI currently uses pnpm 10; keep workflow pins consistent when changing it.
+
+Install frontend dependencies and generate Wails bindings:
+
+```
+pnpm install
+wails3 task common:generate:bindings
+```
+
+Common commands:
 
 ```
 pnpm dev             # Start the Vite frontend development server
 pnpm build           # Type-check and build the frontend
+pnpm test            # Run frontend Vitest tests
 pnpm preview         # Preview the frontend build
-wails3 dev -config ./build/config.yml       # Start the Tauri desktop development app
-wails3 build     # Build the desktop application package
+wails3 dev -config ./build/config.yml       # Start the Wails desktop development app
+wails3 task build                           # Build the host desktop binary
+wails3 task package                         # Build the host platform installer(s)
+pnpm portable                              # Build and package the Windows portable zip
 ```
 
 Run Go checks from the repository root:
 
 ```
-go build ./...
-gofmt -l internal main.go
+gofmt -l $(git ls-files '*.go')
 go vet ./...
+go test -race ./...
+go build ./...
 ```
 
-`pnpm dev` cannot validate Tauri commands, permissions, or native capabilities. When desktop integration is involved, use `wails3 dev -config ./build/config.yml` or the appropriate Rust checks.
+`main.go` embeds `dist/` with `go:embed` and the frontend imports generated bindings, so run bindings generation and `pnpm build` before Go checks on a clean checkout.
+
+`pnpm dev` cannot validate Wails services, generated bindings, or native capabilities. When desktop integration is involved, use `wails3 dev -config ./build/config.yml` or the appropriate Go checks.
 
 ### Dependency and Registry Notes
 
@@ -77,7 +96,7 @@ go vet ./...
 
 - Use the Vue 3 Composition API and prefer `<script setup lang="ts">`.
 - Keep TypeScript in strict mode and do not introduce `any`. Validate external data before converting it into explicit domain types.
-- Wrap Tauri `invoke` calls in a service layer. Pages and components should depend only on clear business methods, parameter types, and return types.
+- Wrap generated Wails bindings from `src/bindings` and `@wailsio/runtime` calls in `src/main/services/`. Pages and components should depend only on clear business methods, parameter types, and return types.
 - Async operations must handle loading, success, empty, and failure states. Prevent duplicate submissions, race conditions, and uncaught exceptions.
 - Use Vuetify 4 components and its theme system for new interfaces. Reuse existing design tokens and interaction patterns, and do not casually introduce a second UI framework.
 - Ensure keyboard access, visible focus states, readable contrast, and meaningful labels. Critical actions must remain reachable when the desktop window is resized.
@@ -113,17 +132,16 @@ Project styles in `src/main/scss/` and component `<style>` blocks are unlayered,
 - Vuetify teleports overlays to `body` starting at z-index 2400, and `.v-application__wrap` (`backface-visibility: hidden`) as well as any `isolation: isolate` shell create stacking contexts. z-index only competes within its own stacking context, so verify the full ancestor chain before trusting a z-index value. Window chrome that must stay above the dialog scrim, such as the custom title bar with its window controls, must be teleported to `body` and use an opaque chrome background while a scrimmed overlay is active (`:has()` is available in WebView2).
 - Layout animation is scoped: `v-main` has no transition by default (tab switching must not animate); only the sidebar expand/collapse enables a `v-main` padding transition via the `.layout-animating` class in `App.vue`.
 
-## Tauri and Rust Conventions
+## Go and Wails Conventions
 
-- Implement filesystem, process, download, archive extraction, environment variable, and privileged system operations in Rust. Expose them to the frontend through controlled Tauri commands; do not grant the frontend arbitrary shell or path capabilities.
-- Tauri commands must have stable parameter and return types and be registered in `invoke_handler`. Keep field naming, nullability, and error shapes consistent between the frontend and backend.
-- Rust errors should include enough diagnostic context and expose a predictable error contract. The frontend must translate them into user-friendly messages rather than swallowing failures.
-- Do not perform long-running blocking work inside async commands. Use a blocking thread pool, background tasks, or streamed events for downloads, extraction, and installation, and provide cancellable or at least observable progress.
+- Implement filesystem, process, download, archive extraction, environment variable, and privileged system operations in Go under `internal/launcher`. Expose them to the frontend through Wails services registered in `main.go`; do not grant the frontend arbitrary shell or path capabilities.
+- Wails service methods are the IPC contract. Keep parameter and return types stable, register services in `main.go`, and regenerate the TypeScript bindings in `src/bindings` when signatures change. Keep field naming, nullability, and error shapes consistent between the frontend and backend.
+- Go errors should include enough diagnostic context and expose a predictable error contract (see `internal/launcher/apperr`). The frontend must translate them into user-friendly messages rather than swallowing failures.
+- Do not block Wails service calls with long-running work. Use goroutines, background tasks, context cancellation, and streamed events for downloads, extraction, and installation, and provide cancellable or at least observable progress.
 - Pass external process arguments as arrays. Never concatenate user input into a shell command. Explicitly handle the working directory, environment variables, and exit codes.
-- Follow the principle of least privilege when adding plugins or capabilities. Grant only the permissions required by the current feature, and justify them in the same change.
-- Handle platform differences in paths, file permissions, and process behavior explicitly. Avoid hardcoding Windows path separators in shared logic.
-- On Windows 11, apply DWM system backdrops (`DWMWA_SYSTEMBACKDROP_TYPE`) before setting the window corner preference: applying a backdrop resets the corner preference, so rounding must come last. Gate Windows 11-only visuals by the real build number from `RtlGetVersion` (22000 = Mica, 22621 = Mica Alt); `GetVersionEx` is shimmed and lies.
-- Apply window effects and other DWM attributes explicitly and log every result. Tauri's config-driven `windowEffects` discards all errors silently, so a failed Mica/acrylic call is invisible without logs; a silent failure also falls back to plain transparency, which changes the whole window's look.
+- Follow the principle of least privilege when adding Wails services, events, or platform capabilities. Grant only the permissions required by the current feature, and justify them in the same change.
+- Handle platform differences in paths, file permissions, and process behavior explicitly with Go build tags (`*_windows.go`, `*_linux.go`, `*_other.go`) and `runtime.GOOS`. Avoid hardcoding Windows path separators in shared logic.
+- On Windows, apply native window attributes explicitly (for example, `DwmSetWindowAttribute` in `window_theme_windows.go`) and log failures. Wails `application.Auto` selects the translucent system backdrop, but custom DWM attributes must be applied deliberately; gate Windows 11-only visuals by OS build checks rather than assuming support.
 
 ## Data and Security
 
@@ -146,15 +164,15 @@ Project styles in `src/main/scss/` and component `<style>` blocks are unlayered,
 
 ## Verification Requirements
 
-- For frontend changes, run at least `pnpm build` to confirm that `vue-tsc` and the Vite build pass. If the run fails on the pnpm supply-chain pre-check instead of on TypeScript or Vite, rerun with `--registry=https://registry.npmjs.org/` and report the real tool result; the policy error is an environment issue, not a code failure.
-- For Rust or Tauri configuration changes, run at least `gofmt -l internal main.go`, `go vet ./...`, and `go build ./...`.
-- For UI interaction, Tauri commands, permissions, filesystem operations, or process behavior, document the relevant manual verification. Run `wails3 dev -config ./build/config.yml` for desktop integration testing when possible.
+- For frontend changes, run at least `pnpm build` to confirm that `vue-tsc` and the Vite build pass, plus `pnpm test` for frontend logic changes. Run `wails3 task common:generate:bindings` first when Go service signatures changed. If the run fails on the pnpm supply-chain pre-check instead of on TypeScript or Vite, rerun with `--registry=https://registry.npmjs.org/` and report the real tool result; the policy error is an environment issue, not a code failure.
+- For Go or Wails changes, generate bindings and build the frontend first (`wails3 task common:generate:bindings`, `pnpm build`), then run at least `gofmt -l $(git ls-files '*.go')`, `go vet ./...`, `go test -race ./...`, and `go build ./...`.
+- For UI interaction, Wails services, filesystem operations, or process behavior, document the relevant manual verification. Run `wails3 dev -config ./build/config.yml` for desktop integration testing when possible.
 - If the repository has no configured frontend lint or test script, do not invent commands or claim that they were run.
 - Report only the commands that were actually run and their results during verification. Clearly disclose checks that were not run, platform behavior that could not be reproduced, and any remaining risks.
 
 ### Testing Requirements
 
-- Add tests only where a wrong result is hard to notice and expensive to undo: path validation, version comparison, backup manifests, error conversion, repeated execution, and security boundaries. The build, `cargo clippy`, and the manual checks above cover the rest.
+- Add tests only where a wrong result is hard to notice and expensive to undo: path validation, version comparison, backup manifests, error conversion, repeated execution, and security boundaries. The build, `go vet`, `go test`, and the manual checks above cover the rest.
 - In normal cases, do not create extra tests or probes. Do not test code that already has equivalent coverage, repeat the same assertion per branch, test framework or library behavior, or add fixtures, helpers, and test-only hooks that exist for a single case.
 - A bug fix needs a regression test only when the bug sits in the list above and no existing test reaches it. Otherwise verify the fix with the existing checks and say what was run.
 - Do not write throwaway probe scripts, temporary debug commands, debug prints, or ad-hoc assertion runs to confirm a change. Read the code and run the existing commands instead.
@@ -175,11 +193,12 @@ References:
 - `changelogs/unreleased.md` is a working draft. Leave its entries unannotated during development; pull request links are added only in the version update pull request. It is not used as release notes until it is renamed.
 - Versions follow [Semantic Versioning](https://semver.org/); changelog entries follow [Keep a Changelog](https://keepachangelog.com/).
 - After a release, continue development and keep adding entries to `changelogs/unreleased.md`; do not bump the version until you are ready to release.
-- When ready to release, create a version update pull request that bumps `package.json` and `build/config.yml` to the release version, renames `changelogs/unreleased.md` to `changelogs/v<version>.md`, and recreates an empty `changelogs/unreleased.md` for the next cycle.
+- When ready to release, create a version update pull request that bumps `package.json`, `build/config.yml`, `build/windows/info.json`, `build/windows/nsis/wails_tools.nsh`, `build/linux/nfpm/nfpm.yaml`, and `build/darwin/Info.plist` to the release version, renames `changelogs/unreleased.md` to `changelogs/v<version>.md`, and recreates an empty `changelogs/unreleased.md` for the next cycle. The release workflow enforces that all six files share the same version; also keep other embedded version strings (such as `build/windows/wails.exe.manifest` and the Go updater, diagnostic, and user-agent versions) synchronized manually.
 - In that release pull request, annotate every entry with its source pull request number as a full Markdown link: `([#12](https://github.com/mantoujun12/AstrBot-Go/pull/12))` in English sections and `（[#12](https://github.com/mantoujun12/AstrBot-Go/pull/12)）` in Chinese sections. Both language versions of an entry must link to the same pull request.
 - Do not backfill pull request links into historical version files such as `changelogs/v0.1.1.md`.
 - Before merging, rebase the version update pull request onto the latest `main` and move concurrent `unreleased.md` entries into the new draft so they stay in the next release cycle.
-- Merge the version update pull request into `main`. `.github/workflows/auto-release.yml` builds the Windows installers and publishes the GitHub Release.
+- Merge the version update pull request into `main`. `.github/workflows/auto-release.yml` builds Windows x64/ARM64, Linux x64, and macOS Apple Silicon/Intel artifacts and publishes the GitHub Release with Wails-signed `latest.json` and `windows-installers.json` updater manifests.
+- Release signing requires repository secrets `WAILS_UPDATER_PRIVATE_KEY` and `WAILS_UPDATER_PUBLIC_KEY` (generate them with `wails3 updater genkey`; keep the private key out of the repository). The write-enabled publish job signs and verifies both manifests with `wails3 updater manifest` and `wails3 updater verify` before uploading them.
 - The workflow only publishes when the versions match, `changelogs/v<version>.md` exists with real entries, and no GitHub Release exists for the tag. An existing tag without a release also skips and requires manual handling.
 
 ## Commit Conventions
