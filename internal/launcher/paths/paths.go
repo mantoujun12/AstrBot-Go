@@ -238,6 +238,15 @@ func EnsureDataDirs() error {
 	return nil
 }
 
+// VersionListCachePath returns the path to the releases cache file.
+func VersionListCachePath() (string, error) {
+	dir, err := DataDir()
+	if err != nil {
+		return "", err
+	}
+	return filepath.Join(dir, "version_list.json"), nil
+}
+
 func isRegularFile(path string) bool {
 	info, err := os.Stat(path)
 	return err == nil && info.Mode().IsRegular()

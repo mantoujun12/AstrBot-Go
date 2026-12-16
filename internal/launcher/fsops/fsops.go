@@ -1,0 +1,60 @@
+// Package fsops provides the safe file replacement used by caches and
+// downloaded artifacts.
+package fsops
+
+import (
+	"crypto/rand"
+	"encoding/hex"
+	"fmt"
+	"log/slog"
+	"os"
+	"path/filepath"
+)
+
+// UniqueSiblingPath returns a fresh sibling path for a temporary file,
+// derived from the destination's name and a random tag.
+func UniqueSiblingPath(path, tag string) (string, error) {
+	parent := filepath.Dir(path)
+	if parent == "" {
+		return "", fmt.Errorf("path %s has no parent directory", path)
+	}
+	random := make([]byte, 8)
+	if _, err := rand.Read(random); err != nil {
+		return "", fmt.Errorf("generate temp name: %w", err)
+	}
+	name := "." + filepath.Base(path) + "." + tag + "-" + hex.EncodeToString(random)
+	return filepath.Join(parent, name), nil
+}
+
+// ReplaceFileAtomically publishes temp over dest. When dest exists it is
+// first moved aside so a failed replacement can restore the previous file.
+func ReplaceFileAtomically(temp, dest string) error {
+	if _, err := os.Stat(dest); err != nil {
+		if os.IsNotExist(err) {
+			return os.Rename(temp, dest)
+		}
+		return err
+	}
+
+	backup, err := UniqueSiblingPath(dest, "bak")
+	if err != nil {
+		return err
+	}
+	if err := os.Rename(dest, backup); err != nil {
+		return fmt.Errorf("preserve the existing file: %w", err)
+	}
+
+	switch renameErr := os.Rename(temp, dest); renameErr {
+	case nil:
+		if err := os.Remove(backup); err != nil {
+			// The replacement succeeded; only the backup cleanup failed.
+			slog.Warn("Replaced " + filepath.Base(dest) + " but failed to remove its temporary backup: " + err.Error())
+		}
+		return nil
+	default:
+		if restoreErr := os.Rename(backup, dest); restoreErr != nil {
+			return fmt.Errorf("replace failed (%v) and restoring the previous file also failed (%v); the previous file is kept as %s", renameErr, restoreErr, filepath.Base(backup))
+		}
+		return fmt.Errorf("replace the existing file; the previous file was restored: %w", renameErr)
+	}
+}
