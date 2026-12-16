@@ -6,8 +6,6 @@ import vuetify from "vite-plugin-vuetify";
 import { fileURLToPath } from "node:url";
 // @ts-expect-error type error without @types/node package
 import process from "node:process";
-const host = process.env.TAURI_DEV_HOST;
-
 // The chatui island mirrors the upstream dashboard's `@/` import paths.
 const chatuiAlias = {
   "@": fileURLToPath(new URL("./src/chatui", import.meta.url)),
@@ -47,17 +45,11 @@ export default defineConfig(() => ({
       },
     },
   },
-  // 2. tauri expects a fixed port, fail if that port is not available
+  // Wails proxies localhost over IPv4, so bind Vite to 127.0.0.1 on a fixed
+  // port and fail if that port is already in use.
   server: {
     port: 1420,
     strictPort: true,
-    host: host || false,
-    hmr: host
-      ? {
-          protocol: "ws",
-          host,
-          port: 1421,
-        }
-      : undefined,
+    host: "127.0.0.1",
   },
 }));
