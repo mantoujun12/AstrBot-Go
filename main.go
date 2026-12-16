@@ -97,7 +97,7 @@ func main() {
 	app.Window.NewWithOptions(application.WebviewWindowOptions{
 		Name:  mainWindow,
 		Title: "AstrBot Go",
-		// Window geometry from the previous tauri.conf.json.
+		// Window geometry from the previous Wails/Tauri window settings.
 		Width:     1280,
 		Height:    720,
 		MinWidth:  640,

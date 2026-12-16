@@ -26,10 +26,8 @@ dev_mode:
       - bin
       - build
       - coverage
-      # Frontend sources are served by the Vite dev server, and the legacy
-      # Tauri backend is not compiled by Wails.
+      # Frontend sources are served by the Vite dev server.
       - src
-      - src-tauri
     file:
       - .DS_Store
       - .gitignore

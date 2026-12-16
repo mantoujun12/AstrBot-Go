@@ -38,9 +38,6 @@ export default defineConfig(() => ({
     "import.meta.vitest": "undefined",
   },
 
-  // Vite options tailored for Tauri development and only applied in `tauri dev` or `tauri build`
-  //
-  // 1. prevent Vite from obscuring rust errors
   clearScreen: false,
   build: {
     rollupOptions: {
@@ -62,9 +59,5 @@ export default defineConfig(() => ({
           port: 1421,
         }
       : undefined,
-    watch: {
-      // 3. tell Vite to ignore watching `src-tauri`
-      ignored: ["**/src-tauri/**"],
-    },
   },
 }));

@@ -39,9 +39,9 @@ Repository documentation layout:
 ## Directory Responsibilities
 
 - `src/`: Vue frontend code, split by window: `main/` (launcher), `chatui/` (ported upstream chat island) and `tray/` (tray panel).
-- `src-tauri/src/`: Tauri backend logic and command registration. `lib.rs` handles application assembly, while `main.rs` contains only the startup layer.
-- `src-tauri/capabilities/`: Tauri capability and permission configuration.
-- `src-tauri/tauri.conf.json`: Window, build, bundle, and security configuration.
+- `internal/launcher/`: Tauri backend logic and command registration. `lib.rs` handles application assembly, while `main.rs` contains only the startup layer.
+- `internal/launcher/service/`: Tauri capability and permission configuration.
+- `build/config.yml`: Window, build, bundle, and security configuration.
 
 When extending functionality, separate pages, components, services, and state logic by responsibility. Do not put downloads, process management, backup and restore logic, or complex `invoke` calls into `App.vue`.
 
@@ -53,19 +53,19 @@ Use pnpm consistently. Do not mix npm or yarn, and do not edit `pnpm-lock.yaml` 
 pnpm dev             # Start the Vite frontend development server
 pnpm build           # Type-check and build the frontend
 pnpm preview         # Preview the frontend build
-pnpm tauri dev       # Start the Tauri desktop development app
-pnpm tauri build     # Build the desktop application package
+wails3 dev -config ./build/config.yml       # Start the Tauri desktop development app
+wails3 build     # Build the desktop application package
 ```
 
-Run the following commands from `src-tauri/` as needed:
+Run Go checks from the repository root:
 
 ```
-cargo check
-cargo fmt --check
-cargo clippy --all-targets -- -D warnings
+go build ./...
+gofmt -l internal main.go
+go vet ./...
 ```
 
-`pnpm dev` cannot validate Tauri commands, permissions, or native capabilities. When desktop integration is involved, use `pnpm tauri dev` or the appropriate Rust checks.
+`pnpm dev` cannot validate Tauri commands, permissions, or native capabilities. When desktop integration is involved, use `wails3 dev -config ./build/config.yml` or the appropriate Rust checks.
 
 ### Dependency and Registry Notes
 
@@ -147,8 +147,8 @@ Project styles in `src/main/scss/` and component `<style>` blocks are unlayered,
 ## Verification Requirements
 
 - For frontend changes, run at least `pnpm build` to confirm that `vue-tsc` and the Vite build pass. If the run fails on the pnpm supply-chain pre-check instead of on TypeScript or Vite, rerun with `--registry=https://registry.npmjs.org/` and report the real tool result; the policy error is an environment issue, not a code failure.
-- For Rust or Tauri configuration changes, run at least `cargo fmt --check`, `cargo clippy --all-targets -- -D warnings`, and `cargo check`.
-- For UI interaction, Tauri commands, permissions, filesystem operations, or process behavior, document the relevant manual verification. Run `pnpm tauri dev` for desktop integration testing when possible.
+- For Rust or Tauri configuration changes, run at least `gofmt -l internal main.go`, `go vet ./...`, and `go build ./...`.
+- For UI interaction, Tauri commands, permissions, filesystem operations, or process behavior, document the relevant manual verification. Run `wails3 dev -config ./build/config.yml` for desktop integration testing when possible.
 - If the repository has no configured frontend lint or test script, do not invent commands or claim that they were run.
 - Report only the commands that were actually run and their results during verification. Clearly disclose checks that were not run, platform behavior that could not be reproduced, and any remaining risks.
 
@@ -175,12 +175,12 @@ References:
 - `changelogs/unreleased.md` is a working draft. Leave its entries unannotated during development; pull request links are added only in the version update pull request. It is not used as release notes until it is renamed.
 - Versions follow [Semantic Versioning](https://semver.org/); changelog entries follow [Keep a Changelog](https://keepachangelog.com/).
 - After a release, continue development and keep adding entries to `changelogs/unreleased.md`; do not bump the version until you are ready to release.
-- When ready to release, create a version update pull request that bumps `package.json`, `src-tauri/Cargo.toml`, and `src-tauri/tauri.conf.json` to the release version, updates `src-tauri/Cargo.lock` by running `cargo check` in `src-tauri/`, renames `changelogs/unreleased.md` to `changelogs/v<version>.md`, and recreates an empty `changelogs/unreleased.md` for the next cycle.
+- When ready to release, create a version update pull request that bumps `package.json`, `src-tauri/Cargo.toml`, and `build/config.yml` to the release version, updates `src-tauri/Cargo.lock` by running `go build ./...` in `src-tauri/`, renames `changelogs/unreleased.md` to `changelogs/v<version>.md`, and recreates an empty `changelogs/unreleased.md` for the next cycle.
 - In that release pull request, annotate every entry with its source pull request number as a full Markdown link: `([#12](https://github.com/mantoujun12/AstrBot-Go/pull/12))` in English sections and `（[#12](https://github.com/mantoujun12/AstrBot-Go/pull/12)）` in Chinese sections. Both language versions of an entry must link to the same pull request.
 - Do not backfill pull request links into historical version files such as `changelogs/v0.1.1.md`.
 - Before merging, rebase the version update pull request onto the latest `main` and move concurrent `unreleased.md` entries into the new draft so they stay in the next release cycle.
 - Merge the version update pull request into `main`. `.github/workflows/auto-release.yml` builds the Windows installers and publishes the GitHub Release.
-- The workflow only enforces that `package.json` and `src-tauri/tauri.conf.json` share the same version; `src-tauri/Cargo.toml` must be kept in sync manually.
+- The workflow only enforces that `package.json` and `build/config.yml` share the same version; `src-tauri/Cargo.toml` must be kept in sync manually.
 - The workflow only publishes when the versions match, `changelogs/v<version>.md` exists with real entries, and no GitHub Release exists for the tag. An existing tag without a release also skips and requires manual handling.
 
 ## Commit Conventions

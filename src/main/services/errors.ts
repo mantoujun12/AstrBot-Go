@@ -1,6 +1,6 @@
 /**
  * Translates the backend `{ code, payload }` error envelope into messages the
- * interface can show. Backend error codes are defined in `src-tauri/src/error.rs`.
+ * interface can show. Backend error codes are defined in `internal/launcher/apperr/apperr.go`.
  */
 
 import { i18n } from "../i18n";

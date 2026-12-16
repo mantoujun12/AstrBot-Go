@@ -1,6 +1,6 @@
 /**
  * Frontend contract mirroring the Rust IPC types in
- * `src-tauri/src/instance/skills.rs`.
+ * `internal/launcher/instance/skills.go`.
  */
 
 export interface InstanceSkill {

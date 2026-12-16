@@ -24,9 +24,6 @@ var LauncherOrigins = []string{
 	"wails://wails",
 	"http://wails.localhost",
 	"https://wails.localhost",
-	"tauri://localhost",
-	"http://tauri.localhost",
-	"https://tauri.localhost",
 	"http://localhost:1420",
 }
 

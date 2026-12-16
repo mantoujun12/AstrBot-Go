@@ -81,14 +81,14 @@
 
 ```
 pnpm install
-pnpm tauri dev
+wails3 dev -config ./build/config.yml
 ```
 
 仅调试前端时可运行 `pnpm dev`。完整构建使用：
 
 ```
 pnpm build
-pnpm tauri build
+wails3 build
 ```
 
 Windows 上可运行 `pnpm portable` 构建并打包主程序 exe 的便携版 zip。

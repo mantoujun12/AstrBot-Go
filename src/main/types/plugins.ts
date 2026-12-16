@@ -1,6 +1,6 @@
 /**
  * Frontend contract mirroring the Rust IPC types in
- * `src-tauri/src/instance/plugins.rs`. Field names stay snake_case because
+ * `internal/launcher/instance/plugins.go`. Field names stay snake_case because
  * serde serializes the backend structs without a rename rule.
  */
 

@@ -22,14 +22,12 @@ backend:
           - 'main.go'
           - 'internal/**'
           - 'build/**'
-          - 'src-tauri/**'
 
 i18n:
   - changed-files:
       - any-glob-to-any-file:
           - 'src/main/i18n/**'
           - 'src/chatui/i18n/**'
-          - 'src-tauri/src/i18n.rs'
 
 dependencies:
   - changed-files:
@@ -38,8 +36,6 @@ dependencies:
           - 'pnpm-lock.yaml'
           - 'go.mod'
           - 'go.sum'
-          - 'src-tauri/Cargo.toml'
-          - 'src-tauri/Cargo.lock'
 
 github_actions:
     - changed-files:

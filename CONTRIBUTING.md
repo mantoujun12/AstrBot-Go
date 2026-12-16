@@ -20,7 +20,7 @@ Install dependencies and start the desktop app in development mode:
 
 ```bash
 pnpm install
-pnpm tauri dev
+wails3 dev -config ./build/config.yml
 ```
 
 Common commands:
@@ -29,23 +29,23 @@ Common commands:
 pnpm dev             # Start the Vite frontend dev server only
 pnpm build           # Run vue-tsc and build the frontend
 pnpm preview         # Preview the built frontend
-pnpm tauri dev       # Start the Tauri desktop app in development mode
-pnpm tauri build     # Build the desktop bundle
+wails3 dev -config ./build/config.yml       # Start the Tauri desktop app in development mode
+wails3 build     # Build the desktop bundle
 ```
 
 Backend checks (run inside `src-tauri/`):
 
 ```bash
-cargo fmt --check
-cargo clippy --all-targets -- -D warnings
-cargo check
+gofmt -l internal main.go
+go vet ./...
+go build ./...
 ```
 
 ### Project Structure
 
 - `src/`: Vue 3 frontend (`<script setup lang="ts">`, Vuetify 4, strict TypeScript). Wrap Tauri `invoke` calls in a service layer rather than placing process, download, or backup logic directly in `App.vue`.
-- `src-tauri/src/`: Rust backend and Tauri command handlers. Keep filesystem, process, archive, and environment operations in Rust behind explicit Tauri commands.
-- `src-tauri/capabilities/`: Tauri permission and capability definitions following least privilege.
+- `internal/launcher/`: Rust backend and Tauri command handlers. Keep filesystem, process, archive, and environment operations in Rust behind explicit Tauri commands.
+- `internal/launcher/service/`: Tauri permission and capability definitions following least privilege.
 - `changelogs/`: User-facing release notes and `unreleased.md` draft entries.
 
 ### Coding and Copy Conventions
@@ -79,8 +79,8 @@ Keep each commit and pull request focused on a single concern.
 ### Verification Before Submitting
 
 - Frontend changes: run `pnpm build`.
-- Rust or Tauri changes: run `cargo fmt --check`, `cargo clippy --all-targets -- -D warnings`, and `cargo check` in `src-tauri/`.
-- Desktop interaction, process, backup, or download changes: verify with `pnpm tauri dev` when possible and describe the manual test steps in the pull request.
+- Rust or Tauri changes: run `gofmt -l internal main.go`, `go vet ./...`, and `go build ./...` in `src-tauri/`.
+- Desktop interaction, process, backup, or download changes: verify with `wails3 dev -config ./build/config.yml` when possible and describe the manual test steps in the pull request.
 
 ### Changelog Rules
 
@@ -116,7 +116,7 @@ Follow [changelogs/README.md](./changelogs/README.md):
 
 ```bash
 pnpm install
-pnpm tauri dev
+wails3 dev -config ./build/config.yml
 ```
 
 常用命令：
@@ -125,23 +125,23 @@ pnpm tauri dev
 pnpm dev             # 仅启动 Vite 前端开发服务器
 pnpm build           # 运行 vue-tsc 类型检查并构建前端
 pnpm preview         # 预览前端构建产物
-pnpm tauri dev       # 启动 Tauri 桌面端开发应用
-pnpm tauri build     # 构建桌面安装包
+wails3 dev -config ./build/config.yml       # 启动 Tauri 桌面端开发应用
+wails3 build     # 构建桌面安装包
 ```
 
 后端检查（在 `src-tauri/` 目录下运行）：
 
 ```bash
-cargo fmt --check
-cargo clippy --all-targets -- -D warnings
-cargo check
+gofmt -l internal main.go
+go vet ./...
+go build ./...
 ```
 
 ### 目录职责
 
 - `src/`：Vue 3 前端代码（`<script setup lang="ts">`、Vuetify 4、TypeScript 严格模式）。Tauri `invoke` 调用应封装在服务层，不要把下载、进程管理、备份恢复等逻辑直接塞进 `App.vue`。
-- `src-tauri/src/`：Rust 后端与 Tauri 命令注册。文件系统、进程、压缩包解压和运行环境配置统一在 Rust 层实现，并通过受控的 Tauri 命令暴露给前端。
-- `src-tauri/capabilities/`：遵循最小权限原则的 Tauri 权限与能力配置。
+- `internal/launcher/`：Rust 后端与 Tauri 命令注册。文件系统、进程、压缩包解压和运行环境配置统一在 Rust 层实现，并通过受控的 Tauri 命令暴露给前端。
+- `internal/launcher/service/`：遵循最小权限原则的 Tauri 权限与能力配置。
 - `changelogs/`：面向用户的更新日志与 `unreleased.md` 待发布草稿。
 
 ### 代码与文案规范
@@ -175,8 +175,8 @@ cargo check
 ### 提交前验证
 
 - 前端改动：至少运行 `pnpm build`。
-- Rust 或 Tauri 配置改动：在 `src-tauri/` 下运行 `cargo fmt --check`、`cargo clippy --all-targets -- -D warnings` 和 `cargo check`。
-- 涉及桌面交互、进程行为、备份恢复或下载流程的改动：尽可能通过 `pnpm tauri dev` 完成桌面联调，并在 PR 中说明手动验证步骤。
+- Rust 或 Tauri 配置改动：在 `src-tauri/` 下运行 `gofmt -l internal main.go`、`go vet ./...` 和 `go build ./...`。
+- 涉及桌面交互、进程行为、备份恢复或下载流程的改动：尽可能通过 `wails3 dev -config ./build/config.yml` 完成桌面联调，并在 PR 中说明手动验证步骤。
 
 ### 变更日志规范
 

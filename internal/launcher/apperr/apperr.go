@@ -1,7 +1,7 @@
 // Package apperr defines the backend error envelope shared with the
 // frontend. Every error surfaced by a bound method serializes as
 // `{"code": N, "payload": {...}}`; the numeric codes match the contract of
-// the previous Rust backend (src-tauri/src/error.rs), so the frontend error
+// the previous Rust backend, so the frontend error
 // translation keeps working unchanged.
 package apperr
 

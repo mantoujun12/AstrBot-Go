@@ -81,14 +81,14 @@ Platform-specific capabilities are adapted through Rust conditional compilation 
 
 ```
 pnpm install
-pnpm tauri dev
+wails3 dev -config ./build/config.yml
 ```
 
 Run `pnpm dev` when debugging the frontend only. For a full production build:
 
 ```
 pnpm build
-pnpm tauri build
+wails3 build
 ```
 
 On Windows, run `pnpm portable` to build and package a portable zip of the main executable.
