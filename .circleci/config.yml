@@ -36,6 +36,9 @@ workflows:
             vite\.config\.ts frontend true
             vitest\.config\.ts frontend true
             tsconfig.*\.json frontend true
-            src-tauri/.* backend true
+            main\.go backend true
+            internal/.* backend true
+            build/.* backend true
+            go\.(mod|sum) backend true
             \.circleci/.* frontend true
             \.circleci/.* backend true

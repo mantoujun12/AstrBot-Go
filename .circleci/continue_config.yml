@@ -1,31 +1,16 @@
 # CircleCI continuation configuration used by .circleci/config.yml.
 #
 # The frontend and backend parameters are set by the path-filtering setup job.
-# A job is skipped when its parameter is false, so unrelated changes do not use build credits.
+# A job is skipped when its parameter is false.
 #
-# CircleCI is the build gate only: it runs the blocking format, clippy, and
-# frontend build checks against a cached cargo target. Unit tests and coverage
-# live in GitHub Actions (.github/workflows/test.yml), and clippy SARIF analysis
-# lives in .github/workflows/rust-clippy.yml, so no test work is paid for twice.
+# CircleCI is the build gate only: it runs the frontend build and the Go
+# format, vet, and compile checks. Unit tests and coverage live in GitHub
+# Actions (.github/workflows/test.yml), and static analysis lives in
+# .github/workflows/codeql.yml.
 #
-# - the backend job runs fmt and clippy serially; the cargo target cache cut a warm
-#   run from ~4m10 to under 2 minutes.
-# - clippy runs before the cache save, so the compiled artifacts stay cached.
-# - the frontend job caches the pnpm store; the cache key is bumped when the store layout changes.
-# - caches the cargo registry, git, and the clippy target directory keyed by Cargo.lock;
-#   incremental compilation is disabled so the cached target stays small. A full debug build
-#   target is far larger, so keep it out of the cache.
-#
-# References:
-# - cimg/rust image and tagging scheme: https://circleci.com/developer/images/image/cimg/rust
-# - cimg/node image: https://circleci.com/developer/images/image/cimg/node
-# - Configuration reference (docker, caches, workflows): https://circleci.com/docs/configuration-reference/
-# - Cache retention and job level `retention`: https://circleci.com/docs/guides/optimize/persist-data/
-# - pnpm lockfile version: 9.0, frontend node version: 24.22, rustc version: 1.99.1
-# - clippy honors Cargo.toml lint levels; warnings remain visible without blocking the build.
-# - cimg/node ships pnpm under root-owned /usr/local/lib/node_modules, so the global install needs sudo to avoid EACCES.
-# - caches are billed as size x retention at save time, so every cache using job keeps retention at 3 days.
-# - CircleCI cache keys are immutable, so the prefix is bumped whenever the cached paths change.
+# - The backend job builds dist/ first because main.go embeds it with go:embed.
+# - Go caches are keyed by go.sum; pnpm caches are keyed by pnpm-lock.yaml.
+# - Image: cimg/go:1.26-node (Go 1.26 plus Node, one image for both jobs' tooling).
 
 version: 2.1
 
@@ -43,34 +28,20 @@ commands:
       - run:
           name: Install pnpm
           command: |
-            sudo env "PATH=$PATH" npm install --global pnpm@12
+            sudo env "PATH=$PATH" npm install --global pnpm@10
             pnpm --version
 
-  install-tauri-system-deps:
+  install-wails-system-deps:
     steps:
       - run:
-          name: Install Tauri Linux system dependencies
+          name: Install Wails Linux system dependencies
           command: |
             sudo apt-get update
             sudo apt-get install --no-install-recommends -y \
-              curl \
-              wget \
-              file \
+              build-essential \
               pkg-config \
-              libssl-dev \
-              libwebkit2gtk-4.1-dev \
-              libayatana-appindicator3-dev \
-              librsvg2-dev \
-              libxdo-dev
-
-  prepare-rust-tooling:
-    steps:
-      - run:
-          name: Prepare rustfmt and clippy
-          command: |
-            rustup component add rustfmt clippy
-            cargo fmt --version
-            cargo clippy --version
+              libgtk-4-dev \
+              libwebkitgtk-6.0-dev
 
 jobs:
   frontend:
@@ -101,41 +72,46 @@ jobs:
 
   backend:
     docker:
-      - image: cimg/rust:1.99
+      - image: cimg/go:1.26-node
     resource_class: medium
     retention:
       caches: 3d
     steps:
       - checkout
-      - install-tauri-system-deps
-      - prepare-rust-tooling
+      - install-wails-system-deps
+      - install-pnpm
       - restore_cache:
           keys:
-            - cargo-v4-{{ checksum "src-tauri/Cargo.lock" }}
-            - cargo-v4-
+            - pnpm-v1-{{ checksum "pnpm-lock.yaml" }}
+            - pnpm-v1-
+      - run:
+          name: Install dependencies
+          command: pnpm install --frozen-lockfile
+      - save_cache:
+          key: pnpm-v1-{{ checksum "pnpm-lock.yaml" }}
+          paths:
+            - ~/.local/share/pnpm/store
+      - run:
+          name: Build frontend for go:embed
+          command: pnpm build
       - restore_cache:
           keys:
-            - cargo-target-v1-{{ checksum "src-tauri/Cargo.lock" }}
-            - cargo-target-v1-
+            - go-v1-{{ checksum "go.sum" }}
+            - go-v1-
       - run:
           name: Check formatting
-          command: cargo fmt --all --check
-          working_directory: src-tauri
+          command: test -z "$(gofmt -l .)" || { gofmt -l .; exit 1; }
       - run:
-          name: Run clippy
-          command: cargo clippy --workspace --all-targets --locked
-          working_directory: src-tauri
-          environment:
-            CARGO_INCREMENTAL: "0"
+          name: Vet
+          command: go vet ./...
+      - run:
+          name: Compile
+          command: go build ./...
       - save_cache:
-          key: cargo-target-v1-{{ checksum "src-tauri/Cargo.lock" }}
+          key: go-v1-{{ checksum "go.sum" }}
           paths:
-            - src-tauri/target
-      - save_cache:
-          key: cargo-v4-{{ checksum "src-tauri/Cargo.lock" }}
-          paths:
-            - ~/.cargo/registry
-            - ~/.cargo/git
+            - ~/go/pkg/mod
+            - ~/.cache/go-build
 
 workflows:
   frontend-checks:
