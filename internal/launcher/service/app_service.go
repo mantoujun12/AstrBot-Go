@@ -1,16 +1,20 @@
 package service
 
 import (
+	"context"
 	"log/slog"
 	"sort"
 	"strings"
 
 	"golang.org/x/mod/semver"
 
+	"github.com/wailsapp/wails/v3/pkg/application"
+
 	"github.com/mantoujun12/AstrBot-Go/internal/launcher/apperr"
 	"github.com/mantoujun12/AstrBot-Go/internal/launcher/backup"
 	"github.com/mantoujun12/AstrBot-Go/internal/launcher/component"
 	"github.com/mantoujun12/AstrBot-Go/internal/launcher/config"
+	"github.com/mantoujun12/AstrBot-Go/internal/launcher/events"
 	"github.com/mantoujun12/AstrBot-Go/internal/launcher/instance"
 	"github.com/mantoujun12/AstrBot-Go/internal/launcher/paths"
 	"github.com/mantoujun12/AstrBot-Go/internal/launcher/process"
@@ -36,6 +40,31 @@ type AppService struct {
 // manager.
 func NewAppService(manager *process.ProcessManager) *AppService {
 	return &AppService{process: manager}
+}
+
+type instancesSnapshotPayload struct {
+	Instances []instance.InstanceStatus `json:"instances"`
+}
+
+// ServiceStartup starts forwarding runtime state changes as
+// instances-snapshot events.
+func (s *AppService) ServiceStartup(ctx context.Context, options application.ServiceOptions) error {
+	if s.process == nil {
+		return nil
+	}
+	go func() {
+		for range s.process.SubscribeRuntimeEvents() {
+			manifest, err := config.LoadManifest()
+			if err != nil {
+				slog.Warn("Failed to build instances snapshot for event: " + err.Error())
+				continue
+			}
+			events.Emit("instances-snapshot", instancesSnapshotPayload{
+				Instances: instance.ListInstances(s.process, &manifest),
+			})
+		}
+	}()
+	return nil
 }
 
 func parseSnapshotSemver(value string) (string, bool) {

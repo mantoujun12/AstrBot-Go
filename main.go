@@ -8,6 +8,7 @@ import (
 	"github.com/wailsapp/wails/v3/pkg/application"
 
 	"github.com/mantoujun12/AstrBot-Go/internal/launcher/apperr"
+	"github.com/mantoujun12/AstrBot-Go/internal/launcher/lifecycle"
 	"github.com/mantoujun12/AstrBot-Go/internal/launcher/process"
 	"github.com/mantoujun12/AstrBot-Go/internal/launcher/service"
 )
@@ -35,6 +36,8 @@ const (
 
 func main() {
 	processManager := process.NewManager()
+	processManager.SetLauncher(lifecycle.LaunchInstance)
+	processManager.StartMonitor()
 	var app *application.App
 	app = application.New(application.Options{
 		Name:        "AstrBot Go",

@@ -13,6 +13,9 @@ import {
   OpenInstanceCoreFolder,
   RebuildInstanceManifest,
   RepairInstance,
+  RestartInstance,
+  StartInstance,
+  StopInstance,
 } from "../../bindings/github.com/mantoujun12/AstrBot-Go/internal/launcher/service/instanceservice.js";
 import type {
   LockCheckTarget,
@@ -54,7 +57,7 @@ export function deleteInstance(instanceId: string): Promise<void> {
 }
 
 export function startInstance(instanceId: string): Promise<number> {
-  return invoke<number>("start_instance", { instanceId });
+  return StartInstance(instanceId);
 }
 
 export function getWebuiSession(instanceId: string): Promise<WebuiSession> {
@@ -62,11 +65,11 @@ export function getWebuiSession(instanceId: string): Promise<WebuiSession> {
 }
 
 export function stopInstance(instanceId: string): Promise<void> {
-  return invoke("stop_instance", { instanceId });
+  return StopInstance(instanceId);
 }
 
 export function restartInstance(instanceId: string): Promise<number> {
-  return invoke<number>("restart_instance", { instanceId });
+  return RestartInstance(instanceId);
 }
 
 export function checkInstanceHealth(

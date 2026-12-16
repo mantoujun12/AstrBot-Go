@@ -8,6 +8,7 @@ import (
 
 	"github.com/mantoujun12/AstrBot-Go/internal/launcher/apperr"
 	"github.com/mantoujun12/AstrBot-Go/internal/launcher/config"
+	"github.com/mantoujun12/AstrBot-Go/internal/launcher/desktop"
 	"github.com/mantoujun12/AstrBot-Go/internal/launcher/i18n"
 	"github.com/mantoujun12/AstrBot-Go/internal/launcher/instance"
 	"github.com/mantoujun12/AstrBot-Go/internal/launcher/paths"
@@ -61,7 +62,52 @@ func (s *InstanceService) DeleteInstance(instanceID string) error {
 
 	result := instance.DeleteInstance(instanceID)
 	s.process.ForgetRestartTracking(instanceID)
+	desktop.Remove(instanceID)
 	return result
+}
+
+// StartInstance launches a stopped instance and returns its runtime port.
+func (s *InstanceService) StartInstance(instanceID string) (uint16, error) {
+	spec := instanceTaskSpec(tasks.KindDeploy, "tasks.titles.deployInstance", instanceID)
+	var port uint16
+	err := tasks.Execute(context.Background(), spec, func(taskCtx tasks.TaskContext) error {
+		if err := taskCtx.CheckCancelled(); err != nil {
+			return err
+		}
+		startedPort, err := s.process.StartInstance(instanceID)
+		if err != nil {
+			return err
+		}
+		s.process.ClearCrashSignals(instanceID)
+		port = startedPort
+		return nil
+	})
+	return port, err
+}
+
+// StopInstance gracefully stops a running instance.
+func (s *InstanceService) StopInstance(instanceID string) error {
+	return s.process.StopInstance(instanceID)
+}
+
+// RestartInstance stops and relaunches an instance, returning its runtime
+// port.
+func (s *InstanceService) RestartInstance(instanceID string) (uint16, error) {
+	spec := instanceTaskSpec(tasks.KindDeploy, "tasks.titles.deployInstance", instanceID)
+	var port uint16
+	err := tasks.Execute(context.Background(), spec, func(taskCtx tasks.TaskContext) error {
+		if err := taskCtx.CheckCancelled(); err != nil {
+			return err
+		}
+		startedPort, err := s.process.RestartInstance(instanceID)
+		if err != nil {
+			return err
+		}
+		s.process.ClearCrashSignals(instanceID)
+		port = startedPort
+		return nil
+	})
+	return port, err
 }
 
 // ClearInstanceData removes an instance's data directory while guarding it
