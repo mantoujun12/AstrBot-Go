@@ -42,6 +42,8 @@ func main() {
 		MarshalError: apperr.Marshal,
 		Services: []application.Service{
 			application.NewService(&service.ConfigService{}),
+			application.NewService(&service.NetworkService{}),
+			application.NewService(&service.GitHubService{}),
 		},
 		Assets: application.AssetOptions{
 			Handler: application.AssetFileServerFS(assets),

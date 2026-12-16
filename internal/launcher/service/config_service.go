@@ -18,7 +18,11 @@ import (
 
 	"github.com/mantoujun12/AstrBot-Go/internal/launcher/apperr"
 	"github.com/mantoujun12/AstrBot-Go/internal/launcher/config"
+	"github.com/mantoujun12/AstrBot-Go/internal/launcher/i18n"
+	"github.com/mantoujun12/AstrBot-Go/internal/launcher/net"
+	"github.com/mantoujun12/AstrBot-Go/internal/launcher/network"
 	"github.com/mantoujun12/AstrBot-Go/internal/launcher/paths"
+	"github.com/mantoujun12/AstrBot-Go/internal/launcher/proxy"
 )
 
 // PreferencesChangedEventName is the cross-window event emitted after an
@@ -217,6 +221,105 @@ func (s *ConfigService) SaveReduceMotionPreference(reduceMotionPreference config
 	}
 	emitPreferencesChanged()
 	return nil
+}
+
+// SaveGitHubProxy stores the GitHub proxy prefix after verifying it can
+// actually reach the GitHub API. An empty value means "use github.com
+// directly"; testing the default source here would trap users behind an
+// unreachable network or a broken mirror they are trying to remove, so
+// only custom proxies are tested.
+func (s *ConfigService) SaveGitHubProxy(githubProxy string) error {
+	githubProxy = strings.TrimSpace(githubProxy)
+
+	if githubProxy != "" {
+		apiURL := network.BuildAPIURL(githubProxy)
+		if err := net.CheckURL(context.Background(), network.APIClient(), apiURL); err != nil {
+			return err
+		}
+	}
+
+	return saveConfigFlag(func(config *config.AppConfig) {
+		config.GitHubProxy = githubProxy
+	})
+}
+
+// SaveProxy stores the HTTP/SOCKS proxy settings. The submitted value is
+// connectivity-tested with a raw client (no system-proxy fallback), then
+// the live shared client is rebuilt from the stored configuration so
+// every request picks the change up.
+func (s *ConfigService) SaveProxy(proxyURL, proxyPort, proxyUsername, proxyPassword string, clearProxyPassword bool) error {
+	preservePassword := proxyPassword == "" && !clearProxyPassword
+	effectivePassword := proxyPassword
+	if !clearProxyPassword && proxyPassword == "" {
+		stored, err := config.LoadConfig()
+		if err != nil {
+			return err
+		}
+		effectivePassword = stored.EffectiveProxyPassword()
+	}
+	fields := proxy.NewFields(proxyURL, proxyPort, proxyUsername, effectivePassword)
+
+	// Use a raw client (no system-proxy fallback) purely for the
+	// connectivity test.
+	configured, err := proxy.BuildSingleURLProxySettings(proxy.SourceAppConfig, fields, proxy.DefaultNoProxyValue)
+	if err != nil {
+		return err
+	}
+	testClient, err := net.BuildHTTPClientWithProxy(configured)
+	if err != nil {
+		return err
+	}
+	if fields.URL != "" {
+		cloudflareErr := net.CheckURL(context.Background(), testClient, "https://cloudflare.com/cdn-cgi/trace")
+		baiduErr := net.CheckURL(context.Background(), testClient, "https://baidu.com")
+		if cloudflareErr != nil && baiduErr != nil {
+			return apperr.Network(i18n.Current().ProxyTestFailed())
+		}
+	}
+
+	var nextClient *net.Client
+	if err := config.WithConfigMut(func(cfg *config.AppConfig) error {
+		cfg.ProxyURL = fields.URL
+		cfg.ProxyPort = fields.Port
+		cfg.ProxyUsername = fields.Username
+		// A blank write-only field keeps the existing password state
+		// unless the user explicitly asks to clear it.
+		if !preservePassword {
+			cfg.SetProxyPassword(fields.Password)
+		}
+		built, buildErr := network.BuildHTTPClientFromConfig(cfg)
+		if buildErr != nil {
+			return buildErr
+		}
+		nextClient = built
+		return nil
+	}); err != nil {
+		return err
+	}
+	network.ReplaceAPIClient(nextClient)
+	return nil
+}
+
+// SavePypiMirror stores the PyPI mirror after verifying the resolved
+// simple index is reachable. An empty value means "use pypi.org directly";
+// testing the default source would block users from removing a mirror
+// they can no longer reach.
+func (s *ConfigService) SavePypiMirror(pypiMirror string) error {
+	trimmed := strings.TrimSpace(pypiMirror)
+
+	normalizedForSave := ""
+	if trimmed != "" {
+		normalized := network.NormalizeDefaultIndex(trimmed)
+		probeURL := normalized + "/"
+		if err := net.CheckURL(context.Background(), network.APIClient(), probeURL); err != nil {
+			return err
+		}
+		normalizedForSave = normalized
+	}
+
+	return saveConfigFlag(func(config *config.AppConfig) {
+		config.PyPIMirror = normalizedForSave
+	})
 }
 
 // saveConfigFlag executes one transactional field assignment on the config

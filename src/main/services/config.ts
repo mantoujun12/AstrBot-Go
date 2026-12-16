@@ -14,6 +14,7 @@ import {
   SaveCheckInstanceUpdate,
   SaveCloseToTray,
   SaveCommandPaletteEnabled,
+  SaveGitHubProxy,
   SaveIgnoreExternalPath,
   SaveIgnoredLauncherVersion,
   SaveLockCheckExtensionWhitelist,
@@ -23,6 +24,8 @@ import {
   SaveNotificationsEnabled,
   SaveNpmRegistry,
   SavePersistInstanceState,
+  SavePypiMirror,
+  SaveProxy,
   SavePythonMirror,
   SaveReduceMotionPreference,
   SaveThemePreference,
@@ -47,21 +50,21 @@ export interface ProxySettings {
 }
 
 export function saveGitHubProxy(githubProxy: string): Promise<void> {
-  return invoke("save_github_proxy", { githubProxy });
+  return SaveGitHubProxy(githubProxy);
 }
 
 export function saveProxy(input: ProxySettings): Promise<void> {
-  return invoke("save_proxy", {
-    proxyUrl: input.proxyUrl,
-    proxyPort: input.proxyPort,
-    proxyUsername: input.proxyUsername,
-    proxyPassword: input.proxyPassword,
-    clearProxyPassword: input.clearProxyPassword ?? false,
-  });
+  return SaveProxy(
+    input.proxyUrl,
+    input.proxyPort,
+    input.proxyUsername,
+    input.proxyPassword,
+    input.clearProxyPassword ?? false,
+  );
 }
 
 export function savePypiMirror(pypiMirror: string): Promise<void> {
-  return invoke("save_pypi_mirror", { pypiMirror });
+  return SavePypiMirror(pypiMirror);
 }
 
 export function saveUseUvForDeps(useUvForDeps: boolean): Promise<void> {
