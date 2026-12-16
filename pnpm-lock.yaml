@@ -5,7 +5,9 @@ settings:
   excludeLinksFromLockfile: false
 
 patchedDependencies:
-  stream-markdown-parser@1.2.33: 27d719664ebef6cc8e2b0422b7e6ceb98eb150bc529ef415c439513388aa421a
+  stream-markdown-parser@1.2.33:
+    hash: 27d719664ebef6cc8e2b0422b7e6ceb98eb150bc529ef415c439513388aa421a
+    path: patches/stream-markdown-parser@1.2.33.patch
 
 importers:
 
