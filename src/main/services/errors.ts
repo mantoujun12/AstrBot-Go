@@ -46,18 +46,39 @@ function readPayload(value: unknown): Record<string, string> {
 }
 
 function toBackendError(error: unknown): BackendError | null {
-  if (!isRecord(error)) {
+  const direct = backendErrorFromRecord(error);
+  if (direct) {
+    return direct;
+  }
+
+  // Wails rejects bound-method failures with a RuntimeError whose cause
+  // carries the backend { code, payload } envelope; Tauri invokes reject
+  // with the envelope directly.
+  if (isRecord(error)) {
+    // isRecord narrows to Record<string, unknown>, so the cause read is
+    // checked by the same runtime guard.
+    const wrapped = backendErrorFromRecord(error.cause);
+    if (wrapped) {
+      return wrapped;
+    }
+  }
+
+  return null;
+}
+
+function backendErrorFromRecord(value: unknown): BackendError | null {
+  if (!isRecord(value)) {
     return null;
   }
 
-  const code = error.code;
+  const code = value.code;
   if (typeof code !== "number" || !Number.isInteger(code)) {
     return null;
   }
 
   return {
     code,
-    payload: readPayload(error.payload),
+    payload: readPayload(value.payload),
   };
 }
 
@@ -357,6 +378,15 @@ if (import.meta.vitest) {
         parseBackendError({ code: 3005, payload: { log_tail: "  " } }).logTail,
       ).toBeNull();
       expect(parseBackendError({ code: 3005, payload: {} }).logTail).toBeNull();
+    });
+
+    it("unwraps the backend envelope from a Wails RuntimeError cause", () => {
+      const failure = new Error("ConfigService.SaveCloseToTray failed");
+      Object.defineProperty(failure, "cause", {
+        value: { code: 2001, payload: { detail: "disk full" } },
+        enumerable: false,
+      });
+      expect(toUserMessage(failure)).toBe("配置保存失败：disk full");
     });
   });
 

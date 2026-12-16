@@ -5,9 +5,7 @@ settings:
   excludeLinksFromLockfile: false
 
 patchedDependencies:
-  stream-markdown-parser@1.2.33:
-    hash: 27d719664ebef6cc8e2b0422b7e6ceb98eb150bc529ef415c439513388aa421a
-    path: patches/stream-markdown-parser@1.2.33.patch
+  stream-markdown-parser@1.2.33: 27d719664ebef6cc8e2b0422b7e6ceb98eb150bc529ef415c439513388aa421a
 
 importers:
 
@@ -34,9 +32,12 @@ importers:
       '@tauri-apps/plugin-opener':
         specifier: ^2
         version: 2.7.3
+      '@wailsio/runtime':
+        specifier: 3.1.0
+        version: 3.1.0
       axios:
         specifier: ^1.22.0
-        version: 1.22.0
+        version: 1.22.0(debug@4.4.3(supports-color@8.1.1))(supports-color@8.1.1)
       chart.js:
         specifier: ^4.6.3
         version: 4.6.3
@@ -91,7 +92,7 @@ importers:
         version: 8.4.2(sass-embedded@1.109.0)(sass@1.109.0)
       vite-plugin-vuetify:
         specifier: ^2.1.3
-        version: 2.1.3(vite@8.4.2(sass-embedded@1.109.0)(sass@1.109.0))(vue@3.5.47(typescript@6.0.3))(vuetify@4.4.0)
+        version: 2.1.3(supports-color@8.1.1)(vite@8.4.2(sass-embedded@1.109.0)(sass@1.109.0))(vue@3.5.47(typescript@6.0.3))(vuetify@4.4.0)
       vitest:
         specifier: ^5.1.2
         version: 5.1.2(@vitest/coverage-v8@5.1.2)(jsdom@31.0.1)(vite@8.4.2(sass-embedded@1.109.0)(sass@1.109.0))
@@ -781,6 +782,9 @@ packages:
         optional: true
       vue-i18n:
         optional: true
+
+  '@wailsio/runtime@3.1.0':
+    resolution: {integrity: sha512-noEAedvRyO8TLCrqhGwzrp+mbMxAIDa2rYmdJQOzvJV9MxgaZeXAJGNBiMiKMTSSy4ESOtQi4VH/5heSzi6ZmA==}
 
   acorn@8.19.0:
     resolution: {integrity: sha512-oJlA3XiRm7Cyk6qFD2Jn8ak9B7jSy0qy00ADO3+8dpT0LSjFihQYv4C02LFCSYJV3Q37xYwwRy5m+IpIiUzqWw==}
@@ -2509,11 +2513,13 @@ snapshots:
       '@vue/devtools-api': 8.2.1
       vue-i18n: 11.4.27(vue@3.5.47(typescript@6.0.3))
 
+  '@wailsio/runtime@3.1.0': {}
+
   acorn@8.19.0: {}
 
-  agent-base@6.0.2:
+  agent-base@6.0.2(supports-color@8.1.1):
     dependencies:
-      debug: 4.4.3
+      debug: 4.4.3(supports-color@8.1.1)
     transitivePeerDependencies:
       - supports-color
 
@@ -2552,11 +2558,11 @@ snapshots:
 
   asynckit@0.4.0: {}
 
-  axios@1.22.0:
+  axios@1.22.0(debug@4.4.3(supports-color@8.1.1))(supports-color@8.1.1):
     dependencies:
-      follow-redirects: 1.16.3
+      follow-redirects: 1.16.3(debug@4.4.3(supports-color@8.1.1))
       form-data: 4.0.6
-      https-proxy-agent: 5.0.1
+      https-proxy-agent: 5.0.1(supports-color@8.1.1)
     transitivePeerDependencies:
       - debug
       - supports-color
@@ -2633,9 +2639,11 @@ snapshots:
     transitivePeerDependencies:
       - '@noble/hashes'
 
-  debug@4.4.3:
+  debug@4.4.3(supports-color@8.1.1):
     dependencies:
       ms: 2.1.3
+    optionalDependencies:
+      supports-color: 8.1.1
 
   decimal.js@10.6.0: {}
 
@@ -2696,7 +2704,9 @@ snapshots:
     optionalDependencies:
       picomatch: 4.0.7
 
-  follow-redirects@1.16.3: {}
+  follow-redirects@1.16.3(debug@4.4.3(supports-color@8.1.1)):
+    optionalDependencies:
+      debug: 4.4.3(supports-color@8.1.1)
 
   form-data@4.0.6:
     dependencies:
@@ -2771,10 +2781,10 @@ snapshots:
 
   html-void-elements@3.0.0: {}
 
-  https-proxy-agent@5.0.1:
+  https-proxy-agent@5.0.1(supports-color@8.1.1):
     dependencies:
-      agent-base: 6.0.2
-      debug: 4.4.3
+      agent-base: 6.0.2(supports-color@8.1.1)
+      debug: 4.4.3(supports-color@8.1.1)
     transitivePeerDependencies:
       - supports-color
 
@@ -3359,10 +3369,10 @@ snapshots:
       '@types/unist': 3.0.3
       vfile-message: 4.0.4
 
-  vite-plugin-vuetify@2.1.3(vite@8.4.2(sass-embedded@1.109.0)(sass@1.109.0))(vue@3.5.47(typescript@6.0.3))(vuetify@4.4.0):
+  vite-plugin-vuetify@2.1.3(supports-color@8.1.1)(vite@8.4.2(sass-embedded@1.109.0)(sass@1.109.0))(vue@3.5.47(typescript@6.0.3))(vuetify@4.4.0):
     dependencies:
       '@vuetify/loader-shared': 2.1.2(vue@3.5.47(typescript@6.0.3))(vuetify@4.4.0)
-      debug: 4.4.3
+      debug: 4.4.3(supports-color@8.1.1)
       upath: 2.0.1
       vite: 8.4.2(sass-embedded@1.109.0)(sass@1.109.0)
       vue: 3.5.47(typescript@6.0.3)
@@ -3481,7 +3491,7 @@ snapshots:
       vue: 3.5.47(typescript@6.0.3)
     optionalDependencies:
       typescript: 6.0.3
-      vite-plugin-vuetify: 2.1.3(vite@8.4.2(sass-embedded@1.109.0)(sass@1.109.0))(vue@3.5.47(typescript@6.0.3))(vuetify@4.4.0)
+      vite-plugin-vuetify: 2.1.3(supports-color@8.1.1)(vite@8.4.2(sass-embedded@1.109.0)(sass@1.109.0))(vue@3.5.47(typescript@6.0.3))(vuetify@4.4.0)
     transitivePeerDependencies:
       - '@adobe/leonardo-contrast-colors'
       - '@ant-design/colors'
