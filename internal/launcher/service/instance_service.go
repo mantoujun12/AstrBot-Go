@@ -1,6 +1,7 @@
 package service
 
 import (
+	"context"
 	"os"
 
 	"github.com/wailsapp/wails/v3/pkg/application"
@@ -11,7 +12,26 @@ import (
 	"github.com/mantoujun12/AstrBot-Go/internal/launcher/instance"
 	"github.com/mantoujun12/AstrBot-Go/internal/launcher/paths"
 	"github.com/mantoujun12/AstrBot-Go/internal/launcher/process"
+	"github.com/mantoujun12/AstrBot-Go/internal/launcher/tasks"
 )
+
+func instanceTaskSpec(kind tasks.TaskKind, titleKey, instanceID string) tasks.TaskSpec {
+	spec := tasks.NewTaskSpec(kind, titleKey)
+	instanceName := instanceID
+	if manifest, err := config.LoadManifest(); err == nil {
+		if record, ok := manifest.Instances[instanceID]; ok {
+			instanceName = record.Name
+		}
+	}
+	spec.TitleArgs = map[string]string{"instance": instanceName}
+	target := instanceID
+	spec.TargetID = &target
+	spec.DedupeTarget = true
+	spec.Cancellable = false
+	spec.InitialMessageKey = "tasks.status.running"
+	spec.InitialMessage = "运行中"
+	return spec
+}
 
 // InstanceService exposes instance record and lifecycle operations to the
 // frontend.
@@ -99,6 +119,30 @@ func (s *InstanceService) OpenInstanceCoreFolder(instanceID string) error {
 		return apperr.Io(err.Error())
 	}
 	return nil
+}
+
+// RepairInstance reinstalls an instance while preserving the selected data.
+func (s *InstanceService) RepairInstance(instanceID, preserveScope string) error {
+	var scope instance.RepairPreserveScope
+	switch instance.RepairPreserveScope(preserveScope) {
+	case instance.RepairDataDirectory, instance.RepairConfigAndDataFiles,
+		instance.RepairCoreConfigAndDataFiles, instance.RepairDatabaseOnly:
+		scope = instance.RepairPreserveScope(preserveScope)
+	default:
+		return apperr.Other("Unknown repair preserve scope: " + preserveScope)
+	}
+	guard, err := s.process.AcquireGuard(instanceID)
+	if err != nil {
+		return err
+	}
+	defer guard.Release()
+	spec := instanceTaskSpec(tasks.KindRepair, "tasks.titles.repairInstance", instanceID)
+	return tasks.Execute(context.Background(), spec, func(taskCtx tasks.TaskContext) error {
+		if err := taskCtx.CheckCancelled(); err != nil {
+			return err
+		}
+		return instance.RepairInstance(taskCtx.Context(), instanceID, scope)
+	})
 }
 
 // CheckInstanceHealth runs the health checks for an instance.

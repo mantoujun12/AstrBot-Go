@@ -12,6 +12,7 @@ import {
   DeleteInstance,
   OpenInstanceCoreFolder,
   RebuildInstanceManifest,
+  RepairInstance,
 } from "../../bindings/github.com/mantoujun12/AstrBot-Go/internal/launcher/service/instanceservice.js";
 import type {
   LockCheckTarget,
@@ -113,7 +114,7 @@ export function repairInstance(
   instanceId: string,
   preserveScope: RepairPreserveScope,
 ): Promise<void> {
-  return invoke("repair_instance", { instanceId, preserveScope });
+  return RepairInstance(instanceId, preserveScope);
 }
 
 export function rebuildInstanceManifest(): Promise<RebuildInstanceManifestResult> {

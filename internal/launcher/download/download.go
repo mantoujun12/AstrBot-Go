@@ -201,6 +201,12 @@ func DownloadFileWithFallbacks(ctx context.Context, client *net.Client, urls []s
 	return apperr.Network(i18n.Current().DownloadNoURLs())
 }
 
+// DownloadFileVerified downloads one URL with integrity and structure checks
+// before atomically replacing dest.
+func DownloadFileVerified(ctx context.Context, client *net.Client, rawURL, dest string, integrity *ExpectedIntegrity, opts *Options) error {
+	return downloadFileVerified(ctx, client, rawURL, dest, integrity, opts)
+}
+
 func downloadFileVerified(ctx context.Context, client *net.Client, rawURL, dest string, integrity *ExpectedIntegrity, opts *Options) error {
 	slog.Debug("Downloading " + redact.URLForLog(rawURL) + " -> " + filepath.Base(dest))
 	if parent := filepath.Dir(dest); parent != "" {
