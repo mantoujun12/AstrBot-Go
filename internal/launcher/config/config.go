@@ -38,6 +38,11 @@ func validThemePreference(value ThemePreference) bool {
 	return value == ThemeSystem || value == ThemeLight || value == ThemeDark
 }
 
+// Valid reports whether the value is one of the known tags. Bound save
+// methods reject anything else so a garbage argument cannot corrupt the
+// record.
+func (v ThemePreference) Valid() bool { return validThemePreference(v) }
+
 // TrayStyle selects how the tray icon reacts to a right click.
 type TrayStyle string
 
@@ -73,6 +78,9 @@ func validReduceMotionPreference(value ReduceMotionPreference) bool {
 	return value == ReduceMotionSystem || value == ReduceMotionOn || value == ReduceMotionOff
 }
 
+// Valid reports whether the value is one of the known tags.
+func (v ReduceMotionPreference) Valid() bool { return validReduceMotionPreference(v) }
+
 // LanguagePreference selects the UI language.
 type LanguagePreference string
 
@@ -88,6 +96,9 @@ func validLanguagePreference(value LanguagePreference) bool {
 	return value == LanguageSystem || value == LanguageZhCN ||
 		value == LanguageEnUS || value == LanguageRuRU || value == LanguageJaJP
 }
+
+// Valid reports whether the value is one of the known tags.
+func (v LanguagePreference) Valid() bool { return validLanguagePreference(v) }
 
 // AppConfig is the unified application config record (config.json).
 //

@@ -6,7 +6,16 @@ import (
 	"log"
 
 	"github.com/wailsapp/wails/v3/pkg/application"
+
+	"github.com/mantoujun12/AstrBot-Go/internal/launcher/apperr"
+	"github.com/mantoujun12/AstrBot-Go/internal/launcher/service"
 )
+
+func init() {
+	// Registered custom events appear as typed APIs in the generated
+	// frontend bindings.
+	application.RegisterEvent[service.PreferencesChangedEvent](service.PreferencesChangedEventName)
+}
 
 // The production frontend build is embedded into the binary and served by the
 // Wails asset server. Development builds ignore the embedded files and proxy
@@ -28,6 +37,12 @@ func main() {
 	app = application.New(application.Options{
 		Name:        "AstrBot Go",
 		Description: "Desktop launcher for AstrBot",
+		// Bound-method failures surface as the {code, payload} envelope the
+		// frontend error translator already understands.
+		MarshalError: apperr.Marshal,
+		Services: []application.Service{
+			application.NewService(&service.ConfigService{}),
+		},
 		Assets: application.AssetOptions{
 			Handler: application.AssetFileServerFS(assets),
 			// Served asset paths never carry diagnostics, so logging each
