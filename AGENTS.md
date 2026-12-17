@@ -12,12 +12,25 @@
 
 ## Project Overview
 
-`astrbot-go` is a desktop application built with Tauri 2, Vue 3, and pnpm. It provides a fast way to manage AstrBot instances, including version downloads, data backups, and automated Python runtime configuration.
+`astrbot-go` is a desktop application built with Tauri 2, Vue 3, and pnpm. It provides a fast way to manage AstrBot instances, including version downloads, data backups, and automated Python runtime configuration. This `legacy` branch is the permanent maintenance branch for the archived Tauri 2 (Rust) `v0.7.x` release line; active development continues on `main` with Wails v3 (Go) for `v1.x.y`.
 
 Reference links:
 
 - [AstrBot upstream repository](https://github.com/AstrBotDevs/AstrBot)
 - [Vuetify documentation](https://vuetifyjs.com)
+
+## Branch Ownership and Version Flow
+
+- `main` owns the active Wails v3 (Go) release line starting at `v1.0.0` (`v1.x.y`). Main-line releases are titled `v<version>` (for example `v1.0.0`), are marked GitHub Latest, and serve the standard `releases/latest/download/latest.json` and `windows-installers.json` updater manifests.
+- `legacy` owns the archived Tauri 2 (Rust) maintenance line `v0.7.x`. The `legacy` branch (`origin/legacy`) is a permanent maintenance branch with the full Tauri history: never delete, force-delete, prune, or rewrite it. Never merge Wails changes into `legacy`, and do not release `v0.7.x` from `main`.
+- Version bumps are created through the manual `.github/workflows/bump-version.yml` workflow, which lives on the default `main` branch because `workflow_dispatch` runs from the default branch and `main` supplies its own tooling. Dispatch it with `version` and `target: legacy`; the workflow checks out `main` for tooling and `legacy` for the bump, validates `v0.7.x`, updates every legacy version source, runs `cargo check` under `src-tauri` and validates `src-tauri/Cargo.lock` after every legacy bump, promotes `changelogs/unreleased.md` to `changelogs/v<version>.md`, recreates the empty draft, and opens a release pull request against `legacy` instead of pushing directly to protected branches. Legacy keeps a copy of `scripts/bump-version.mjs` for local runs and parity with `main`.
+- Legacy version sources (all four must match the release version `v0.7.x`):
+  - `package.json` (`version`)
+  - `src-tauri/Cargo.toml` (`[package] version`)
+  - `src-tauri/tauri.conf.json` (`version`)
+  - `src-tauri/Cargo.lock` (`[[package]] name = "astrbot-go"` entry `version`; the main Bump Version workflow runs `cargo check` under `src-tauri` and validates the lockfile after every legacy bump, so do not edit `Cargo.lock` manually)
+- The legacy updater endpoint in `src-tauri/tauri.conf.json` (`plugins.updater.endpoints`) must include `https://github.com/mantoujun12/AstrBot-Go/releases/download/legacy-updater/legacy-latest.json` and must not include `https://github.com/mantoujun12/AstrBot-Go/releases/latest/download/latest.json`.
+- Legacy releases use `.github/workflows/legacy-release.yml`, which replaces the old Tauri `auto-release.yml` on this branch. It gates the `v0.7.x` channel, all legacy version sources, the changelog, and the legacy updater endpoint; builds the Tauri artifacts; publishes the changelog plus generated notes; titles releases `Legacy v<version>` (for example `Legacy v0.7.1`); uploads `legacy-latest.json` (never `latest.json`) to the version release and the rolling prerelease `legacy-updater` channel; and never marks a release GitHub Latest so the main `v1.x.y` release remains at the standard latest URL.
 
 Repository documentation layout:
 
@@ -42,6 +55,7 @@ Repository documentation layout:
 - `src-tauri/src/`: Tauri backend logic and command registration. `lib.rs` handles application assembly, while `main.rs` contains only the startup layer.
 - `src-tauri/capabilities/`: Tauri capability and permission configuration.
 - `src-tauri/tauri.conf.json`: Window, build, bundle, and security configuration.
+- `scripts/`: Windows portable zip packaging script and version bump helper for the release workflow.
 
 When extending functionality, separate pages, components, services, and state logic by responsibility. Do not put downloads, process management, backup and restore logic, or complex `invoke` calls into `App.vue`.
 
@@ -165,6 +179,13 @@ Project styles in `src/main/scss/` and component `<style>` blocks are unlayered,
 - If the repository has no configured frontend lint or test script, do not invent commands or claim that they were run.
 - Report only the commands that were actually run and their results during verification. Clearly disclose checks that were not run, platform behavior that could not be reproduced, and any remaining risks.
 
+### Release Flow Verification
+
+- Run `node --check scripts/bump-version.mjs` to validate the bump helper syntax.
+- Parse every `.github/workflows/*.yml` structurally with a YAML parser, for example `python -c "import glob, yaml; [yaml.safe_load(open(path, encoding='utf-8')) for path in glob.glob('.github/workflows/*.yml')]"`.
+- Run `git diff --check`.
+- Keep `README.md` and `README_zh.md` synchronized and both language sections of bilingual Markdown files consistent.
+
 ### Testing Requirements
 
 - Add tests only where a wrong result is hard to notice and expensive to undo: path validation, version comparison, backup manifests, error conversion, repeated execution, and security boundaries. The build, `cargo clippy`, and the manual checks above cover the rest.
@@ -188,13 +209,12 @@ References:
 - `changelogs/unreleased.md` is a working draft. Leave its entries unannotated during development; pull request links are added only in the version update pull request. It is not used as release notes until it is renamed.
 - Versions follow [Semantic Versioning](https://semver.org/); changelog entries follow [Keep a Changelog](https://keepachangelog.com/).
 - After a release, continue development and keep adding entries to `changelogs/unreleased.md`; do not bump the version until you are ready to release.
-- When ready to release, create a version update pull request that bumps `package.json`, `src-tauri/Cargo.toml`, and `src-tauri/tauri.conf.json` to the release version, updates `src-tauri/Cargo.lock` by running `cargo check` in `src-tauri/`, renames `changelogs/unreleased.md` to `changelogs/v<version>.md`, and recreates an empty `changelogs/unreleased.md` for the next cycle.
+- When ready to release, dispatch the manual **Bump Version** workflow on `main` with the release `version` and `target: legacy`, then review and merge the generated release pull request. The workflow validates the `v0.7.x` channel, updates every legacy version source listed under Branch Ownership and Version Flow, runs `cargo check` under `src-tauri` and validates `src-tauri/Cargo.lock` after every legacy bump, renames `changelogs/unreleased.md` to `changelogs/v<version>.md`, and recreates an empty `changelogs/unreleased.md` for the next cycle. Do not edit `pnpm-lock.yaml` or `src-tauri/Cargo.lock` manually.
 - In that release pull request, annotate every entry with its source pull request number as a full Markdown link: `([#12](https://github.com/mantoujun12/AstrBot-Go/pull/12))` in English sections and `（[#12](https://github.com/mantoujun12/AstrBot-Go/pull/12)）` in Chinese sections. Both language versions of an entry must link to the same pull request.
 - Do not backfill pull request links into historical version files such as `changelogs/v0.1.1.md`.
-- Before merging, rebase the version update pull request onto the latest `main` and move concurrent `unreleased.md` entries into the new draft so they stay in the next release cycle.
-- Merge the version update pull request into `main`. `.github/workflows/auto-release.yml` builds the Windows installers and publishes the GitHub Release.
-- The workflow only enforces that `package.json` and `src-tauri/tauri.conf.json` share the same version; `src-tauri/Cargo.toml` must be kept in sync manually.
-- The workflow only publishes when the versions match, `changelogs/v<version>.md` exists with real entries, and no GitHub Release exists for the tag. An existing tag without a release also skips and requires manual handling.
+- Before merging, rebase the version update pull request onto the latest `legacy` branch and move concurrent `unreleased.md` entries into the new draft so they stay in the next release cycle.
+- Merge the version update pull request into `legacy`. `.github/workflows/legacy-release.yml` builds the Windows x64/ARM64, Linux x64, and macOS Apple Silicon/Intel artifacts and publishes the GitHub Release titled `Legacy v<version>` (never marked GitHub Latest) with `legacy-latest.json` (never `latest.json`) on the version release and the rolling prerelease `legacy-updater` channel.
+- The legacy release workflow enforces that all legacy version sources listed under Branch Ownership and Version Flow match the release version, `src-tauri/tauri.conf.json` points at the legacy updater channel, `changelogs/v<version>.md` exists with real entries, and no GitHub Release exists for the tag. An existing tag without a release also skips and requires manual handling.
 
 ## Commit Conventions
 

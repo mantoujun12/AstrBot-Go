@@ -26,7 +26,7 @@ English | [简体中文](./README_zh.md)
 > This is an unofficial project and may be unstable. For a stable experience, please use [AstrBotDevs/astrbot-launcher](https://github.com/AstrBotDevs/astrbot-launcher).
 
 > [!NOTE]
-> The v0.7.x series is the final release line built on the Tauri (Rust) backend. After v0.7.x, the app migrates to a Go backend using the Wails framework.
+> The v0.7.x series is the final release line built on the Tauri (Rust) backend and is maintained on the `legacy` branch. After v0.7.x, the app migrates to a Go backend using the Wails framework on `main` (v1.x.y).
 >
 > Existing v0.7.0 installations cannot update automatically across the Wails manifest change. Manually install the [current Wails release](https://github.com/mantoujun12/AstrBot-Go/releases/latest) or [Legacy v0.7.1](https://github.com/mantoujun12/AstrBot-Go/releases/tag/v0.7.1).
 
@@ -58,7 +58,7 @@ English | [简体中文](./README_zh.md)
 | Linux | 🟡 Partial | x64, ARM64 | Requires WebKitGTK 4.1 and other [Tauri system dependencies](https://v2.tauri.app/start/prerequisites/#linux). Release builds currently ship x64 packages only. |
 | macOS | 🟡 Partial | Intel, Apple Silicon | Window adaptation only; building requires Xcode and its Command Line Tools |
 
-Platform-specific capabilities are adapted through Rust conditional compilation and Tauri build configuration. The tray panel is available on Windows and macOS; Linux falls back to a fixed tray menu with only Show and Quit because appindicators do not receive click events. `.github/workflows/auto-release.yml` builds Windows x64, Windows ARM64, Linux x64, macOS Apple Silicon and macOS Intel in parallel and attaches every installer to the same release, so a tagged version ships every built installer at once; Windows releases additionally include a portable zip containing only the main executable. macOS builds are unsigned and unnotarized, so Gatekeeper blocks the first launch until the app is approved manually.
+Platform-specific capabilities are adapted through Rust conditional compilation and Tauri build configuration. The tray panel is available on Windows and macOS; Linux falls back to a fixed tray menu with only Show and Quit because appindicators do not receive click events. `.github/workflows/legacy-release.yml` builds Windows x64, Windows ARM64, Linux x64, macOS Apple Silicon and macOS Intel in parallel and attaches every installer to the same release, so a tagged version ships every built installer at once; Windows releases additionally include a portable zip containing only the main executable. Legacy releases are titled `Legacy v<version>`, are never marked GitHub Latest, and publish `legacy-latest.json` to the version release and the rolling `legacy-updater` channel instead of `latest.json`. macOS builds are unsigned and unnotarized, so Gatekeeper blocks the first launch until the app is approved manually.
 
 ## Tech Stack
 
