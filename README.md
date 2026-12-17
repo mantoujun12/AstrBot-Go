@@ -9,12 +9,13 @@
 <a href="https://github.com/mantoujun12/AstrBot-Go/releases/latest"><img alt="GitHub Release" src="https://img.shields.io/github/v/release/mantoujun12/AstrBot-Go?color=76bad9"></a>
 <a href="https://app.codecov.io/github/mantoujun12/AstrBot-Go"><img alt="Codecov" src="https://img.shields.io/codecov/c/github/mantoujun12/AstrBot-Go?logo=codecov"></a>
 <a href="https://app.circleci.com/projects/github/mantoujun12/AstrBot-Go"><img alt="CircleCI" src="https://img.shields.io/circleci/build/github/mantoujun12/AstrBot-Go?logo=circleci"></a>
-<a href="https://tauri.app"><img alt="Tauri 2.13.0" src="https://img.shields.io/badge/Tauri-2.13.0-24C8D8?logo=tauri&logoColor=white"></a>
+<a href="https://v3.wails.io/"><img alt="Wails v3.1.0" src="https://img.shields.io/badge/Wails-v3.1.0-DF0000"></a>
+<a href="https://go.dev/"><img alt="Go 1.26.0" src="https://img.shields.io/badge/Go-1.26.0-00ADD8?logo=go&logoColor=white"></a>
 <a href="https://vuetifyjs.com"><img alt="Vuetify 4.4.0" src="https://img.shields.io/badge/Vuetify-4.4.0-1867C0?logo=vuetify"></a>
 
 <!-- badge -->
 
-Desktop Client for AstrBot built with Tauri and Vuetify
+Desktop Client for AstrBot built with Wails v3, Go, and Vuetify
 
 Discover, create, and manage instances, with practical features
 
@@ -26,7 +27,7 @@ English | [简体中文](./README_zh.md)
 > This is an unofficial project and may be unstable. For a stable experience, please use [AstrBotDevs/astrbot-launcher](https://github.com/AstrBotDevs/astrbot-launcher).
 
 > [!NOTE]
-> The v0.7.x series is the final release line built on the Tauri (Rust) backend. After v0.7.x, the app migrates to a Go backend using the Wails framework.
+> The v0.7.x series was the last release line built on the Tauri (Rust) backend. Current development uses a Go backend with Wails v3.
 
 ## Features
 
@@ -40,7 +41,7 @@ English | [简体中文](./README_zh.md)
 - Browse instance status and switch between the instance list and a compact overview from a tray panel, with an optional native tray menu
 - Open chat directly from the tray and show running-instance badges on the tray icon
 - Get configurable system notifications for resource alerts, unexpected instance exits, and background task completions
-- Persist instance and launcher logs, browse them after restarts, and export redacted diagnostics bundles
+- Keep instance and launcher logs for the current session and export redacted diagnostics bundles
 - Chat with an instance in a standalone window, including image and file attachments (Beta)
 - Manage instance personas, scheduled jobs, MCP servers, config files and knowledge bases
 - Manage plugins and Skills from the Extensions page (Beta)
@@ -53,14 +54,15 @@ English | [简体中文](./README_zh.md)
 | Platform | Support | Architectures | Notes |
 | --- | --- | --- | --- |
 | Windows | 🟢 Supported | x64, ARM64 | Requires WebView2; Windows ARM64 runs via an x64-compatible Python runtime |
-| Linux | 🟡 Partial | x64, ARM64 | Requires WebKitGTK 4.1 and other [Tauri system dependencies](https://v2.tauri.app/start/prerequisites/#linux). Release builds currently ship x64 packages only. |
-| macOS | 🟡 Partial | Intel, Apple Silicon | Window adaptation only; building requires Xcode and its Command Line Tools |
+| Linux | 🟡 Partial | x64, ARM64 | Requires GTK4 and WebKitGTK 6.0 development packages (for example, `libgtk-4-dev` and `libwebkitgtk-6.0-dev` on Debian/Ubuntu). Release builds currently ship x64 AppImage and deb packages only. |
+| macOS | 🟡 Partial | Intel, Apple Silicon | Window adaptation only; requires macOS 12 or later, and building requires Xcode and its Command Line Tools |
 
-Platform-specific capabilities are adapted through Rust conditional compilation and Tauri build configuration. The tray panel is available on Windows and macOS; Linux falls back to a fixed tray menu with only Show and Quit because appindicators do not receive click events. `.github/workflows/auto-release.yml` builds Windows x64, Windows ARM64, Linux x64, macOS Apple Silicon and macOS Intel in parallel and attaches every installer to the same release, so a tagged version ships every built installer at once; Windows releases additionally include a portable zip containing only the main executable. macOS builds are unsigned and unnotarized, so Gatekeeper blocks the first launch until the app is approved manually.
+Platform-specific capabilities are implemented in Go with build-tagged files under `internal/launcher` and Wails v3 window, tray, and notification APIs. The tray panel is available on Windows and macOS; Linux uses the native tray menu instead of the panel window. `.github/workflows/auto-release.yml` builds Windows x64, Windows ARM64, Linux x64, macOS Apple Silicon and macOS Intel in parallel and attaches every artifact to the same release: Windows releases include the NSIS installer, MSI, portable zip, and the raw executable used by portable updates; Linux includes the AppImage and deb; macOS includes the DMG and updater app archive. The release also publishes Wails-signed `latest.json` and `windows-installers.json` updater manifests. macOS builds are unsigned and unnotarized, so Gatekeeper blocks the first launch until the app is approved manually.
 
 ## Tech Stack
 
-- Desktop framework: [Tauri 2](https://v2.tauri.app/)
+- Desktop framework: [Wails v3](https://v3.wails.io/)
+- Native backend: [Go](https://go.dev/)
 - Frontend:
     - [Vue 3](https://vuejs.org/)
     - [Vuetify 4](https://vuetifyjs.com/)
@@ -69,41 +71,47 @@ Platform-specific capabilities are adapted through Rust conditional compilation 
 - Build and package manager:
     - [Vite](https://vite.dev/)
     - [pnpm](https://pnpm.io/)
-- Native backend: [Rust](https://www.rust-lang.org/)
 
 ## Prerequisites
 
-- Node.js and pnpm
-- Rust toolchain
-- System dependencies required by Tauri; see [Tauri prerequisites](https://v2.tauri.app/start/prerequisites/)
+- Go (see `go.mod`) and the pinned Wails v3 CLI: `go install github.com/wailsapp/wails/v3/cmd/wails3@v3.1.0`
+- Node.js and pnpm 10
+- Platform dependencies:
+    - Windows: WebView2 Runtime
+    - Linux: GTK4 and WebKitGTK 6.0 development packages (for example, `libgtk-4-dev` and `libwebkitgtk-6.0-dev`)
+    - macOS: Xcode and its Command Line Tools
 
 ## Local Development
 
 ```
 pnpm install
-pnpm tauri dev
+wails3 task common:generate:bindings
+wails3 dev -config ./build/config.yml
 ```
 
-Run `pnpm dev` when debugging the frontend only. For a full production build:
+`src/bindings` is generated and gitignored. Run `wails3 task common:generate:bindings` after changing Go service signatures or before running standalone pnpm commands such as `pnpm dev`, `pnpm test`, or `pnpm build`.
+
+Run `pnpm dev` when debugging the frontend only. For a full build and packaging:
 
 ```
-pnpm build
-pnpm tauri build
+pnpm build           # Type-check and build the frontend
+wails3 task build    # Build the desktop binary for the host platform
+wails3 task package  # Build the host platform installer(s)
 ```
 
-On Windows, run `pnpm portable` to build and package a portable zip of the main executable.
+On Windows, run `pnpm portable` to build and package a portable zip of the main executable, or run `wails3 task windows:create:msi:installer` to build the per-machine MSI installer.
 
 ## Links
 
 - Project and technical docs:
     - [AstrBot](https://github.com/AstrBotDevs/AstrBot)
-    - [Tauri Docs](https://v2.tauri.app/)
+    - [Wails v3 Docs](https://v3.wails.io/)
     - [Vue Docs](https://vuejs.org/guide/introduction.html)
     - [Vuetify Docs](https://vuetifyjs.com/)
 - Development and build:
-    - [Tauri Prerequisites](https://v2.tauri.app/start/prerequisites/)
+    - [Wails v3 Repository](https://github.com/wailsapp/wails)
+    - [Go Installation Guide](https://go.dev/doc/install)
     - [Vite Guide](https://vite.dev/guide/)
-    - [Rust Installation Guide](https://www.rust-lang.org/tools/install)
     - [pnpm Docs](https://pnpm.io/)
 - Upstream projects:
     - [AstrBot](https://github.com/AstrBotDevs/AstrBot)

@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import type { UnlistenFn } from "@tauri-apps/api/event";
+import type { UnlistenFn } from "../../services/events";
 import {
   computed,
   nextTick,
@@ -489,8 +489,8 @@ function scheduleHeightReport(): void {
     cancelAnimationFrame(heightFrame);
   }
   // rAF does not run while the panel window is still hidden during prewarm,
-  // so a timer fallback makes sure the measured height reaches Rust before the
-  // first show. Otherwise the first open would resize a visible window and
+  // so a timer fallback makes sure the measured height reaches the backend before
+  // the first show. Otherwise the first open would resize a visible window and
   // leave a stale frame behind.
   heightFrame = requestAnimationFrame(reportHeight);
   if (heightTimer !== null) {

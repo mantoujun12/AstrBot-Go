@@ -18,15 +18,13 @@ Keep entries brief and describe only user-visible changes. Do not add empty sect
 
 ### Releasing
 
-When preparing a release, create a version-bump PR:
+When preparing a release, dispatch the manual **Bump Version** workflow with a semantic `version` and a `target` (`main` or `legacy`):
 
-1. Set the release version in `package.json`, `src-tauri/Cargo.toml`, and `src-tauri/tauri.conf.json`.
-2. Run `cargo check` in `src-tauri/`. Cargo will update the `astrbot-go` version in `src-tauri/Cargo.lock`; before committing, confirm that the lockfile contains only the expected version change.
-3. Rename `unreleased.md` to `v<version>.md`, for example `v0.2.0.md`. The version file will form the first part of the GitHub Release notes. The workflow then appends GitHub's automatically generated changelog, including contributors and the Full Changelog link, separated by a divider.
-4. Add the full Markdown link to the source PR to every entry in the version file. Use parentheses for English entries, for example `([#8](https://github.com/mantoujun12/AstrBot-Go/pull/8))`, and full-width parentheses for Chinese entries, for example `（[#8](https://github.com/mantoujun12/AstrBot-Go/pull/8)）`. The English and Chinese entries for the same logical change must link to the same PR.
-5. Create a new, empty `unreleased.md` for the next development cycle.
-6. Before merging, rebase onto the latest `main` and make sure any concurrently added entries are moved back to the new `unreleased.md`; `v<version>.md` should contain only changes included in this release.
-7. Merge into `main`. The workflow validates the version, version file, and whether a GitHub Release already exists, then builds the Windows installer and creates the GitHub Release. If the tag exists but no Release does, the workflow skips the release and prompts for manual handling.
+1. The workflow validates the release channel, updates every embedded version listed in `AGENTS.md`, renames `unreleased.md` to `v<version>.md`, recreates an empty draft, and opens a release PR against the selected branch. For legacy, it also runs `cargo check --locked` under `src-tauri` to validate `Cargo.lock`. Do not edit `pnpm-lock.yaml` or `Cargo.lock` manually.
+2. Add the full Markdown link to the source PR to every entry in the version file. Use parentheses for English entries, for example `([#8](https://github.com/mantoujun12/AstrBot-Go/pull/8))`, and full-width parentheses for Chinese entries, for example `（[#8](https://github.com/mantoujun12/AstrBot-Go/pull/8)）`. The English and Chinese entries for the same logical change must link to the same PR.
+3. Before merging, rebase onto the latest target branch and move any concurrently added entries back to the new `unreleased.md`; `v<version>.md` should contain only changes included in this release.
+4. Merge into `main` for a Wails release titled `v<version>`, or into `legacy` for a Tauri release titled `Legacy v<version>`. The corresponding release workflow validates all version files and the changelog before building Windows x64/ARM64, Linux x64, and macOS Apple Silicon/Intel artifacts.
+5. Main releases are marked GitHub Latest and publish Wails-signed `latest.json` and `windows-installers.json`. Configure `WAILS_UPDATER_PRIVATE_KEY` and `WAILS_UPDATER_PUBLIC_KEY` first; the public key is embedded into builds and the private key is used only to sign manifests. Legacy releases are never Latest and publish `legacy-latest.json` through the rolling `legacy-updater` channel, so they do not overwrite the main updater URL.
 
 Before releasing, ensure every entry is brief and includes its source PR number. Use `git log --follow -- changelogs/unreleased.md` to trace the source PR for an entry.
 
@@ -54,15 +52,13 @@ After releasing, continue development by adding changes to the new `unreleased.m
 
 ### 发版
 
-准备发版时创建一个版本更新 PR：
+准备发版时，手动运行 **Bump Version** 工作流并填写语义化 `version` 与 `target`（`main` 或 `legacy`）：
 
-1. 将 `package.json`、`src-tauri/Cargo.toml`、`src-tauri/tauri.conf.json` 的版本号改为发布版本。
-2. 在 `src-tauri/` 下运行 `cargo check`，Cargo 会自动更新 `src-tauri/Cargo.lock` 中 `astrbot-go` 的版本；提交前确认锁文件只包含预期的版本变化。
-3. 将 `unreleased.md` 改名为 `v<版本号>.md`，例如 `v0.2.0.md`。版本文件的内容会作为 GitHub Release 说明的第一部分，工作流随后附上 GitHub 自动生成的变更列表（包括贡献者和 Full Changelog 链接），两者以分隔线隔开。
-4. 为版本文件中的每条记录补上来源 PR 的完整 Markdown 链接：英文条目使用半角括号，例如 `([#8](https://github.com/mantoujun12/AstrBot-Go/pull/8))`；中文条目使用全角括号，例如 `（[#8](https://github.com/mantoujun12/AstrBot-Go/pull/8)）`。同一逻辑条目的英文和中文必须链接到同一个 PR。
-5. 新建空的 `unreleased.md`，供下一轮开发使用。
-6. 合并前先变基到最新 `main`，确认 `unreleased.md` 中并发新增的条目已移回新的 `unreleased.md`；`v<版本号>.md` 只保留本次发布的内容。
-7. 合入 `main`。工作流会校验版本号、版本文件和是否已有 GitHub Release，然后构建 Windows 安装包并创建 GitHub Release。若 tag 已存在但没有 Release，工作流会跳过并提示人工处理。
+1. 工作流会校验版本线，更新 `AGENTS.md` 列出的全部内嵌版本来源，将 `unreleased.md` 重命名为 `v<版本号>.md`，重建空草稿，并创建以目标分支为基线的版本更新 PR。Legacy 版本还会在 `src-tauri` 下运行 `cargo check --locked` 来验证 `Cargo.lock`。不要手动编辑 `pnpm-lock.yaml` 或 `Cargo.lock`。
+2. 为版本文件中的每条记录补上来源 PR 的完整 Markdown 链接：英文条目使用半角括号，例如 `([#8](https://github.com/mantoujun12/AstrBot-Go/pull/8))`；中文条目使用全角括号，例如 `（[#8](https://github.com/mantoujun12/AstrBot-Go/pull/8)）`。同一逻辑条目的英文和中文必须链接到同一个 PR。
+3. 合并前先变基到最新目标分支，确认 `unreleased.md` 中并发新增的条目已移回新的 `unreleased.md`；`v<版本号>.md` 只保留本次发布的内容。
+4. Wails 版本合入 `main`，Release 标题为 `v<版本号>`；Tauri Legacy 版本合入 `legacy`，标题为 `Legacy v<版本号>`。对应发布工作流会先校验全部版本来源与更新日志，再构建 Windows x64/ARM64、Linux x64 与 macOS Apple Silicon/Intel 产物。
+5. 正式版会标记为 GitHub Latest，并发布由 Wails 签名的 `latest.json` 与 `windows-installers.json`。请预先配置 `WAILS_UPDATER_PRIVATE_KEY` 与 `WAILS_UPDATER_PUBLIC_KEY`；公钥嵌入构建产物，私钥仅用于发布时签署清单。Legacy 版本不会成为 Latest，而是通过滚动 `legacy-updater` 通道发布 `legacy-latest.json`，不会覆盖正式版更新地址。
 
 发版前确认每个条目都简短且已标注来源 PR 编号；可通过 `git log --follow -- changelogs/unreleased.md` 追溯条目的来源 PR。
 

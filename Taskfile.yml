@@ -1,0 +1,38 @@
+version: '3'
+
+vars:
+  APP_NAME: "astrbot-go"
+  BIN_DIR: "bin"
+  # The Vite dev server port; `wails3 dev` announces the same port to the
+  # Go build through FRONTEND_DEVSERVER_URL.
+  VITE_PORT: '{{.WAILS_VITE_PORT | default 1420}}'
+  # Target OS for build/package/run. Defaults to the host OS and is
+  # overridden by `wails3 build GOOS=...` for cross-compilation.
+  GOOS: '{{.GOOS | default OS}}'
+
+includes:
+  common: ./build/Taskfile.yml
+  windows: ./build/windows/Taskfile.yml
+  linux: ./build/linux/Taskfile.yml
+  darwin: ./build/darwin/Taskfile.yml
+
+tasks:
+  build:
+    summary: Builds the application
+    cmds:
+      - task: "{{.GOOS}}:build"
+
+  package:
+    summary: Packages a production build of the application
+    cmds:
+      - task: "{{.GOOS}}:package"
+
+  run:
+    summary: Runs the application
+    cmds:
+      - task: "{{.GOOS}}:run"
+
+  dev:
+    summary: Runs the application in development mode
+    cmds:
+      - wails3 dev -config ./build/config.yml -port {{.VITE_PORT}}

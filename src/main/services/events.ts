@@ -1,4 +1,4 @@
-import { listen, type UnlistenFn } from "@tauri-apps/api/event";
+import { Events } from "@wailsio/runtime";
 import { isLanguagePreference } from "../i18n/locale";
 import type {
   DefaultCredentials,
@@ -18,6 +18,22 @@ import type {
 import { toScheduledJob } from "./scheduled";
 import { toTaskRecord } from "./tasks";
 import type { TrayPanelAction } from "./tray";
+
+export type UnlistenFn = () => void;
+
+/**
+ * Subscribe to a backend event through the Wails runtime while keeping the
+ * existing `{ payload }` handler shape shared with the Tauri implementation.
+ */
+function listen(
+  name: string,
+  handler: (event: { payload: unknown }) => void,
+): Promise<UnlistenFn> {
+  const cancel = Events.On(name as never, (event) => {
+    handler({ payload: event.data });
+  });
+  return Promise.resolve(cancel as UnlistenFn);
+}
 
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null && !Array.isArray(value);
@@ -175,7 +191,7 @@ function toInstanceRestartEvent(value: unknown): InstanceRestartEvent | null {
 export function listenInstanceRestart(
   handler: (event: InstanceRestartEvent) => void,
 ): Promise<UnlistenFn> {
-  return listen<unknown>("instance-restart", (event) => {
+  return listen("instance-restart", (event) => {
     const payload = toInstanceRestartEvent(event.payload);
     if (payload) {
       handler(payload);
@@ -213,7 +229,7 @@ function toPreferencesChanged(value: unknown): PreferencesChangedEvent | null {
 export function listenPreferencesChanged(
   handler: (preferences: PreferencesChangedEvent) => void,
 ): Promise<UnlistenFn> {
-  return listen<unknown>("preferences-changed", (event) => {
+  return listen("preferences-changed", (event) => {
     const preferences = toPreferencesChanged(event.payload);
     if (preferences) {
       handler(preferences);
@@ -224,7 +240,7 @@ export function listenPreferencesChanged(
 export function listenInstancesSnapshot(
   handler: (snapshot: InstancesSnapshot) => void,
 ): Promise<UnlistenFn> {
-  return listen<unknown>("instances-snapshot", (event) => {
+  return listen("instances-snapshot", (event) => {
     if (isInstancesSnapshot(event.payload)) {
       handler(event.payload);
     }
@@ -257,7 +273,7 @@ function toTrayPanelAction(value: unknown): TrayPanelAction | null {
 export function listenTrayPanelAction(
   handler: (action: TrayPanelAction) => void,
 ): Promise<UnlistenFn> {
-  return listen<unknown>("tray-panel-action", (event) => {
+  return listen("tray-panel-action", (event) => {
     const action = toTrayPanelAction(event.payload);
     if (action) {
       handler(action);
@@ -268,7 +284,7 @@ export function listenTrayPanelAction(
 export function listenLogEntry(
   handler: (entry: LogEntry) => void,
 ): Promise<UnlistenFn> {
-  return listen<unknown>("log-entry", (event) => {
+  return listen("log-entry", (event) => {
     const entry = toLogEntry(event.payload);
     if (entry) {
       handler(entry);
@@ -279,7 +295,7 @@ export function listenLogEntry(
 export function listenDownloadProgress(
   handler: (progress: DownloadProgress) => void,
 ): Promise<UnlistenFn> {
-  return listen<unknown>("download-progress", (event) => {
+  return listen("download-progress", (event) => {
     const progress = toDownloadProgress(event.payload);
     if (progress) {
       handler(progress);
@@ -290,7 +306,7 @@ export function listenDownloadProgress(
 export function listenDeployProgress(
   handler: (progress: DeployProgress) => void,
 ): Promise<UnlistenFn> {
-  return listen<unknown>("deploy-progress", (event) => {
+  return listen("deploy-progress", (event) => {
     const progress = toDeployProgress(event.payload);
     if (progress) {
       handler(progress);
@@ -301,7 +317,7 @@ export function listenDeployProgress(
 export function listenTaskUpdated(
   handler: (task: TaskRecord) => void,
 ): Promise<UnlistenFn> {
-  return listen<unknown>("task-updated", (event) => {
+  return listen("task-updated", (event) => {
     const task = toTaskRecord(event.payload);
     if (task) {
       handler(task);
@@ -312,7 +328,7 @@ export function listenTaskUpdated(
 export function listenTaskRemoved(
   handler: (taskId: string) => void,
 ): Promise<UnlistenFn> {
-  return listen<unknown>("task-removed", (event) => {
+  return listen("task-removed", (event) => {
     if (typeof event.payload === "string") {
       handler(event.payload);
     }
@@ -322,7 +338,7 @@ export function listenTaskRemoved(
 export function listenScheduledJobsUpdated(
   handler: (jobs: ScheduledJob[]) => void,
 ): Promise<UnlistenFn> {
-  return listen<unknown>("scheduled-jobs-updated", (event) => {
+  return listen("scheduled-jobs-updated", (event) => {
     if (!Array.isArray(event.payload)) {
       return;
     }
@@ -336,7 +352,7 @@ export function listenScheduledJobsUpdated(
 export function listenDefaultCredentials(
   handler: (credentials: DefaultCredentials) => void,
 ): Promise<UnlistenFn> {
-  return listen<unknown>("default-credentials-detected", (event) => {
+  return listen("default-credentials-detected", (event) => {
     const credentials = toDefaultCredentials(event.payload);
     if (credentials) {
       handler(credentials);
@@ -347,7 +363,7 @@ export function listenDefaultCredentials(
 export function listenResourceAlert(
   handler: (alert: ResourceAlertEvent) => void,
 ): Promise<UnlistenFn> {
-  return listen<unknown>("resource-alert", (event) => {
+  return listen("resource-alert", (event) => {
     const alert = toResourceAlert(event.payload);
     if (alert) {
       handler(alert);

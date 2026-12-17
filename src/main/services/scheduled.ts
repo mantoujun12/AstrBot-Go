@@ -1,4 +1,10 @@
-import { invoke } from "@tauri-apps/api/core";
+import {
+  DeleteScheduledJob,
+  ListScheduledJobs,
+  RunScheduledJobNow,
+  SaveScheduledJob,
+  SetScheduledJobEnabled,
+} from "../../bindings/github.com/mantoujun12/AstrBot-Go/internal/launcher/service/schedulerservice.js";
 import type {
   ScheduledAction,
   ScheduledJob,
@@ -97,32 +103,28 @@ function toScheduledJobList(value: unknown): ScheduledJob[] {
 }
 
 export async function listScheduledJobs(): Promise<ScheduledJob[]> {
-  return toScheduledJobList(await invoke<unknown>("list_scheduled_jobs"));
+  return toScheduledJobList(await ListScheduledJobs());
 }
 
 export async function saveScheduledJob(
   job: ScheduledJob,
 ): Promise<ScheduledJob[]> {
-  return toScheduledJobList(await invoke<unknown>("save_scheduled_job", { job }));
+  return toScheduledJobList(await SaveScheduledJob(job));
 }
 
 export async function deleteScheduledJob(
   jobId: string,
 ): Promise<ScheduledJob[]> {
-  return toScheduledJobList(
-    await invoke<unknown>("delete_scheduled_job", { jobId }),
-  );
+  return toScheduledJobList(await DeleteScheduledJob(jobId));
 }
 
 export async function setScheduledJobEnabled(
   jobId: string,
   enabled: boolean,
 ): Promise<ScheduledJob[]> {
-  return toScheduledJobList(
-    await invoke<unknown>("set_scheduled_job_enabled", { jobId, enabled }),
-  );
+  return toScheduledJobList(await SetScheduledJobEnabled(jobId, enabled));
 }
 
 export function runScheduledJobNow(jobId: string): Promise<void> {
-  return invoke("run_scheduled_job_now", { jobId });
+  return RunScheduledJobNow(jobId);
 }

@@ -5,7 +5,7 @@ import { isEmbeddedWebuiSource } from "../utils/webuiFrameRegistry";
 
 /**
  * Message marker used by the all-frames bridge script defined in
- * `src-tauri/src/webview_shortcuts.rs`. Keydown events inside the instance
+ * `internal/launcher/webuiproxy/proxy.go`. Keydown events inside the instance
  * WebUI iframe never reach this window, so the bridge forwards them.
  */
 const BRIDGE_SOURCE = "astrbot-launcher:tab-shortcut";

@@ -1,7 +1,9 @@
 <script setup lang="ts">
 import type { Component } from "vue";
+import { computed } from "vue";
+import { useRouter } from "vue-router";
 
-defineProps<{
+const props = defineProps<{
   icon: Component;
   label: string;
   to?: string;
@@ -11,6 +13,11 @@ defineProps<{
   tooltipDisabled: boolean;
   active?: boolean;
 }>();
+
+const router = useRouter();
+const href = computed(() =>
+  props.to ? router.resolve(props.to).href : undefined,
+);
 
 const emit = defineEmits<{
   (event: "select"): void;
@@ -32,7 +39,7 @@ const emit = defineEmits<{
         :active="active"
         :aria-label="label"
         rounded="lg"
-        :to="to"
+        :href="href"
         @click="emit('select')"
       >
         <template #prepend>

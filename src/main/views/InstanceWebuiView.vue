@@ -9,6 +9,7 @@ import { translateDynamicKey } from "../i18n/dynamic";
 import { openExternalUrl } from "../services/app";
 import { isWebuiManualLoginRequired } from "../services/errors";
 import {
+  getWebuiProxyUrl,
   getWebuiSession,
   openInstanceCoreFolder,
   restartInstance,
@@ -108,9 +109,11 @@ const lifecycleBusy = computed(
   () => startBusy.value || stopBusy.value || restartBusy.value,
 );
 
-const webuiUrl = computed(() =>
+const proxyUrl = ref("");
+const directWebuiUrl = computed(() =>
   instance.value ? instanceWebuiUrl(instance.value) : "",
 );
+const webuiUrl = computed(() => proxyUrl.value || directWebuiUrl.value);
 
 const showIframe = computed(
   () =>
@@ -150,8 +153,8 @@ function handleFrameLoad(): void {
 const iframeRef = ref<HTMLIFrameElement | null>(null);
 const sessionToastShown = ref(false);
 
-// Passwordless sign-in for the embedded WebUI: Rust exchanges the desktop
-// session secret (or the stored panel credentials) for a dashboard JWT, and
+// Passwordless sign-in for the embedded WebUI: the backend exchanges the
+// desktop session secret (or the stored panel credentials) for a dashboard JWT, and
 // the frame-side initialization script applies it to the SPA storage.
 async function injectWebuiSession(): Promise<void> {
   const target = instance.value;
@@ -160,7 +163,8 @@ async function injectWebuiSession(): Promise<void> {
     return;
   }
   try {
-    const frameOrigin = instanceWebuiSessionOrigin(target);
+    const proxyOrigin = proxyUrl.value ? new URL(proxyUrl.value).origin : null;
+    const frameOrigin = proxyOrigin ?? instanceWebuiSessionOrigin(target);
     if (frameOrigin === null) {
       return;
     }
@@ -260,15 +264,38 @@ async function openCoreFolder(): Promise<void> {
 }
 
 async function openInBrowser(): Promise<void> {
-  if (!webuiUrl.value) {
+  if (!directWebuiUrl.value) {
     return;
   }
   try {
-    await openExternalUrl(webuiUrl.value);
+    await openExternalUrl(directWebuiUrl.value);
   } catch (cause) {
     showErrorToast(cause);
   }
 }
+
+watch(
+  () =>
+    instance.value && showIframe.value
+      ? `${instance.value.id}|${instance.value.state}|${instance.value.port}|${instance.value.configured_port}|${instance.value.configured_host}`
+      : "",
+  async (key) => {
+    proxyUrl.value = "";
+    if (!key || !instance.value) {
+      return;
+    }
+    const id = instance.value.id;
+    try {
+      const url = await getWebuiProxyUrl(id);
+      if (instance.value?.id === id && showIframe.value) {
+        proxyUrl.value = url;
+      }
+    } catch {
+      proxyUrl.value = "";
+    }
+  },
+  { immediate: true },
+);
 
 watch(
   () => (showIframe.value ? webuiUrl.value : ""),

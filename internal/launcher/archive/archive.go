@@ -1,0 +1,538 @@
+// Package archive provides safe, bounded extraction for the zip and tar.gz
+// archives downloaded by the launcher.
+package archive
+
+import (
+	"archive/tar"
+	"archive/zip"
+	"fmt"
+	"io"
+	"os"
+	"path/filepath"
+	"runtime"
+	"strings"
+	"unicode"
+
+	"github.com/mantoujun12/AstrBot-Go/internal/launcher/apperr"
+	"github.com/mantoujun12/AstrBot-Go/internal/launcher/redact"
+)
+
+// Format identifies a supported archive container.
+type Format int
+
+const (
+	FormatZip Format = iota
+	FormatTarGz
+)
+
+// SymlinkPolicy controls whether relative symlinks are allowed.
+type SymlinkPolicy int
+
+const (
+	RejectSymlinks SymlinkPolicy = iota
+	AllowContainedSymlinks
+)
+
+// Limits bounds one extraction.
+type Limits struct {
+	EntryBytes uint64
+	TotalBytes uint64
+}
+
+// DefaultLimits matches the previous backend's component extraction limits.
+func DefaultLimits() Limits {
+	return Limits{
+		EntryBytes: 4 << 30,
+		TotalBytes: 16 << 30,
+	}
+}
+
+const (
+	maxLinkTargetBytes = 4 << 10
+	maxQueuedLinkBytes = 8 << 20
+)
+
+func archiveError(err error) error {
+	if err == nil {
+		return nil
+	}
+	return apperr.Io(err.Error())
+}
+
+func archivePathError(format string, args ...any) error {
+	return apperr.Io(fmt.Sprintf(format, args...))
+}
+
+// ParseEntryRelPath converts an archive entry path to a relative slash path,
+// rejecting absolute paths, parent traversal, drive prefixes, and control
+// characters.
+func ParseEntryRelPath(raw string) (string, bool) {
+	for _, r := range raw {
+		if unicode.IsControl(r) {
+			return "", false
+		}
+	}
+	normalized := strings.ReplaceAll(raw, "\\", "/")
+	first, _, _ := strings.Cut(normalized, "/")
+	if first == "" || hasWindowsDrivePrefix(normalized) {
+		return "", false
+	}
+	parts := make([]string, 0)
+	for _, part := range strings.Split(normalized, "/") {
+		switch part {
+		case "", ".":
+			continue
+		case "..":
+			return "", false
+		default:
+			if runtime.GOOS == "windows" && strings.Contains(part, ":") {
+				return "", false
+			}
+			parts = append(parts, part)
+		}
+	}
+	if len(parts) == 0 {
+		return "", false
+	}
+	return strings.Join(parts, "/"), true
+}
+
+func hasWindowsDrivePrefix(path string) bool {
+	if len(path) < 2 || path[1] != ':' {
+		return false
+	}
+	c := path[0]
+	return (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z')
+}
+
+func detectCommonTopDir(rawNames []string) string {
+	candidate := ""
+	hasCandidate := false
+	sawNested := false
+	valid := true
+	for _, raw := range rawNames {
+		rel, ok := ParseEntryRelPath(raw)
+		if !ok {
+			continue
+		}
+		first, rest, nested := strings.Cut(rel, "/")
+		if first == "" {
+			valid = false
+			continue
+		}
+		if nested && rest != "" {
+			sawNested = true
+		}
+		if !hasCandidate {
+			candidate = first
+			hasCandidate = true
+		} else if candidate != first {
+			valid = false
+		}
+	}
+	if valid && sawNested && hasCandidate {
+		return candidate
+	}
+	return ""
+}
+
+func stripCommonTopDir(rel, top string) (string, bool) {
+	if top == "" {
+		return rel, true
+	}
+	if rel == top {
+		return "", false
+	}
+	stripped := strings.TrimPrefix(rel, top+"/")
+	if stripped == rel || stripped == "" {
+		return "", false
+	}
+	return stripped, true
+}
+
+func validateArchiveRelPath(rel string) (string, error) {
+	if rel == "" || strings.ContainsRune(rel, '\\') {
+		return "", archivePathError("archive entry escapes destination")
+	}
+	for _, part := range strings.Split(rel, "/") {
+		if part == "" || part == "." || part == ".." {
+			return "", archivePathError("archive entry escapes destination")
+		}
+	}
+	native := filepath.FromSlash(rel)
+	if filepath.IsAbs(native) || !filepath.IsLocal(native) {
+		return "", archivePathError("archive entry escapes destination")
+	}
+	return native, nil
+}
+
+type pendingLink struct {
+	path   string
+	target string
+}
+
+func validateLinkTarget(target string) error {
+	if target == "" {
+		return archivePathError("symlink target path is empty")
+	}
+	normalized := strings.ReplaceAll(target, "\\", "/")
+	if strings.HasPrefix(normalized, "/") || filepath.IsAbs(target) {
+		return archivePathError("absolute symlink targets are not allowed in archives")
+	}
+	if hasWindowsDrivePrefix(normalized) {
+		return archivePathError("symlink target uses unsupported Windows path prefix")
+	}
+	return nil
+}
+
+func createQueuedLinks(dest string, links []pendingLink) error {
+	if len(links) == 0 {
+		return nil
+	}
+	root, err := os.OpenRoot(dest)
+	if err != nil {
+		return archiveError(err)
+	}
+	defer func() { _ = root.Close() }()
+	for _, link := range links {
+		linkPath, err := validateArchiveRelPath(link.path)
+		if err != nil {
+			return err
+		}
+		if parent := filepath.Dir(linkPath); parent != "." {
+			if err := root.MkdirAll(parent, 0o755); err != nil {
+				return archiveError(err)
+			}
+		}
+	}
+	for _, link := range links {
+		linkPath, err := validateArchiveRelPath(link.path)
+		if err != nil {
+			return err
+		}
+		parent := filepath.Dir(linkPath)
+		normalizedTarget := filepath.FromSlash(strings.ReplaceAll(link.target, "\\", "/"))
+		targetPath := filepath.Clean(filepath.Join(parent, normalizedTarget))
+		if filepath.IsAbs(targetPath) || !filepath.IsLocal(targetPath) {
+			return archivePathError("symlink target escapes destination")
+		}
+		relativeTarget, err := filepath.Rel(parent, targetPath)
+		if err != nil {
+			return archiveError(err)
+		}
+		if err := root.Symlink(relativeTarget, linkPath); err != nil {
+			return archivePathError("failed to create symlink at %s: %v", redact.PathName(linkPath), err)
+		}
+	}
+	return nil
+}
+
+type outputBudget struct {
+	entryLimit uint64
+	remaining  uint64
+}
+
+func newOutputBudget(limits Limits) *outputBudget {
+	return &outputBudget{entryLimit: limits.EntryBytes, remaining: limits.TotalBytes}
+}
+
+func (b *outputBudget) reserve(size uint64) error {
+	if size > b.entryLimit {
+		return archivePathError("archive entry exceeds the %d byte limit", b.entryLimit)
+	}
+	if size > b.remaining {
+		return archivePathError("archive exceeds the total expansion limit")
+	}
+	b.remaining -= size
+	return nil
+}
+
+func writeEntry(root *os.Root, relPath string, isDir bool, reader io.Reader, unixMode *uint32, declaredSize uint64, budget *outputBudget) error {
+	cleanPath, err := validateArchiveRelPath(filepath.ToSlash(relPath))
+	if err != nil {
+		return err
+	}
+	if isDir {
+		if err := root.MkdirAll(cleanPath, 0o755); err != nil {
+			return archivePathError("failed to create directory %s: %v", redact.PathName(relPath), err)
+		}
+		return nil
+	}
+	if err := budget.reserve(declaredSize); err != nil {
+		return err
+	}
+	if parent := filepath.Dir(cleanPath); parent != "." {
+		if err := root.MkdirAll(parent, 0o755); err != nil {
+			return archivePathError("failed to create directory %s: %v", redact.PathName(filepath.Dir(relPath)), err)
+		}
+	}
+	file, err := root.OpenFile(cleanPath, os.O_WRONLY|os.O_CREATE|os.O_TRUNC, 0o644)
+	if err != nil {
+		return archiveError(err)
+	}
+	written, copyErr := io.Copy(file, io.LimitReader(reader, int64(declaredSize)+1))
+	closeErr := file.Close()
+	if copyErr != nil {
+		return archiveError(copyErr)
+	}
+	if closeErr != nil {
+		return archiveError(closeErr)
+	}
+	if written != int64(declaredSize) {
+		return archivePathError("archive entry size mismatch: expected %d bytes, wrote %d bytes", declaredSize, written)
+	}
+	if runtime.GOOS != "windows" && unixMode != nil {
+		_ = root.Chmod(cleanPath, os.FileMode(*unixMode&0o777))
+	}
+	return nil
+}
+
+func validateZipFile(path string) error {
+	file, err := zip.OpenReader(path)
+	if err != nil {
+		return archivePathError("Zip archive is unreadable or truncated: %v", err)
+	}
+	defer func() { _ = file.Close() }()
+	for index, entry := range file.File {
+		reader, err := entry.Open()
+		if err != nil {
+			return archivePathError("Zip entry %d is unreadable: %v", index, err)
+		}
+		_ = reader.Close()
+	}
+	return nil
+}
+
+// ValidateZip verifies that a zip archive is structurally readable.
+func ValidateZip(path string) error {
+	return validateZipFile(path)
+}
+
+// ValidateTarGz verifies that a tar.gz archive decompresses and parses to
+// the end within the default expansion limits, including the gzip trailer.
+func ValidateTarGz(path string) error {
+	return VisitTarGz(path, DefaultLimits(), nil)
+}
+
+// ExtractZipFlat extracts a zip archive into destDir, stripping a common
+// top-level directory when all entries share one.
+func ExtractZipFlat(archivePath, destDir string, symlinks SymlinkPolicy, limits Limits) error {
+	if err := os.MkdirAll(destDir, 0o755); err != nil {
+		return archiveError(err)
+	}
+	root, err := os.OpenRoot(destDir)
+	if err != nil {
+		return archiveError(err)
+	}
+	defer func() { _ = root.Close() }()
+	file, err := zip.OpenReader(archivePath)
+	if err != nil {
+		return archiveError(err)
+	}
+	defer func() { _ = file.Close() }()
+
+	rawNames := make([]string, 0, len(file.File))
+	for _, entry := range file.File {
+		if entry.Mode()&os.ModeSymlink != 0 && symlinks == RejectSymlinks {
+			return archivePathError("symlinks are not allowed in this archive")
+		}
+		rawNames = append(rawNames, entry.Name)
+	}
+	topDir := detectCommonTopDir(rawNames)
+
+	budget := newOutputBudget(limits)
+	remainingLinkBytes := uint64(maxQueuedLinkBytes)
+	pending := make([]pendingLink, 0)
+	for index, entry := range file.File {
+		rawName := entry.Name
+		rel, ok := ParseEntryRelPath(rawName)
+		if !ok {
+			return archivePathError("archive contains unsafe zip path: %q", rawName)
+		}
+		stripped, keep := stripCommonTopDir(rel, topDir)
+		if !keep {
+			continue
+		}
+		relPath, err := validateArchiveRelPath(stripped)
+		if err != nil {
+			return err
+		}
+		reader, err := entry.Open()
+		if err != nil {
+			return archivePathError("Zip entry %d is unreadable: %v", index, err)
+		}
+		if entry.Mode()&os.ModeSymlink != 0 {
+			if symlinks == RejectSymlinks {
+				_ = reader.Close()
+				return archivePathError("symlinks are not allowed in this archive")
+			}
+			size := entry.UncompressedSize64
+			if size > maxLinkTargetBytes {
+				_ = reader.Close()
+				return archivePathError("ZIP symlink target exceeds the %d byte limit", maxLinkTargetBytes)
+			}
+			accounted := size + uint64(len(relPath))
+			if accounted > remainingLinkBytes {
+				_ = reader.Close()
+				return archivePathError("ZIP symlink entries exceed the total link limit")
+			}
+			remainingLinkBytes -= accounted
+			targetBytes, readErr := io.ReadAll(io.LimitReader(reader, int64(maxLinkTargetBytes)+1))
+			_ = reader.Close()
+			if readErr != nil {
+				return archiveError(readErr)
+			}
+			if uint64(len(targetBytes)) > maxLinkTargetBytes || uint64(len(targetBytes)) != size {
+				return archivePathError("ZIP symlink target exceeds the byte limit or size mismatch")
+			}
+			target := string(targetBytes)
+			if err := validateLinkTarget(target); err != nil {
+				return err
+			}
+			pending = append(pending, pendingLink{path: stripped, target: target})
+			continue
+		}
+
+		isDir := entry.FileInfo().IsDir()
+		var mode *uint32
+		if perm := entry.Mode().Perm(); perm != 0 {
+			value := uint32(perm)
+			mode = &value
+		}
+		if err := writeEntry(root, relPath, isDir, reader, mode, entry.UncompressedSize64, budget); err != nil {
+			_ = reader.Close()
+			return err
+		}
+		if err := reader.Close(); err != nil {
+			return archiveError(err)
+		}
+	}
+	return createQueuedLinks(destDir, pending)
+}
+
+// ExtractTarGzFlat extracts a tar.gz archive into destDir, stripping a
+// common top-level directory when all entries share one.
+func ExtractTarGzFlat(archivePath, destDir string, symlinks SymlinkPolicy, limits Limits) error {
+	rawNames, err := tarEntryNames(archivePath, limits)
+	if err != nil {
+		return err
+	}
+	topDir := detectCommonTopDir(rawNames)
+
+	if err := os.MkdirAll(destDir, 0o755); err != nil {
+		return archiveError(err)
+	}
+	root, err := os.OpenRoot(destDir)
+	if err != nil {
+		return archiveError(err)
+	}
+	defer func() { _ = root.Close() }()
+	budget := newOutputBudget(limits)
+	pending := make([]pendingLink, 0)
+	extracted := make(map[string]struct{})
+	remainingLinkBytes := uint64(maxQueuedLinkBytes)
+
+	err = VisitTarGz(archivePath, limits, func(header *tar.Header, reader io.Reader) (bool, error) {
+		rawName := header.Name
+		rel, ok := ParseEntryRelPath(rawName)
+		if !ok {
+			return true, archivePathError("archive contains unsafe entry path: %q", rawName)
+		}
+		stripped, keep := stripCommonTopDir(rel, topDir)
+		if !keep {
+			return false, nil
+		}
+		relPath, err := validateArchiveRelPath(stripped)
+		if err != nil {
+			return true, err
+		}
+
+		switch header.Typeflag {
+		case tar.TypeSymlink:
+			if symlinks == RejectSymlinks {
+				return true, archivePathError("symlinks are not allowed in this archive")
+			}
+			if uint64(len(header.Linkname)) > maxLinkTargetBytes {
+				return true, archivePathError("symlink target exceeds the %d byte limit", maxLinkTargetBytes)
+			}
+			accounted := uint64(len(header.Linkname)) + uint64(len(relPath))
+			if accounted > remainingLinkBytes {
+				return true, archivePathError("symlink entries exceed the total link limit")
+			}
+			remainingLinkBytes -= accounted
+			if err := validateLinkTarget(header.Linkname); err != nil {
+				return true, err
+			}
+			pending = append(pending, pendingLink{path: stripped, target: header.Linkname})
+		case tar.TypeLink:
+			if err := extractTarHardLink(root, relPath, header.Linkname, topDir, extracted, budget); err != nil {
+				return true, err
+			}
+			extracted[filepath.Clean(relPath)] = struct{}{}
+		case tar.TypeDir, tar.TypeReg, tar.TypeRegA:
+			isDir := header.Typeflag == tar.TypeDir
+			var mode *uint32
+			if header.Mode != 0 {
+				value := uint32(header.Mode)
+				mode = &value
+			}
+			if err := writeEntry(root, relPath, isDir, reader, mode, uint64(header.Size), budget); err != nil {
+				return true, err
+			}
+			if !isDir {
+				extracted[filepath.Clean(relPath)] = struct{}{}
+			}
+		default:
+			return true, archivePathError("unsupported tar entry type at %q", rawName)
+		}
+		return false, nil
+	})
+	if err != nil {
+		return err
+	}
+	return createQueuedLinks(destDir, pending)
+}
+
+func extractTarHardLink(root *os.Root, outRel, targetName, topDir string, extracted map[string]struct{}, budget *outputBudget) error {
+	if err := validateLinkTarget(targetName); err != nil {
+		return err
+	}
+	normalizedTarget := strings.ReplaceAll(targetName, "\\", "/")
+	var candidateRel string
+	if targetRel, ok := ParseEntryRelPath(normalizedTarget); ok {
+		if mapped, keep := stripCommonTopDir(targetRel, topDir); keep {
+			if clean, err := validateArchiveRelPath(mapped); err == nil {
+				candidateRel = clean
+			}
+		}
+	}
+	if candidateRel == "" {
+		joined := filepath.Clean(filepath.Join(filepath.Dir(outRel), filepath.FromSlash(normalizedTarget)))
+		clean, err := validateArchiveRelPath(filepath.ToSlash(joined))
+		if err != nil {
+			return archivePathError("hard link target is unsafe")
+		}
+		candidateRel = clean
+	}
+	if _, ok := extracted[filepath.Clean(candidateRel)]; !ok {
+		return archivePathError("hard link target is unsafe or was not extracted earlier in the archive")
+	}
+	if parent := filepath.Dir(outRel); parent != "." {
+		if err := root.MkdirAll(parent, 0o755); err != nil {
+			return archiveError(err)
+		}
+	}
+	if err := root.Link(candidateRel, outRel); err != nil {
+		info, statErr := root.Stat(candidateRel)
+		if statErr != nil {
+			return archiveError(statErr)
+		}
+		source, openErr := root.Open(candidateRel)
+		if openErr != nil {
+			return archiveError(openErr)
+		}
+		defer func() { _ = source.Close() }()
+		return writeEntry(root, outRel, false, source, nil, uint64(info.Size()), budget)
+	}
+	return nil
+}

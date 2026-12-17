@@ -10,6 +10,7 @@ export default defineConfig({
   },
   test: {
     environment: "jsdom",
+    setupFiles: ["./vitest.setup.ts"],
     include: ["src/**/*.test.ts"],
     // Collects `if (import.meta.vitest)` blocks inside source files as tests.
     includeSource: ["src/**/*.ts"],

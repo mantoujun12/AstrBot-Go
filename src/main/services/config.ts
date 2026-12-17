@@ -1,9 +1,46 @@
-import { invoke } from "@tauri-apps/api/core";
 import type {
   LanguagePreference,
   ReduceMotionPreference,
   ThemePreference,
 } from "../types/launcher";
+import {
+  IsLinux,
+  SaveAllowLocalDnsProbe,
+  SaveAutoCheckLauncherUpdate,
+  SaveAutoUpdateLauncher,
+  SaveAutostartMinimizeToTray,
+  SaveCheckComponentUpdate,
+  SaveCheckInstanceUpdate,
+  SaveCloseToTray,
+  SaveCommandPaletteEnabled,
+  SaveGitHubProxy,
+  SaveIgnoreExternalPath,
+  SaveIgnoredLauncherVersion,
+  SaveLanguagePreference,
+  SaveLockCheckExtensionWhitelist,
+  SaveNodejsMirror,
+  SaveNotificationAlertsEnabled,
+  SaveNotificationCompletionsEnabled,
+  SaveNotificationsEnabled,
+  SaveNpmRegistry,
+  SavePersistInstanceState,
+  SavePypiMirror,
+  SaveProxy,
+  SavePythonMirror,
+  SaveReduceMotionPreference,
+  SaveThemePreference,
+  SaveUseShortInstanceId,
+  SaveUseUvForDeps,
+  SaveUvMirror,
+} from "../../bindings/github.com/mantoujun12/AstrBot-Go/internal/launcher/service/configservice.js";
+import {
+  ReduceMotionPreference as BackendReduceMotionPreference,
+  ThemePreference as BackendThemePreference,
+} from "../../bindings/github.com/mantoujun12/AstrBot-Go/internal/launcher/config/models.js";
+
+// The backend prefers binding enums, while the domain keeps string unions,
+// so preference arguments cross the one boundary that is allowed to adapt
+// them.
 
 export interface ProxySettings {
   proxyUrl: string;
@@ -14,159 +51,153 @@ export interface ProxySettings {
 }
 
 export function saveGitHubProxy(githubProxy: string): Promise<void> {
-  return invoke("save_github_proxy", { githubProxy });
+  return SaveGitHubProxy(githubProxy);
 }
 
 export function saveProxy(input: ProxySettings): Promise<void> {
-  return invoke("save_proxy", {
-    proxyUrl: input.proxyUrl,
-    proxyPort: input.proxyPort,
-    proxyUsername: input.proxyUsername,
-    proxyPassword: input.proxyPassword,
-    clearProxyPassword: input.clearProxyPassword ?? false,
-  });
+  return SaveProxy(
+    input.proxyUrl,
+    input.proxyPort,
+    input.proxyUsername,
+    input.proxyPassword,
+    input.clearProxyPassword ?? false,
+  );
 }
 
 export function savePypiMirror(pypiMirror: string): Promise<void> {
-  return invoke("save_pypi_mirror", { pypiMirror });
-}
-
-export function saveNodejsMirror(nodejsMirror: string): Promise<void> {
-  return invoke("save_nodejs_mirror", { nodejsMirror });
-}
-
-export function saveNpmRegistry(npmRegistry: string): Promise<void> {
-  return invoke("save_npm_registry", { npmRegistry });
+  return SavePypiMirror(pypiMirror);
 }
 
 export function saveUseUvForDeps(useUvForDeps: boolean): Promise<void> {
-  return invoke("save_use_uv_for_deps", { useUvForDeps });
-}
-
-export function saveCloseToTray(closeToTray: boolean): Promise<void> {
-  return invoke("save_close_to_tray", { closeToTray });
-}
-
-export function saveAutostartMinimizeToTray(
-  autostartMinimizeToTray: boolean,
-): Promise<void> {
-  return invoke("save_autostart_minimize_to_tray", { autostartMinimizeToTray });
-}
-
-export function saveCheckInstanceUpdate(
-  checkInstanceUpdate: boolean,
-): Promise<void> {
-  return invoke("save_check_instance_update", { checkInstanceUpdate });
-}
-
-export function saveCheckComponentUpdate(
-  checkComponentUpdate: boolean,
-): Promise<void> {
-  return invoke("save_check_component_update", { checkComponentUpdate });
-}
-
-export function saveAutoCheckLauncherUpdate(
-  autoCheckLauncherUpdate: boolean,
-): Promise<void> {
-  return invoke("save_auto_check_launcher_update", {
-    autoCheckLauncherUpdate,
-  });
-}
-
-export function saveAutoUpdateLauncher(
-  autoUpdateLauncher: boolean,
-): Promise<void> {
-  return invoke("save_auto_update_launcher", { autoUpdateLauncher });
-}
-
-export function savePersistInstanceState(
-  persistInstanceState: boolean,
-): Promise<void> {
-  return invoke("save_persist_instance_state", { persistInstanceState });
-}
-
-export function saveNotificationsEnabled(
-  notificationsEnabled: boolean,
-): Promise<void> {
-  return invoke("save_notifications_enabled", { notificationsEnabled });
-}
-
-export function saveNotificationAlertsEnabled(
-  notificationAlertsEnabled: boolean,
-): Promise<void> {
-  return invoke("save_notification_alerts_enabled", {
-    notificationAlertsEnabled,
-  });
-}
-
-export function saveNotificationCompletionsEnabled(
-  notificationCompletionsEnabled: boolean,
-): Promise<void> {
-  return invoke("save_notification_completions_enabled", {
-    notificationCompletionsEnabled,
-  });
-}
-
-export function saveIgnoreExternalPath(ignoreExternalPath: boolean): Promise<void> {
-  return invoke("save_ignore_external_path", { ignoreExternalPath });
-}
-
-export function saveUseShortInstanceId(useShortInstanceId: boolean): Promise<void> {
-  return invoke("save_use_short_instance_id", { useShortInstanceId });
-}
-
-export function saveLockCheckExtensionWhitelist(
-  lockCheckExtensionWhitelist: boolean,
-): Promise<void> {
-  return invoke("save_lock_check_extension_whitelist", {
-    lockCheckExtensionWhitelist,
-  });
-}
-
-export function saveCommandPaletteEnabled(
-  commandPaletteEnabled: boolean,
-): Promise<void> {
-  return invoke("save_command_palette_enabled", { commandPaletteEnabled });
-}
-
-export function saveIgnoredLauncherVersion(
-  ignoredLauncherVersion: string,
-): Promise<void> {
-  return invoke("save_ignored_launcher_version", { ignoredLauncherVersion });
-}
-
-export function saveThemePreference(
-  themePreference: ThemePreference,
-): Promise<void> {
-  return invoke("save_theme_preference", { themePreference });
+  return SaveUseUvForDeps(useUvForDeps);
 }
 
 export function saveLanguagePreference(
   languagePreference: LanguagePreference,
 ): Promise<void> {
-  return invoke("save_language_preference", { languagePreference });
+  return SaveLanguagePreference(languagePreference);
+}
+
+export function saveNodejsMirror(nodejsMirror: string): Promise<void> {
+  return SaveNodejsMirror(nodejsMirror);
+}
+
+export function saveNpmRegistry(npmRegistry: string): Promise<void> {
+  return SaveNpmRegistry(npmRegistry);
+}
+
+export function saveCloseToTray(closeToTray: boolean): Promise<void> {
+  return SaveCloseToTray(closeToTray);
+}
+
+export function saveAutostartMinimizeToTray(
+  autostartMinimizeToTray: boolean,
+): Promise<void> {
+  return SaveAutostartMinimizeToTray(autostartMinimizeToTray);
+}
+
+export function saveCheckInstanceUpdate(
+  checkInstanceUpdate: boolean,
+): Promise<void> {
+  return SaveCheckInstanceUpdate(checkInstanceUpdate);
+}
+
+export function saveCheckComponentUpdate(
+  checkComponentUpdate: boolean,
+): Promise<void> {
+  return SaveCheckComponentUpdate(checkComponentUpdate);
+}
+
+export function saveAutoCheckLauncherUpdate(
+  autoCheckLauncherUpdate: boolean,
+): Promise<void> {
+  return SaveAutoCheckLauncherUpdate(autoCheckLauncherUpdate);
+}
+
+export function saveAutoUpdateLauncher(
+  autoUpdateLauncher: boolean,
+): Promise<void> {
+  return SaveAutoUpdateLauncher(autoUpdateLauncher);
+}
+
+export function savePersistInstanceState(
+  persistInstanceState: boolean,
+): Promise<void> {
+  return SavePersistInstanceState(persistInstanceState);
+}
+
+export function saveNotificationsEnabled(
+  notificationsEnabled: boolean,
+): Promise<void> {
+  return SaveNotificationsEnabled(notificationsEnabled);
+}
+
+export function saveNotificationAlertsEnabled(
+  notificationAlertsEnabled: boolean,
+): Promise<void> {
+  return SaveNotificationAlertsEnabled(notificationAlertsEnabled);
+}
+
+export function saveNotificationCompletionsEnabled(
+  notificationCompletionsEnabled: boolean,
+): Promise<void> {
+  return SaveNotificationCompletionsEnabled(notificationCompletionsEnabled);
+}
+
+export function saveIgnoreExternalPath(ignoreExternalPath: boolean): Promise<void> {
+  return SaveIgnoreExternalPath(ignoreExternalPath);
+}
+
+export function saveUseShortInstanceId(useShortInstanceId: boolean): Promise<void> {
+  return SaveUseShortInstanceId(useShortInstanceId);
+}
+
+export function saveLockCheckExtensionWhitelist(
+  lockCheckExtensionWhitelist: boolean,
+): Promise<void> {
+  return SaveLockCheckExtensionWhitelist(lockCheckExtensionWhitelist);
+}
+
+export function saveCommandPaletteEnabled(
+  commandPaletteEnabled: boolean,
+): Promise<void> {
+  return SaveCommandPaletteEnabled(commandPaletteEnabled);
+}
+
+export function saveIgnoredLauncherVersion(
+  ignoredLauncherVersion: string,
+): Promise<void> {
+  return SaveIgnoredLauncherVersion(ignoredLauncherVersion);
+}
+
+export function saveThemePreference(
+  themePreference: ThemePreference,
+): Promise<void> {
+  return SaveThemePreference(themePreference as BackendThemePreference);
 }
 
 export function saveReduceMotionPreference(
   reduceMotionPreference: ReduceMotionPreference,
 ): Promise<void> {
-  return invoke("save_reduce_motion_preference", { reduceMotionPreference });
+  return SaveReduceMotionPreference(
+    reduceMotionPreference as BackendReduceMotionPreference,
+  );
 }
 
 export function savePythonMirror(pythonMirror: string): Promise<void> {
-  return invoke("save_python_mirror", { pythonMirror });
+  return SavePythonMirror(pythonMirror);
 }
 
 export function saveAllowLocalDnsProbe(
   allowLocalDnsProbe: boolean,
 ): Promise<void> {
-  return invoke("save_allow_local_dns_probe", { allowLocalDnsProbe });
+  return SaveAllowLocalDnsProbe(allowLocalDnsProbe);
 }
 
 export function saveUvMirror(uvMirror: string): Promise<void> {
-  return invoke("save_uv_mirror", { uvMirror });
+  return SaveUvMirror(uvMirror);
 }
 
 export function isLinux(): Promise<boolean> {
-  return invoke<boolean>("is_linux");
+  return IsLinux();
 }

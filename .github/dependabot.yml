@@ -20,26 +20,7 @@ updates:
           - "minor"
           - "patch"
 
-  - package-ecosystem: "cargo"
-    directory: "/src-tauri"
-    schedule:
-      interval: "weekly"
-      day: "saturday"
-      time: "12:00"
-      timezone: "Asia/Shanghai"
-    open-pull-requests-limit: 5
-    commit-message:
-      prefix: "chore"
-      include: "scope"
-    groups:
-      rust-minor-patch:
-        patterns:
-          - "*"
-        update-types:
-          - "minor"
-          - "patch"
-
-  - package-ecosystem: "github-actions"
+  - package-ecosystem: "gomod"
     directory: "/"
     schedule:
       interval: "weekly"
@@ -51,9 +32,10 @@ updates:
       prefix: "chore"
       include: "scope"
     groups:
-      actions-minor-patch:
+      go-minor-patch:
         patterns:
           - "*"
         update-types:
           - "minor"
           - "patch"
+

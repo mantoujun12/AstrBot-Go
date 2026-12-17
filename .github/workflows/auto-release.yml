@@ -1,15 +1,26 @@
 # Auto Release / 自动发行
 #
 # Triggers / 触发条件
-# - Push to main when paths match: src/**, public/**, src-tauri/**, package.json, pnpm-lock.yaml,
+# - Push to main when paths match: .github/workflows/auto-release.yml, main.go, internal/**,
+#   build/**, scripts/**, src/**, public/**, package.json, pnpm-lock.yaml, go.mod, go.sum,
 #   vite.config.ts, index.html, tsconfig*.json, changelogs/**.
 #   推送到 main，且改动命中上述路径时触发。
 # - Manual workflow_dispatch from main.
 #   在 main 上手动执行 workflow_dispatch。
+# - This workflow only publishes main-line Wails v3 releases (v1.x.y). Legacy Tauri v0.7.x
+#   releases use .github/workflows/legacy-release.yml on the legacy branch.
+#   本工作流只发布 main 的 Wails v3 版本线（v1.x.y）；legacy Tauri v0.7.x 版本由 legacy 分支上的
+#   legacy-release.yml 发布。
 #
 # Release gate / 发布闸门
-# - package.json and src-tauri/tauri.conf.json versions must match.
-#   package.json 与 src-tauri/tauri.conf.json 的版本号必须一致。
+# - package.json must use the main v1.x.y channel, and every embedded version must agree:
+#   build/config.yml, build/windows/info.json, build/windows/nsis/wails_tools.nsh,
+#   build/linux/nfpm/nfpm.yaml, build/darwin/Info.plist, build/windows/wails.exe.manifest, and the
+#   updater, diagnostics, dashboard user-agent, and net user-agent constants in internal/launcher/.
+#   package.json 必须使用 main 的 v1.x.y 版本线，且所有内嵌版本号必须一致：build/config.yml、
+#   build/windows/info.json、build/windows/nsis/wails_tools.nsh、build/linux/nfpm/nfpm.yaml、
+#   build/darwin/Info.plist、build/windows/wails.exe.manifest，以及 internal/launcher/ 中的更新、
+#   诊断、dashboard user-agent 与 net user-agent 常量。
 # - changelogs/v<version>.md must exist with at least one real list entry.
 #   changelogs/v<版本号>.md 必须存在且至少包含一条实际列表条目。
 # - A version file left in the legacy changelog/ directory fails the job with a rebase instruction.
@@ -22,19 +33,27 @@
 # 版本不一致或版本文件仍位于旧目录会直接失败；缺少 changelog 或 tag 已存在时跳过构建。
 #
 # Build matrix / 构建矩阵
-# - Five platforms are built in parallel: Windows x64, Windows ARM64, Linux x64, macOS Apple
-#   Silicon, and macOS Intel. Each platform uploads its bundles as installers-<platform>.
-#   Windows platforms additionally upload a portable zip (main executable only) as
-#   installers-windows-<x64|arm64>; it is not used for the updater manifest.
-#   并行构建五个平台：Windows x64、Windows ARM64、Linux x64、macOS Apple Silicon 与 macOS Intel；
-#   每个平台把构建产物上传为 installers-<平台>。Windows 平台额外上传一个便携版 zip
-#   （仅含主程序 exe），该 zip 不用于更新清单。
-# - The release carries one latest.json updater manifest with every built platform, keyed by
-#   Tauri updater targets: windows-x86_64-nsis, windows-x86_64-msi, windows-aarch64-nsis,
-#   windows-aarch64-msi, linux-x86_64, darwin-aarch64, and darwin-x86_64.
-#   Release 附带唯一的 latest.json 更新清单，按 Tauri Updater 的目标标识列出所有已构建平台：
-#   windows-x86_64-nsis、windows-x86_64-msi、windows-aarch64-nsis、windows-aarch64-msi、
-#   linux-x86_64、darwin-aarch64 与 darwin-x86_64。
+# - Five platforms are built in parallel with the pinned Wails v3 CLI: Windows x64, Windows ARM64,
+#   Linux x64, macOS Apple Silicon, and macOS Intel. Each platform uploads its release files as
+#   installers-<platform>.
+#   并行使用固定版本的 Wails v3 CLI 构建五个平台：Windows x64、Windows ARM64、Linux x64、
+#   macOS Apple Silicon 与 macOS Intel；每个平台把发布文件上传为 installers-<平台>。
+# - Windows releases carry the NSIS setup exe, MSI, portable zip (main executable plus portable.txt),
+#   and the raw executable used by the portable updater. Linux releases carry the AppImage and deb;
+#   macOS releases carry the DMG and the updater app tar.gz.
+#   Windows 发布包含 NSIS 安装程序、MSI、便携版 zip（主程序 exe 与 portable.txt）以及便携更新使用的
+#   原始 exe；Linux 发布包含 AppImage 与 deb；macOS 发布包含 DMG 与更新用 app tar.gz。
+# - The release carries two Wails-signed updater manifests. latest.json has one artifact per
+#   platform/arch: raw Windows exe for windows/amd64 and windows/arm64, Linux AppImage for
+#   linux/amd64, and macOS app tar.gz for darwin/arm64 and darwin/amd64. windows-installers.json
+#   lists the NSIS setup exe for windows/amd64 and windows/arm64 for the installed-app custom
+#   update flow. Both manifests are generated with `wails3 updater manifest` and verified with
+#   `wails3 updater verify` before upload.
+#   Release 附带两个由 Wails 签名的更新清单：latest.json 按平台/架构各列一个产物，包括
+#   windows/amd64 与 windows/arm64 的原始 Windows exe、linux/amd64 的 AppImage，以及
+#   darwin/arm64 与 darwin/amd64 的 macOS app tar.gz；windows-installers.json 列出
+#   windows/amd64 与 windows/arm64 的 NSIS 安装程序，供已安装版本的自定义更新流程使用。
+#   两个清单都用 `wails3 updater manifest` 生成，并在上传前用 `wails3 updater verify` 校验。
 # - macOS bundles are unsigned and unnotarized unless Apple signing secrets are configured, so
 #   users must bypass Gatekeeper manually.
 #   未配置 Apple 签名密钥时，macOS 安装包不带签名与公证，用户需要手动绕过 Gatekeeper。
@@ -43,9 +62,17 @@
 # - Third-party actions are pinned to full commit SHAs; update pins deliberately.
 #   第三方 action 固定到完整 commit SHA，升级时需人工审核。
 # - The prepare and build jobs have read-only contents permission and do not persist checkout
-#   credentials. The publish job has contents: write and never runs repository build code.
-#   准备与构建任务只有 contents 只读权限，且不保留 checkout 凭据；
-#   发布任务拥有 contents: write 权限，但不执行仓库构建代码。
+#   credentials. The publish job has contents: write, never checks out the repository or runs its
+#   build code, and only installs the pinned Wails CLI to sign and verify updater manifests.
+#   准备与构建任务只有 contents 只读权限，且不保留 checkout 凭据；发布任务拥有 contents: write 权限，
+#   不检出仓库也不执行仓库构建代码，只安装固定版本的 Wails CLI 用于签名和校验更新清单。
+# - The Wails updater public key is embedded into build artifacts through
+#   secrets.WAILS_UPDATER_PUBLIC_KEY. The matching private key is passed only to the
+#   publish job through secrets.WAILS_UPDATER_PRIVATE_KEY. Generate them with
+#   `wails3 updater genkey`; keep the private key in the secret store only.
+#   Wails 更新公钥通过 secrets.WAILS_UPDATER_PUBLIC_KEY 嵌入构建产物，对应私钥只通过
+#   secrets.WAILS_UPDATER_PRIVATE_KEY 传给发布签名任务；使用 `wails3 updater genkey` 生成，
+#   私钥只保存在密钥库中。
 # - Immediately before publishing, the tag is re-checked and created atomically so a concurrent
 #   tag cannot make the release describe a different commit.
 #   发布前会再次校验 tag，并以原子方式创建，避免并发改动导致 Release 与源码不一致。
@@ -58,34 +85,29 @@
 #    开发过程中，面向用户的改动写入 changelogs/unreleased.md 的“新增”“变更”“弃用”“移除”“修复”“安全”分节。
 #    条目应简短；每个 PR 只产生一条逻辑条目（一条英文条目和对应的中文条目），不要按分节拆成多条。
 #    开发期间不添加 PR 链接，统一在发版 PR 中补齐。
-# 2. When ready to release, create a version update pull request that:
-#    - bumps package.json, src-tauri/Cargo.toml, and src-tauri/tauri.conf.json to the release version;
-#    - updates src-tauri/Cargo.lock by running cargo check in src-tauri/;
-#    - renames changelogs/unreleased.md to changelogs/v<version>.md;
-#    - annotates every entry with its source pull request as a full Markdown link, using
-#      `([#8](https://github.com/mantoujun12/astrbot-go/pull/8))` for English entries and
-#      `（[#8](https://github.com/mantoujun12/astrbot-go/pull/8)）` for Chinese entries;
-#    - recreates an empty changelogs/unreleased.md for the next cycle;
-#    - rebases onto the latest main before merging and moves concurrent unreleased entries into
-#      the new draft.
-#    准备发版时创建版本更新 PR：将 package.json、src-tauri/Cargo.toml、src-tauri/tauri.conf.json 改到发布版本；
-#    在 src-tauri/ 下运行 cargo check 更新 src-tauri/Cargo.lock；把 changelogs/unreleased.md 改名为 changelogs/v<版本号>.md，
-#    并为每条条目补上来源 PR 的完整 Markdown 链接（英文用半角括号，中文用全角括号）；
-#    并新建空的 changelogs/unreleased.md 供下一轮使用。
-#    合并前先变基到最新 main，并把并发新增的条目移到新的 changelogs/unreleased.md，留到下一轮发布。
+# 2. When ready to release, dispatch .github/workflows/bump-version.yml with the version and target
+#    (main or legacy). It validates the channel and updates every embedded version, renames
+#    changelogs/unreleased.md to changelogs/v<version>.md, and recreates an empty draft in a release
+#    pull request. Annotate every entry with its source pull request as a full Markdown link, using
+#    `([#8](https://github.com/mantoujun12/astrbot-go/pull/8))` for English entries and
+#    `（[#8](https://github.com/mantoujun12/astrbot-go/pull/8)）` for Chinese entries; rebase onto the
+#    latest target branch before merging and move concurrent unreleased entries into the new draft.
+#    准备发版时通过 .github/workflows/bump-version.yml 输入版本号与目标分支（main 或 legacy），
+#    校验版本线并更新所有内嵌版本号，在版本更新 PR 中把 changelogs/unreleased.md 改名为
+#    changelogs/v<版本号>.md 并新建空的 changelogs/unreleased.md 供下一轮使用；为每条条目补上来源 PR 的
+#    完整 Markdown 链接（英文用半角括号，中文用全角括号）；合并前变基到最新目标分支，并把并发新增的条目
+#    移到新的 changelogs/unreleased.md，留到下一轮发布。
 # 3. Merge the version update pull request into main. A read-only prepare job resolves the release
-#    metadata, then the build matrix produces the Windows x64, Windows ARM64, Linux x64, macOS Apple
-#    Silicon, and macOS Intel installers in parallel. A separate job with write access creates the
-#    GitHub Release, uploads every installer, and generates a single multi-platform latest.json
-#    updater manifest before publishing the release last.
+#    metadata, then the build matrix produces the five platforms in parallel. A separate job with write
+#    access creates the GitHub Release, uploads every artifact, generates and verifies both signed
+#    updater manifests, and publishes the release last.
 #    The release body shows changelogs/v<version>.md first, then GitHub's auto-generated release notes
 #    (the same content as the "Generate release notes" button), separated by a horizontal rule.
 #    Build failures are retried 2 times (3 attempts total); release note generation, release creation,
 #    asset upload, and publishing are retried up to 3 times. If note generation still fails, the
 #    release is published with the changelog only.
-#    合入 main 后，只读的准备任务先解析发布元数据，构建矩阵随后并行产出 Windows x64、Windows ARM64、
-#    Linux x64、macOS Apple Silicon 与 macOS Intel 安装包；拥有写权限的独立任务创建 GitHub Release，
-#    上传全部安装包，并在最后发布前生成唯一的跨平台 latest.json 更新清单。
+#    合入 main 后，只读的准备任务先解析发布元数据，构建矩阵随后并行产出五个平台的产物；拥有写权限的
+#    独立任务创建 GitHub Release，上传全部产物，生成并校验两个已签名更新清单，最后发布 Release。
 #    Release 说明先展示 changelogs/v<版本号>.md 的内容，再附上 GitHub 自动生成的发布说明
 #    （与“生成 release notes”按钮一致），两者以分隔线隔开。
 #    构建失败自动重试 2 次（共 3 次尝试），说明生成、Release 创建、安装包上传与发布最多重试 3 次；
@@ -94,8 +116,8 @@
 #    发版后继续开发，新的 changelogs/unreleased.md 已准备好记录下一轮改动。
 #
 # References / 参考
-# - tauri-action: https://github.com/tauri-apps/tauri-action
-# - pnpm/setup: https://github.com/pnpm/setup
+# - Wails v3: https://github.com/wailsapp/wails
+# - pnpm/action-setup: https://github.com/pnpm/action-setup
 # - Semantic Versioning: https://semver.org/
 # - Keep a Changelog: https://keepachangelog.com/
 # - GitHub Actions workflow syntax: https://docs.github.com/actions/reference/workflows-and-actions/workflow-syntax
@@ -107,11 +129,16 @@ on:
     branches: [main]
     paths:
       - ".github/workflows/auto-release.yml"
+      - "main.go"
+      - "internal/**"
+      - "build/**"
+      - "scripts/**"
       - "src/**"
       - "public/**"
-      - "src-tauri/**"
       - "package.json"
       - "pnpm-lock.yaml"
+      - "go.mod"
+      - "go.sum"
       - "vite.config.ts"
       - "index.html"
       - "tsconfig*.json"
@@ -145,18 +172,109 @@ jobs:
       - name: Resolve release metadata
         id: meta
         uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9
+        env:
+          WAILS_UPDATER_PUBLIC_KEY: ${{ secrets.WAILS_UPDATER_PUBLIC_KEY }}
         with:
           script: |
             const fs = require("fs");
 
-            const tauri = JSON.parse(fs.readFileSync("src-tauri/tauri.conf.json", "utf8"));
+            if (!process.env.WAILS_UPDATER_PUBLIC_KEY) {
+              core.setFailed("缺少 WAILS_UPDATER_PUBLIC_KEY，无法为发布产物配置更新签名校验");
+              return;
+            }
+
             const pkg = JSON.parse(fs.readFileSync("package.json", "utf8"));
-            const version = tauri.version;
+            const version = pkg.version;
+
+            if (!version) {
+              core.setFailed("package.json 缺少 version 字段");
+              return;
+            }
+
+            if (!/^1\.\d+\.\d+$/.test(version)) {
+              core.setFailed(`main 发布仅支持 v1.x.y 版本（v1.0.0 版本线），当前 package.json 版本为 ${version}`);
+              return;
+            }
 
             core.setOutput("version", version);
 
-            if (pkg.version !== version) {
-              core.setFailed(`package.json (${pkg.version}) 与 tauri.conf.json (${version}) 版本不一致`);
+            // All build metadata files must agree with package.json before a tag
+            // can be released.
+            const mismatches = [];
+            const expectVersion = (label, actual) => {
+              if (actual !== version) {
+                mismatches.push(`${label} (${actual ?? "缺失"})`);
+              }
+            };
+
+            const configLines = fs.readFileSync("build/config.yml", "utf8").split(/\r?\n/);
+            let inInfo = false;
+            let configVersion = null;
+            for (const line of configLines) {
+              if (/^\s*(?:#|$)/.test(line)) continue;
+              if (!inInfo) {
+                if (/^info:\s*$/.test(line)) inInfo = true;
+                continue;
+              }
+              if (/^\S/.test(line)) break;
+              const match = line.match(/^\s+version:\s*["']?([^"'#\s]+)["']?/);
+              if (match) {
+                configVersion = match[1];
+                break;
+              }
+            }
+            expectVersion("build/config.yml", configVersion);
+
+            const winInfo = JSON.parse(fs.readFileSync("build/windows/info.json", "utf8"));
+            expectVersion("build/windows/info.json fixed.file_version", winInfo.fixed?.file_version);
+            expectVersion("build/windows/info.json fixed.product_version", winInfo.fixed?.product_version);
+            for (const [locale, values] of Object.entries(winInfo.info || {})) {
+              expectVersion(`build/windows/info.json ${locale}.FileVersion`, values?.FileVersion);
+              expectVersion(`build/windows/info.json ${locale}.ProductVersion`, values?.ProductVersion);
+            }
+
+            const plist = fs.readFileSync("build/darwin/Info.plist", "utf8");
+            const plistValue = (key) => {
+              const match = plist.match(
+                new RegExp(`<key>${key}</key>\\s*<string>([^<]*)</string>`)
+              );
+              return match ? match[1].trim() : null;
+            };
+            expectVersion("build/darwin/Info.plist CFBundleShortVersionString", plistValue("CFBundleShortVersionString"));
+            expectVersion("build/darwin/Info.plist CFBundleVersion", plistValue("CFBundleVersion"));
+
+            const nfpm = fs.readFileSync("build/linux/nfpm/nfpm.yaml", "utf8");
+            const nfpmVersion = nfpm.match(/^version:\s*["']?([^"'#\s]+)["']?/m)?.[1] ?? null;
+            expectVersion("build/linux/nfpm/nfpm.yaml", nfpmVersion);
+
+            const nsis = fs.readFileSync("build/windows/nsis/wails_tools.nsh", "utf8");
+            const nsisVersion = nsis.match(/!define\s+INFO_PRODUCTVERSION\s+"([^"]+)"/)?.[1] ?? null;
+            expectVersion("build/windows/nsis/wails_tools.nsh", nsisVersion);
+
+            const winManifest = fs.readFileSync("build/windows/wails.exe.manifest", "utf8");
+            const winManifestVersion = winManifest.match(
+              /<assemblyIdentity\b[^>]*\bname="com\.github\.mantoujun12\.astrbot-go"[^>]*\bversion="([^"]+)"/
+            )?.[1] ?? null;
+            expectVersion("build/windows/wails.exe.manifest", winManifestVersion);
+
+            const updaterGo = fs.readFileSync("internal/launcher/updater/updater.go", "utf8");
+            const updaterVersion = updaterGo.match(/^var Version = "([^"]+)"/m)?.[1] ?? null;
+            expectVersion("internal/launcher/updater/updater.go", updaterVersion);
+
+            const diagnosticsGo = fs.readFileSync("internal/launcher/diagnostics/diagnostics.go", "utf8");
+            const diagnosticsVersion = diagnosticsGo.match(/AppVersion:\s*"([^"]+)"/)?.[1] ?? null;
+            expectVersion("internal/launcher/diagnostics/diagnostics.go", diagnosticsVersion);
+
+            const chatGo = fs.readFileSync("internal/launcher/dashboard/chat.go", "utf8");
+            const chatVersion = chatGo.match(/userAgent\s*=\s*"astrbot-go\/([^"\s]+)/)?.[1] ?? null;
+            expectVersion("internal/launcher/dashboard/chat.go", chatVersion);
+
+            const netClientGo = fs.readFileSync("internal/launcher/net/client.go", "utf8");
+            const netClientVersion = netClientGo.match(/const UserAgent = "astrbot-go\/([^"\s]+)/)?.[1] ?? null;
+            expectVersion("internal/launcher/net/client.go", netClientVersion);
+
+            if (mismatches.length > 0) {
+              core.setFailed(`package.json (${version}) 与以下版本来源不一致：${mismatches.join("、")}`);
               return;
             }
 
@@ -245,6 +363,9 @@ jobs:
     timeout-minutes: 90
     permissions:
       contents: read
+    env:
+      VERSION: ${{ needs.prepare.outputs.version }}
+      ASTRBOT_UPDATER_PUBLIC_KEY: ${{ secrets.WAILS_UPDATER_PUBLIC_KEY }}
     strategy:
       fail-fast: false
       matrix:
@@ -252,108 +373,177 @@ jobs:
           - platform: windows-x64
             os: windows-latest
             artifact: installers-windows-x64
-            rust_targets: x86_64-pc-windows-msvc
-            args: "--target x86_64-pc-windows-msvc --bundles nsis,msi"
-            bundle_paths: |
-              src-tauri/target/**/release/bundle/nsis/*
-              src-tauri/target/**/release/bundle/msi/*
-              src-tauri/target/**/release/portable/*.zip
+            goarch: amd64
+            arch: x64
           - platform: windows-arm64
             os: windows-11-arm
             artifact: installers-windows-arm64
-            rust_targets: aarch64-pc-windows-msvc
-            args: "--target aarch64-pc-windows-msvc --bundles nsis,msi"
-            bundle_paths: |
-              src-tauri/target/**/release/bundle/nsis/*
-              src-tauri/target/**/release/bundle/msi/*
-              src-tauri/target/**/release/portable/*.zip
+            goarch: arm64
+            arch: arm64
           - platform: linux-x64
-            os: ubuntu-22.04
+            os: ubuntu-24.04
             artifact: installers-linux-x64
-            rust_targets: ""
-            args: "--bundles appimage,deb"
-            bundle_paths: |
-              src-tauri/target/**/release/bundle/appimage/*
-              src-tauri/target/**/release/bundle/deb/*
+            goarch: amd64
           - platform: macos-arm64
             os: macos-15
             artifact: installers-macos-arm64
-            rust_targets: aarch64-apple-darwin
-            args: "--target aarch64-apple-darwin --bundles app,dmg"
-            bundle_paths: |
-              src-tauri/target/**/release/bundle/dmg/*
-              src-tauri/target/**/release/bundle/macos/*.tar.gz
-              src-tauri/target/**/release/bundle/macos/*.tar.gz.sig
+            goarch: arm64
           - platform: macos-x64
             os: macos-15-intel
             artifact: installers-macos-x64
-            rust_targets: x86_64-apple-darwin
-            args: "--target x86_64-apple-darwin --bundles app,dmg"
-            bundle_paths: |
-              src-tauri/target/**/release/bundle/dmg/*
-              src-tauri/target/**/release/bundle/macos/*.tar.gz
-              src-tauri/target/**/release/bundle/macos/*.tar.gz.sig
+            goarch: amd64
     steps:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
           persist-credentials: false
 
-      - name: Setup pnpm and Node
-        uses: pnpm/setup@731dfb6463bbd11c11fd0ee11fe00ed0e36d48a1 # v3.2.0
+      - name: Setup pnpm
+        uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
         with:
-          version: 12
-          runtime: node@24
-          cache: true
-          require-lockfile: true
+          version: 10
 
-      - name: Setup Rust
-        uses: dtolnay/rust-toolchain@b725eda525362e7cf34af9a7243cac1e3f01a7ec # stable
+      - name: Setup Node
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
-          toolchain: stable
-          targets: ${{ matrix.rust_targets }}
+          node-version: 24
+          cache: pnpm
 
-      - name: Cache Rust
-        uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+      - name: Install frontend dependencies
+        run: pnpm install --frozen-lockfile
+
+      - name: Setup Go
+        uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
-          workspaces: "./src-tauri -> target"
-          # Cross-target builds share the runner OS in the default key, so keep one cache per platform.
-          # 交叉编译时默认缓存键只包含运行器系统，这里按平台区分缓存。
-          key: ${{ matrix.platform }}
+          go-version-file: go.mod
+
+      - name: Install Wails CLI (Unix)
+        if: runner.os != 'Windows'
+        shell: bash
+        run: |
+          go install github.com/wailsapp/wails/v3/cmd/wails3@v3.1.0
+          echo "$(go env GOPATH)/bin" >> "$GITHUB_PATH"
+
+      - name: Install Wails CLI (Windows)
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          go install github.com/wailsapp/wails/v3/cmd/wails3@v3.1.0
+          if ($LASTEXITCODE -ne 0) { throw "wails3 install failed" }
+          Add-Content -Path $env:GITHUB_PATH -Value (Join-Path (go env GOPATH) "bin")
 
       - name: Install Linux dependencies
         if: runner.os == 'Linux'
         run: |
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends \
-            libwebkit2gtk-4.1-dev \
-            libayatana-appindicator3-dev \
-            librsvg2-dev \
-            patchelf \
-            libxdo-dev \
             build-essential \
-            libssl-dev \
-            file \
-            wget
+            pkg-config \
+            libgtk-4-dev \
+            libwebkitgtk-6.0-dev \
+            wget \
+            file
 
-      - name: Build installers
-        uses: tauri-apps/tauri-action@1deb371b0cd8bd54025b384f1cd735e725c4060f # v1.0.0
-        env:
-          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
-          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
-        with:
-          retryAttempts: 2
-          args: ${{ matrix.args }}
-
-      - name: Build portable zip
+      - name: Install NSIS
         if: runner.os == 'Windows'
-        run: pwsh -NoProfile -ExecutionPolicy Bypass -File scripts/portable.ps1 -SkipBuild -Target ${{ matrix.rust_targets }}
+        shell: pwsh
+        run: |
+          if (-not (Get-Command makensis -ErrorAction SilentlyContinue)) {
+            $nsisDir = $null
+            foreach ($candidate in @("C:\Program Files (x86)\NSIS", "C:\Program Files\NSIS")) {
+              if (Test-Path (Join-Path $candidate "makensis.exe")) { $nsisDir = $candidate; break }
+            }
+            if (-not $nsisDir) {
+              choco install nsis --no-progress -y
+              foreach ($candidate in @("C:\Program Files (x86)\NSIS", "C:\Program Files\NSIS")) {
+                if (Test-Path (Join-Path $candidate "makensis.exe")) { $nsisDir = $candidate; break }
+              }
+            }
+            if (-not $nsisDir) { throw "makensis not found after installing NSIS" }
+            Add-Content -Path $env:GITHUB_ENV -Value "PATH=$nsisDir;$env:PATH"
+          }
+
+      - name: Build Windows release artifacts
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = "Stop"
+          function Invoke-WithRetry {
+            param([scriptblock]$Action, [string]$Label)
+            for ($attempt = 1; $attempt -le 3; $attempt++) {
+              & $Action
+              if ($LASTEXITCODE -eq 0) { return }
+              if ($attempt -eq 3) { throw "$Label failed after 3 attempts (exit code $LASTEXITCODE)" }
+              Write-Host "::warning::$Label failed (attempt $attempt), retrying"
+              Start-Sleep -Seconds ($attempt * 10)
+            }
+          }
+          Invoke-WithRetry { wails3 task windows:create:nsis:installer "ARCH=${{ matrix.goarch }}" } "NSIS build"
+          Invoke-WithRetry { wails3 task windows:create:msi:installer "ARCH=${{ matrix.goarch }}" } "MSI build"
+          pwsh -NoProfile -ExecutionPolicy Bypass -File scripts/portable.ps1 -SkipBuild -Arch ${{ matrix.goarch }} -Version $env:VERSION
+          if ($LASTEXITCODE -ne 0) { throw "Portable zip build failed" }
+          New-Item -ItemType Directory -Force dist | Out-Null
+          Copy-Item "bin/astrbot-go-${{ matrix.goarch }}-installer.exe" dist
+          Copy-Item "bin/astrbot-go-${{ matrix.goarch }}.msi" dist
+          Copy-Item "bin/portable/AstrBot-Go_${env:VERSION}_${{ matrix.arch }}_portable.zip" dist
+          Copy-Item "bin/astrbot-go.exe" "dist/AstrBot-Go_${env:VERSION}_windows_${{ matrix.goarch }}.exe"
+
+      - name: Build Linux release artifacts
+        if: runner.os == 'Linux'
+        shell: bash
+        run: |
+          set -euo pipefail
+          retry() {
+            local attempt
+            for attempt in 1 2 3; do
+              if "$@"; then
+                return 0
+              fi
+              if [ "${attempt}" -eq 3 ]; then
+                return 1
+              fi
+              echo "::warning::Wails 构建失败（第 ${attempt} 次），准备重试：$*"
+              sleep $((attempt * 10))
+            done
+          }
+          retry wails3 task linux:package ARCH=${{ matrix.goarch }}
+          mkdir -p dist
+          appimage=$(find bin -maxdepth 1 -type f -name 'astrbot-go-*.AppImage' | sort | head -n 1)
+          if [ -z "${appimage}" ]; then
+            echo "::error::AppImage build output not found"
+            exit 1
+          fi
+          cp "${appimage}" "dist/AstrBot-Go_${VERSION}_linux_${{ matrix.goarch }}.AppImage"
+          cp bin/astrbot-go.deb "dist/AstrBot-Go_${VERSION}_linux_${{ matrix.goarch }}.deb"
+
+      - name: Build macOS release artifacts
+        if: runner.os == 'macOS'
+        shell: bash
+        run: |
+          set -euo pipefail
+          retry() {
+            local attempt
+            for attempt in 1 2 3; do
+              if "$@"; then
+                return 0
+              fi
+              if [ "${attempt}" -eq 3 ]; then
+                return 1
+              fi
+              echo "::warning::Wails 构建失败（第 ${attempt} 次），准备重试：$*"
+              sleep $((attempt * 10))
+            done
+          }
+          retry wails3 task darwin:package ARCH=${{ matrix.goarch }}
+          mkdir -p dist
+          COPYFILE_DISABLE=1 tar -czf "dist/AstrBot-Go_${VERSION}_darwin_${{ matrix.goarch }}.app.tar.gz" -C bin astrbot-go.app
+          cp bin/astrbot-go.dmg "dist/AstrBot-Go_${VERSION}_darwin_${{ matrix.goarch }}.dmg"
 
       - name: Upload installers
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
           name: ${{ matrix.artifact }}
-          path: ${{ matrix.bundle_paths }}
+          path: dist/*
           if-no-files-found: error
           retention-days: 3
 
@@ -375,12 +565,27 @@ jobs:
           merge-multiple: false
           path: dist
 
+      - name: Setup Go
+        uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version: '1.26.x'
+          # This job has no checkout, so there is no go.sum to build a cache key from.
+          cache: false
+
+      - name: Install Wails CLI
+        shell: bash
+        run: |
+          go install github.com/wailsapp/wails/v3/cmd/wails3@v3.1.0
+          echo "$(go env GOPATH)/bin" >> "$GITHUB_PATH"
+
       - name: Publish release
         env:
           GH_TOKEN: ${{ github.token }}
           VERSION: ${{ needs.prepare.outputs.version }}
           TARGET_SHA: ${{ github.sha }}
           CHANGELOG_BODY: ${{ needs.prepare.outputs.changelog_body }}
+          WAILS_UPDATER_PRIVATE_KEY: ${{ secrets.WAILS_UPDATER_PRIVATE_KEY }}
+          WAILS_UPDATER_PUBLIC_KEY: ${{ secrets.WAILS_UPDATER_PUBLIC_KEY }}
         run: |
           set -euo pipefail
 
@@ -394,9 +599,13 @@ jobs:
           release_created=false
           publishing_finished=false
           tag_created_here=false
+          key_dir=""
 
           cleanup_failed_release() {
             local status=$?
+            if [ -n "${key_dir}" ]; then
+              rm -rf "${key_dir}"
+            fi
             if [ "${status}" -ne 0 ] && [ "${publishing_finished}" != "true" ]; then
               if [ "${release_created}" = "true" ]; then
                 echo "::warning::发布失败，清理本次未完成的草稿 Release 和标签，允许后续重试"
@@ -409,6 +618,32 @@ jobs:
             exit "${status}"
           }
           trap cleanup_failed_release EXIT
+
+          # Updater signing material is only available to this write-enabled job.
+          # Keep the key files outside the workspace and wipe them on exit.
+          # 更新签名材料只提供给拥有写权限的发布任务，密钥文件放在工作区外并在退出时删除。
+          if [ -z "${WAILS_UPDATER_PRIVATE_KEY:-}" ] || [ -z "${WAILS_UPDATER_PUBLIC_KEY:-}" ]; then
+            echo "::error::缺少 WAILS_UPDATER_PRIVATE_KEY 或 WAILS_UPDATER_PUBLIC_KEY 密钥，无法签名更新清单"
+            exit 1
+          fi
+          key_dir=$(mktemp -d)
+          chmod 700 "${key_dir}"
+          (
+            umask 077
+            printf '%s' "${WAILS_UPDATER_PRIVATE_KEY}" > "${key_dir}/updater.key"
+          )
+          # The CLI accepts a PEM path or a base64 key string; only write the
+          # public key to a file when the secret actually holds PEM text.
+          # CLI 支持 PEM 路径或 base64 字符串；只有密钥内容为 PEM 时才写入文件。
+          if printf '%s' "${WAILS_UPDATER_PUBLIC_KEY}" | grep -q 'BEGIN PUBLIC KEY'; then
+            (
+              umask 077
+              printf '%s' "${WAILS_UPDATER_PUBLIC_KEY}" > "${key_dir}/updater.pub"
+            )
+            public_key_arg="${key_dir}/updater.pub"
+          else
+            public_key_arg="${WAILS_UPDATER_PUBLIC_KEY}"
+          fi
 
           resolve_tag_sha() {
             local sha type
@@ -560,97 +795,179 @@ jobs:
             exit 1
           fi
 
-          # macOS updater bundles are named after the product only, so the Apple Silicon
-          # and Intel builds would collide on the release. Rename each one to include its
-          # architecture before uploading.
-          # macOS 更新包只按产品名命名，Apple Silicon 与 Intel 构建在 Release 上会重名，
-          # 因此上传前重命名并带上架构。
-          rename_macos_updater_assets() {
-            local dir="$1" arch="$2" asset base renamed
-            [ -d "${dir}" ] || return 0
-            while IFS= read -r asset; do
-              [ -n "${asset}" ] || continue
-              # Skip bundles already renamed for this architecture so repeated runs stay identical.
-              # 已按本架构重命名的更新包直接跳过，保证重复执行结果一致。
-              case "$(basename "${asset}")" in
-                *"_${arch}.app.tar.gz") continue ;;
-              esac
-              # Sanitize the product name into an asset-safe slug; the leading printf
-              # strips the newline so tr cannot turn it into a trailing dash.
-              # 把产品名转换为可用于资产名的短名；外层 printf 会去掉换行，避免 tr 把它变成多余的连字符。
-              base=$(printf '%s' "$(basename "${asset}" .app.tar.gz)" | tr -c 'A-Za-z0-9._-' '-')
-              renamed="$(dirname "${asset}")/${base}_${VERSION}_${arch}.app.tar.gz"
-              mv "${asset}" "${renamed}"
-              if [ -s "${asset}.sig" ]; then
-                mv "${asset}.sig" "${renamed}.sig"
-              fi
-            done < <(find "${dir}" -type f -name '*.app.tar.gz' -print)
+          # Stage every release file under a unique, asset-safe name. Updater artifact
+          # URLs use these exact filenames, so avoid spaces or characters GitHub rewrites.
+          # 所有发布文件都以唯一且可安全用作资产名的名称暂存；更新产物地址使用这些文件名，
+          # 因此避免空格以及 GitHub 会改写的字符。
+          release_dir="release-assets"
+          latest_dir="updater-latest"
+          installers_dir="updater-windows-installers"
+          manifests_dir="manifests"
+          rm -rf "${release_dir}" "${latest_dir}" "${installers_dir}" "${manifests_dir}"
+          mkdir -p "${release_dir}" "${latest_dir}" "${installers_dir}" "${manifests_dir}"
+
+          copy_required() {
+            local src="$1" dest_dir="$2"
+            if [ ! -s "${src}" ]; then
+              echo "::error::缺少发布产物 ${src}"
+              exit 1
+            fi
+            cp "${src}" "${dest_dir}/$(basename "${src}")"
           }
 
-          rename_macos_updater_assets "dist/installers-macos-arm64" "aarch64"
-          rename_macos_updater_assets "dist/installers-macos-x64" "x86_64"
+          win_x64_dir="dist/installers-windows-x64"
+          win_arm64_dir="dist/installers-windows-arm64"
+          linux_dir="dist/installers-linux-x64"
+          mac_arm64_dir="dist/installers-macos-arm64"
+          mac_x64_dir="dist/installers-macos-x64"
 
-          # Each platform lives in its own artifact directory, so resolving by directory
-          # keeps the architectures apart.
-          # 每个平台的产物位于独立目录，按目录解析可避免不同架构互相混淆。
-          resolve_signed_update_asset() {
-            local dir="$1"
-            shift
-            local pattern asset
-            [ -d "${dir}" ] || return 1
-            for pattern in "$@"; do
-              while IFS= read -r asset; do
-                [ -n "${asset}" ] || continue
-                if [ -s "${asset}.sig" ]; then
-                  printf '%s' "${asset}"
-                  return 0
-                fi
-              done < <(find "${dir}" -type f -name "${pattern}" -print | sort)
-            done
-            return 1
-          }
+          raw_win_x64="AstrBot-Go_${VERSION}_windows_amd64.exe"
+          raw_win_arm64="AstrBot-Go_${VERSION}_windows_arm64.exe"
+          linux_appimage="AstrBot-Go_${VERSION}_linux_amd64.AppImage"
+          linux_deb="AstrBot-Go_${VERSION}_linux_amd64.deb"
+          mac_arm64_app="AstrBot-Go_${VERSION}_darwin_arm64.app.tar.gz"
+          mac_x64_app="AstrBot-Go_${VERSION}_darwin_amd64.app.tar.gz"
+          mac_arm64_dmg="AstrBot-Go_${VERSION}_darwin_arm64.dmg"
+          mac_x64_dmg="AstrBot-Go_${VERSION}_darwin_amd64.dmg"
+          nsis_x64_name="astrbot-go-amd64-installer.exe"
+          nsis_arm64_name="astrbot-go-arm64-installer.exe"
+          msi_x64_name="astrbot-go-amd64.msi"
+          msi_arm64_name="astrbot-go-arm64.msi"
+          portable_x64_name="AstrBot-Go_${VERSION}_x64_portable.zip"
+          portable_arm64_name="AstrBot-Go_${VERSION}_arm64_portable.zip"
 
-          # Tauri can sign the installer directly or emit a ZIP updater bundle,
-          # depending on the bundler version and artifact mode.
-          # Tauri 可能直接签名安装包，也可能生成 ZIP 更新包，取决于打包器版本与产物模式。
-          nsis_x64=$(resolve_signed_update_asset "dist/installers-windows-x64" '*-setup.nsis.zip' '*-setup.exe.zip' '*-setup.exe') || true
-          msi_x64=$(resolve_signed_update_asset "dist/installers-windows-x64" '*.msi.zip' '*.msi') || true
-          nsis_arm64=$(resolve_signed_update_asset "dist/installers-windows-arm64" '*-setup.nsis.zip' '*-setup.exe.zip' '*-setup.exe') || true
-          msi_arm64=$(resolve_signed_update_asset "dist/installers-windows-arm64" '*.msi.zip' '*.msi') || true
-          linux_update=$(resolve_signed_update_asset "dist/installers-linux-x64" '*.AppImage.tar.gz' '*.AppImage') || true
-          darwin_arm64=$(resolve_signed_update_asset "dist/installers-macos-arm64" '*.app.tar.gz') || true
-          darwin_x64=$(resolve_signed_update_asset "dist/installers-macos-x64" '*.app.tar.gz') || true
+          # latest.json: raw Windows executables for portable updates, Linux AppImage,
+          # and macOS app archives.
+          # latest.json：便携更新用原始 Windows exe、Linux AppImage 与 macOS app 压缩包。
+          copy_required "${win_x64_dir}/${raw_win_x64}" "${latest_dir}"
+          copy_required "${win_arm64_dir}/${raw_win_arm64}" "${latest_dir}"
+          copy_required "${linux_dir}/${linux_appimage}" "${latest_dir}"
+          copy_required "${mac_arm64_dir}/${mac_arm64_app}" "${latest_dir}"
+          copy_required "${mac_x64_dir}/${mac_x64_app}" "${latest_dir}"
 
-          if [ -z "${nsis_x64}" ] || [ -z "${msi_x64}" ]; then
-            echo "::error::缺少 Tauri Updater 所需的 Windows x64 已签名 NSIS 或 MSI 更新包"
+          # windows-installers.json: NSIS setup executable for the installed-app flow.
+          # windows-installers.json：已安装版本更新流程使用的 NSIS 安装程序。
+          copy_required "${win_x64_dir}/${nsis_x64_name}" "${installers_dir}"
+          copy_required "${win_arm64_dir}/${nsis_arm64_name}" "${installers_dir}"
+
+          # Release assets: installers, portable zips, raw Windows executables,
+          # Linux packages, macOS DMGs, and macOS updater archives.
+          # Release 资产：安装程序、便携版 zip、原始 Windows exe、Linux 包、macOS DMG 与更新压缩包。
+          copy_required "${win_x64_dir}/${nsis_x64_name}" "${release_dir}"
+          copy_required "${win_arm64_dir}/${nsis_arm64_name}" "${release_dir}"
+          copy_required "${win_x64_dir}/${msi_x64_name}" "${release_dir}"
+          copy_required "${win_arm64_dir}/${msi_arm64_name}" "${release_dir}"
+          copy_required "${win_x64_dir}/${portable_x64_name}" "${release_dir}"
+          copy_required "${win_arm64_dir}/${portable_arm64_name}" "${release_dir}"
+          copy_required "${win_x64_dir}/${raw_win_x64}" "${release_dir}"
+          copy_required "${win_arm64_dir}/${raw_win_arm64}" "${release_dir}"
+          copy_required "${linux_dir}/${linux_appimage}" "${release_dir}"
+          copy_required "${linux_dir}/${linux_deb}" "${release_dir}"
+          copy_required "${mac_arm64_dir}/${mac_arm64_app}" "${release_dir}"
+          copy_required "${mac_x64_dir}/${mac_x64_app}" "${release_dir}"
+          copy_required "${mac_arm64_dir}/${mac_arm64_dmg}" "${release_dir}"
+          copy_required "${mac_x64_dir}/${mac_x64_dmg}" "${release_dir}"
+
+          if [ "$(find "${latest_dir}" -maxdepth 1 -type f | wc -l | tr -d '[:space:]')" -ne 5 ]; then
+            echo "::error::latest.json 的更新产物数量不是 5"
             exit 1
           fi
-          if [ -z "${nsis_arm64}" ]; then
-            echo "::error::缺少 Tauri Updater 所需的 Windows ARM64 已签名 NSIS 更新包"
-            exit 1
-          fi
-          if [ -z "${linux_update}" ]; then
-            echo "::error::缺少 Tauri Updater 所需的 Linux 已签名 AppImage 更新包"
-            exit 1
-          fi
-          if [ -z "${darwin_arm64}" ] || [ -z "${darwin_x64}" ]; then
-            echo "::error::缺少 Tauri Updater 所需的 macOS 已签名 app 更新包"
+          if [ "$(find "${installers_dir}" -maxdepth 1 -type f | wc -l | tr -d '[:space:]')" -ne 2 ]; then
+            echo "::error::windows-installers.json 的安装包数量不是 2"
             exit 1
           fi
 
-          mapfile -t assets < <(find dist -type f \( \
-            -name '*.exe' -o \
-            -name '*.msi' -o \
-            -name '*.zip' -o \
-            -name '*.AppImage' -o \
-            -name '*.AppImage.tar.gz' -o \
-            -name '*.deb' -o \
-            -name '*.dmg' -o \
-            -name '*.app.tar.gz' -o \
-            -name '*.sig' \
-            \) -print)
+          manifest_url_prefix="https://github.com/${repo}/releases/download/${tag}"
+
+          wails3 updater manifest \
+            -version "${VERSION}" \
+            -name "AstrBot Go ${tag}" \
+            -notes-file release-notes.md \
+            -key "${key_dir}/updater.key" \
+            -url-prefix "${manifest_url_prefix}" \
+            -output "${manifests_dir}/latest.json" \
+            "${latest_dir}"
+
+          wails3 updater manifest \
+            -version "${VERSION}" \
+            -name "AstrBot Go ${tag} Windows installers" \
+            -notes-file release-notes.md \
+            -key "${key_dir}/updater.key" \
+            -url-prefix "${manifest_url_prefix}" \
+            -output "${manifests_dir}/windows-installers.json" \
+            "${installers_dir}"
+
+          wails3 updater verify \
+            -manifest "${manifests_dir}/latest.json" \
+            -publickey "${public_key_arg}" \
+            -dir "${latest_dir}"
+          wails3 updater verify \
+            -manifest "${manifests_dir}/windows-installers.json" \
+            -publickey "${public_key_arg}" \
+            -dir "${installers_dir}"
+
+          export VERSION
+          export MANIFEST_URL_PREFIX="${manifest_url_prefix}"
+          node <<'NODE'
+          const fs = require("fs");
+
+          const version = process.env.VERSION;
+          const urlPrefix = process.env.MANIFEST_URL_PREFIX;
+
+          const checkManifest = (path, expected) => {
+            const manifest = JSON.parse(fs.readFileSync(path, "utf8"));
+            if (manifest.schemaVersion !== 1) {
+              throw new Error(`${path}: unexpected schemaVersion ${manifest.schemaVersion}`);
+            }
+            if (manifest.version !== version) {
+              throw new Error(`${path}: version ${manifest.version} does not match ${version}`);
+            }
+            if (!Array.isArray(manifest.artifacts) || manifest.artifacts.length !== expected.length) {
+              throw new Error(`${path}: expected ${expected.length} artifacts, got ${manifest.artifacts?.length}`);
+            }
+            const seen = new Set();
+            for (const entry of expected) {
+              const key = `${entry.platform}/${entry.arch}`;
+              if (seen.has(key)) {
+                throw new Error(`${path}: duplicate platform/arch ${key}`);
+              }
+              seen.add(key);
+              const artifact = manifest.artifacts.find(
+                (item) => item.platform === entry.platform && item.arch === entry.arch
+              );
+              if (!artifact) {
+                throw new Error(`${path}: missing artifact for ${key}`);
+              }
+              if (artifact.url !== `${urlPrefix}/${entry.filename}`) {
+                throw new Error(`${path}: unexpected URL for ${key}: ${artifact.url}`);
+              }
+              if (!artifact.size || artifact.digestAlgo !== "sha512" || !artifact.digest) {
+                throw new Error(`${path}: missing sha512 digest for ${key}`);
+              }
+              if (artifact.signatureAlgo !== "ed25519ph" || !artifact.signature) {
+                throw new Error(`${path}: missing ed25519ph signature for ${key}`);
+              }
+            }
+            return manifest;
+          };
+
+          checkManifest("manifests/latest.json", [
+            { platform: "windows", arch: "amd64", filename: `AstrBot-Go_${version}_windows_amd64.exe` },
+            { platform: "windows", arch: "arm64", filename: `AstrBot-Go_${version}_windows_arm64.exe` },
+            { platform: "linux", arch: "amd64", filename: `AstrBot-Go_${version}_linux_amd64.AppImage` },
+            { platform: "darwin", arch: "arm64", filename: `AstrBot-Go_${version}_darwin_arm64.app.tar.gz` },
+            { platform: "darwin", arch: "amd64", filename: `AstrBot-Go_${version}_darwin_amd64.app.tar.gz` },
+          ]);
+          checkManifest("manifests/windows-installers.json", [
+            { platform: "windows", arch: "amd64", filename: "astrbot-go-amd64-installer.exe" },
+            { platform: "windows", arch: "arm64", filename: "astrbot-go-arm64-installer.exe" },
+          ]);
+          console.log("latest.json 与 windows-installers.json 的平台与架构条目校验通过");
+          NODE
+
+          mapfile -t assets < <(find "${release_dir}" -maxdepth 1 -type f -print | sort)
           if [ "${#assets[@]}" -eq 0 ]; then
-            echo "::error::下载的构建产物中没有安装包文件"
+            echo "::error::没有可上传的发布产物"
             exit 1
           fi
 
@@ -660,11 +977,11 @@ jobs:
               uploaded=true
               break
             fi
-            echo "上传安装包失败（第 ${attempt} 次），准备重试"
+            echo "上传发布产物失败（第 ${attempt} 次），准备重试"
             sleep $((attempt * 10))
           done
           if [ "${uploaded}" != "true" ]; then
-            echo "::error::上传 ${tag} 的安装包失败"
+            echo "::error::上传 ${tag} 的发布产物失败"
             exit 1
           fi
 
@@ -673,133 +990,36 @@ jobs:
             echo "::error::无法读取 ${tag} 已上传的资产列表"
             exit 1
           fi
-
-          # GitHub rewrites asset names that contain spaces or other special characters,
-          # so the download URL must use the uploaded asset name instead of the local file name.
-          # GitHub 会改写含空格等特殊字符的资产名，因此下载地址必须使用上传后的资产名，而不是本地文件名。
-          uploaded_asset_name() {
-            local local_name="$1" fallback_pattern="$2" sanitized_name matched
-            sanitized_name=$(printf '%s' "${local_name}" | tr -c 'A-Za-z0-9._-' '.')
-            matched=$(printf '%s\n' "${release_assets}" | grep -Fx -- "${sanitized_name}" | head -n 1 || true)
-            if [ -z "${matched}" ]; then
-              matched=$(printf '%s\n' "${release_assets}" | grep -Fx -- "${local_name}" | head -n 1 || true)
-            fi
-            if [ -z "${matched}" ]; then
-              matched=$(printf '%s\n' "${release_assets}" | grep -E -- "${fallback_pattern}" | head -n 1 || true)
-            fi
-            printf '%s' "${matched}"
-          }
-
-          nsis_x64_asset=$(uploaded_asset_name "$(basename "${nsis_x64}")" 'x64.*setup\.(exe|exe\.zip|nsis\.zip)$')
-          msi_x64_asset=$(uploaded_asset_name "$(basename "${msi_x64}")" 'x64.*\.msi(\.zip)?$')
-          nsis_arm64_asset=$(uploaded_asset_name "$(basename "${nsis_arm64}")" 'arm64.*setup\.(exe|exe\.zip|nsis\.zip)$')
-          msi_arm64_asset=""
-          if [ -n "${msi_arm64}" ]; then
-            msi_arm64_asset=$(uploaded_asset_name "$(basename "${msi_arm64}")" 'arm64.*\.msi(\.zip)?$')
-          fi
-          linux_asset=$(uploaded_asset_name "$(basename "${linux_update}")" 'amd64\.AppImage(\.tar\.gz)?$')
-          darwin_arm64_asset=$(uploaded_asset_name "$(basename "${darwin_arm64}")" 'aarch64\.app\.tar\.gz$')
-          darwin_x64_asset=$(uploaded_asset_name "$(basename "${darwin_x64}")" 'x86_64\.app\.tar\.gz$')
-
-          # Build one latest.json entry per platform. The manifest is keyed by Tauri updater
-          # targets: `{os}-{arch}-{bundle_type}`, with `{os}-{arch}` as the fallback the
-          # updater tries next.
-          # 为每个平台生成一条 latest.json 记录；清单以 Tauri Updater 的目标标识为键：
-          # `{系统}-{架构}-{安装包类型}`，其回退值为 `{系统}-{架构}`。
-          platform_entries="platform-entries.tsv"
-          : > "${platform_entries}"
-
-          add_platform_entry() {
-            local key="$1" asset_path="$2" asset_name="$3"
-            if [ -z "${asset_path}" ] || [ -z "${asset_name}" ]; then
-              echo "::error::无法在 ${tag} 中找到 ${key} 对应的已上传更新包"
+          for asset in "${assets[@]}"; do
+            asset_name=$(basename "${asset}")
+            if ! printf '%s\n' "${release_assets}" | grep -Fx -- "${asset_name}" >/dev/null; then
+              echo "::error::Release ${tag} 缺少资产 ${asset_name}，可能已被 GitHub 重命名"
               exit 1
             fi
-            printf '%s\t%s\t%s\n' "${key}" "${asset_name}" "${asset_path}.sig" \
-              >> "${platform_entries}"
-          }
+          done
 
-          add_platform_entry "windows-x86_64-nsis" "${nsis_x64}" "${nsis_x64_asset}"
-          add_platform_entry "windows-x86_64-msi" "${msi_x64}" "${msi_x64_asset}"
-          add_platform_entry "windows-aarch64-nsis" "${nsis_arm64}" "${nsis_arm64_asset}"
-          if [ -n "${msi_arm64}" ]; then
-            add_platform_entry "windows-aarch64-msi" "${msi_arm64}" "${msi_arm64_asset}"
-          fi
-          add_platform_entry "linux-x86_64" "${linux_update}" "${linux_asset}"
-          add_platform_entry "darwin-aarch64" "${darwin_arm64}" "${darwin_arm64_asset}"
-          add_platform_entry "darwin-x86_64" "${darwin_x64}" "${darwin_x64_asset}"
-
-          required_platforms=(
-            "windows-x86_64-nsis"
-            "windows-x86_64-msi"
-            "windows-aarch64-nsis"
-            "linux-x86_64"
-            "darwin-aarch64"
-            "darwin-x86_64"
-          )
-          if [ -n "${msi_arm64}" ]; then
-            required_platforms+=("windows-aarch64-msi")
-          fi
-
-          export REPO="${repo}"
-          export TAG="${tag}"
-          export VERSION
-          export CHANGELOG_BODY
-          export REQUIRED_PLATFORMS="${required_platforms[*]}"
-          node <<'NODE'
-          const fs = require("fs");
-
-          const baseUrl = `https://github.com/${process.env.REPO}/releases/download/${process.env.TAG}`;
-          const rows = fs
-            .readFileSync("platform-entries.tsv", "utf8")
-            .split(/\r?\n/)
-            .filter((line) => line.trim() !== "");
-
-          const platforms = {};
-          for (const row of rows) {
-            const [key, assetName, signaturePath] = row.split("\t");
-            if (!key || !assetName || !signaturePath) {
-              console.log(`::error::平台条目格式错误：${row}`);
-              process.exit(1);
-            }
-            platforms[key] = {
-              signature: fs.readFileSync(signaturePath, "utf8").trim(),
-              url: `${baseUrl}/${assetName}`,
-            };
-          }
-
-          const required = (process.env.REQUIRED_PLATFORMS || "")
-            .split(/\s+/)
-            .filter((key) => key !== "");
-          const missing = required.filter((key) => !(key in platforms));
-          if (missing.length > 0) {
-            console.log(`::error::latest.json 缺少必需平台：${missing.join(", ")}`);
-            process.exit(1);
-          }
-
-          const manifest = {
-            version: process.env.VERSION,
-            notes: process.env.CHANGELOG_BODY,
-            pub_date: new Date().toISOString(),
-            platforms,
-          };
-          fs.writeFileSync("latest.json", JSON.stringify(manifest, null, 2));
-          console.log(`latest.json 已生成，包含 ${Object.keys(platforms).length} 个平台`);
-          NODE
-
+          manifest_assets=("${manifests_dir}/latest.json" "${manifests_dir}/windows-installers.json")
           manifest_uploaded=false
           for attempt in 1 2 3; do
-            if gh release upload "${tag}" latest.json --repo "${repo}" --clobber; then
+            if gh release upload "${tag}" "${manifest_assets[@]}" --repo "${repo}" --clobber; then
               manifest_uploaded=true
               break
             fi
-            echo "上传 latest.json 失败（第 ${attempt} 次），准备重试"
+            echo "上传更新清单失败（第 ${attempt} 次），准备重试"
             sleep $((attempt * 10))
           done
           if [ "${manifest_uploaded}" != "true" ]; then
-            echo "::error::上传 ${tag} 的 latest.json 失败"
+            echo "::error::上传 ${tag} 的更新清单失败"
             exit 1
           fi
+
+          release_assets=$(gh release view "${tag}" --repo "${repo}" --json assets --jq '.assets[].name')
+          for manifest_name in latest.json windows-installers.json; do
+            if ! printf '%s\n' "${release_assets}" | grep -Fx -- "${manifest_name}" >/dev/null; then
+              echo "::error::Release ${tag} 缺少 ${manifest_name}"
+              exit 1
+            fi
+          done
 
           # Publish last and re-apply the notes, so a rerun can never publish a
           # draft that carries stale notes. Abort if the release stopped being a
@@ -817,7 +1037,8 @@ jobs:
           published=false
           for attempt in 1 2 3; do
             if gh release edit "${tag}" --repo "${repo}" \
-              --notes-file release-notes.md --draft=false; then
+              --title "${tag}" --notes-file release-notes.md \
+              --latest=true --draft=false; then
               published=true
               break
             fi
@@ -837,3 +1058,20 @@ jobs:
             exit 1
           fi
           publishing_finished=true
+
+          # Main releases stay on the standard GitHub Latest URL used by the
+          # launcher updater; legacy releases must never take this pointer.
+          # 主版本 Release 保持在启动器更新使用的标准 GitHub Latest 地址；legacy 版本不得占用该指针。
+          latest_ok=false
+          for attempt in 1 2 3; do
+            latest_tag=$(gh api "repos/${repo}/releases/latest" --jq '.tag_name' 2>/dev/null || true)
+            if [ "${latest_tag}" = "${tag}" ]; then
+              latest_ok=true
+              break
+            fi
+            sleep $((attempt * 5))
+          done
+          if [ "${latest_ok}" != "true" ]; then
+            echo "::error::发布后 GitHub Latest 未指向 ${tag}"
+            exit 1
+          fi

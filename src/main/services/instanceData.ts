@@ -1,4 +1,16 @@
-import { invoke } from "@tauri-apps/api/core";
+import {
+  CopyInstanceData,
+  DeleteInstanceKnowledgeBase,
+  ListInstanceConfigFiles,
+  ListInstanceCronJobs,
+  ListInstanceKnowledgeBases,
+  ListInstancePersonaFolders,
+  ListInstancePersonas,
+  ReadInstanceConfigFile,
+  SaveInstanceCronJobs,
+  SaveInstancePersonas,
+  WriteInstanceConfigFile,
+} from "../../bindings/github.com/mantoujun12/AstrBot-Go/internal/launcher/service/instanceservice.js";
 import type {
   CopyInstanceDataRequest,
   InstanceConfigFile,
@@ -9,10 +21,20 @@ import type {
   InstancePersonaFolder,
 } from "../types/instanceData";
 
-export function listInstancePersonas(
+export async function listInstancePersonas(
   instanceId: string,
 ): Promise<InstancePersona[]> {
-  return invoke<InstancePersona[]>("list_instance_personas", { instanceId });
+  const rows = await ListInstancePersonas(instanceId);
+  return (rows ?? []).map((row) => ({
+    persona_id: row.persona_id,
+    system_prompt: row.system_prompt,
+    begin_dialogs: row.begin_dialogs ?? [],
+    tools: row.tools,
+    skills: row.skills,
+    custom_error_message: row.custom_error_message,
+    folder_id: row.folder_id,
+    sort_order: row.sort_order,
+  }));
 }
 
 export function saveInstancePersonas(
@@ -20,13 +42,29 @@ export function saveInstancePersonas(
   upserts: InstancePersona[],
   deletes: string[],
 ): Promise<void> {
-  return invoke("save_instance_personas", { instanceId, upserts, deletes });
+  return SaveInstancePersonas(instanceId, upserts, deletes);
 }
 
-export function listInstanceCronJobs(
+export async function listInstanceCronJobs(
   instanceId: string,
 ): Promise<InstanceCronJob[]> {
-  return invoke<InstanceCronJob[]>("list_instance_cron_jobs", { instanceId });
+  const rows = await ListInstanceCronJobs(instanceId);
+  return (rows ?? []).map((row) => ({
+    job_id: row.job_id,
+    name: row.name,
+    description: row.description,
+    job_type: row.job_type as InstanceCronJob["job_type"],
+    cron_expression: row.cron_expression,
+    timezone: row.timezone,
+    payload: { ...(row.payload ?? {}) },
+    enabled: row.enabled,
+    persistent: row.persistent,
+    run_once: row.run_once,
+    status: row.status,
+    last_run_at: row.last_run_at,
+    next_run_time: row.next_run_time,
+    last_error: row.last_error,
+  }));
 }
 
 export function saveInstanceCronJobs(
@@ -34,45 +72,65 @@ export function saveInstanceCronJobs(
   upserts: InstanceCronJobInput[],
   deletes: string[],
 ): Promise<void> {
-  return invoke("save_instance_cron_jobs", { instanceId, upserts, deletes });
+  return SaveInstanceCronJobs(
+    instanceId,
+    upserts.map((job) => ({
+      ...job,
+      status: null,
+      last_run_at: null,
+      next_run_time: null,
+      last_error: null,
+    })),
+    deletes,
+  );
 }
 
-export function listInstancePersonaFolders(
+export async function listInstancePersonaFolders(
   instanceId: string,
 ): Promise<InstancePersonaFolder[]> {
-  return invoke<InstancePersonaFolder[]>("list_instance_persona_folders", {
-    instanceId,
-  });
+  const rows = await ListInstancePersonaFolders(instanceId);
+  return (rows ?? []).map((row) => ({
+    folder_id: row.folder_id,
+    name: row.name,
+    parent_id: row.parent_id,
+    description: row.description,
+    sort_order: row.sort_order,
+  }));
 }
 
-export function listInstanceKnowledgeBases(
+export async function listInstanceKnowledgeBases(
   instanceId: string,
 ): Promise<InstanceKnowledgeBase[]> {
-  return invoke<InstanceKnowledgeBase[]>("list_instance_knowledge_bases", {
-    instanceId,
-  });
+  const rows = await ListInstanceKnowledgeBases(instanceId);
+  return (rows ?? []).map((row) => ({
+    kb_id: row.kb_id,
+    name: row.name,
+    description: row.description,
+    emoji: row.emoji,
+    doc_count: row.doc_count,
+    chunk_count: row.chunk_count,
+    size_bytes: row.size_bytes,
+  }));
 }
 
 export function deleteInstanceKnowledgeBase(
   instanceId: string,
   kbId: string,
 ): Promise<void> {
-  return invoke("delete_instance_knowledge_base", { instanceId, kbId });
+  return DeleteInstanceKnowledgeBase(instanceId, kbId);
 }
 
 export function listInstanceConfigFiles(
   instanceId: string,
 ): Promise<InstanceConfigFile[]> {
-  return invoke<InstanceConfigFile[]>("list_instance_config_files", {
-    instanceId,
-  });
+  return ListInstanceConfigFiles(instanceId).then((files) => files ?? []);
 }
 
 export function readInstanceConfigFile(
   instanceId: string,
   name: string,
 ): Promise<string> {
-  return invoke<string>("read_instance_config_file", { instanceId, name });
+  return ReadInstanceConfigFile(instanceId, name);
 }
 
 export function writeInstanceConfigFile(
@@ -80,17 +138,13 @@ export function writeInstanceConfigFile(
   name: string,
   content: string,
 ): Promise<void> {
-  return invoke("write_instance_config_file", {
-    instanceId,
-    name,
-    content,
-  });
+  return WriteInstanceConfigFile(instanceId, name, content);
 }
 
 export function copyInstanceData(
   request: CopyInstanceDataRequest,
 ): Promise<void> {
-  return invoke("copy_instance_data", { request });
+  return CopyInstanceData(request);
 }
 
 /**

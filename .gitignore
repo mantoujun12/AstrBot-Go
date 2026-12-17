@@ -25,3 +25,12 @@ test-report.junit.xml
 *.njsproj
 *.sln
 *.sw?
+
+# Wails Go build
+bin
+*.syso
+src/bindings
+.task/
+
+# Pinned WiX cache used by build/windows/msi/build-msi.ps1
+build/windows/msi/.wix314/

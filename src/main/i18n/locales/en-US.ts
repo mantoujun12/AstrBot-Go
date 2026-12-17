@@ -235,7 +235,7 @@ const enUS = {
       appName: "App name",
       version: "Version",
       launcherRepoDescription: "Main repository for the AstrBot desktop launcher.",
-      currentRepoDescription: "Current Tauri 2 + Vue 3 desktop implementation.",
+      currentRepoDescription: "Current Wails v3 + Go + Vue 3 desktop implementation.",
       astrbotRepoDescription: "Upstream AstrBot core repository.",
       openLauncherRepo: "Open the main astrbot-launcher repository",
       openCurrentRepo: "Open the current astrbot-go repository",

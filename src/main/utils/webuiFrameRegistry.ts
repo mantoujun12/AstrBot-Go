@@ -1,6 +1,6 @@
 /**
  * Live embedded instance-WebUI frames, used to authenticate the tab-shortcut
- * bridge. The bridge script injected by `src-tauri/src/webview_shortcuts.rs`
+ * bridge. The bridge script injected by `internal/launcher/webuiproxy/proxy.go`
  * forwards keydowns from inside cross-origin frames, and a `postMessage`
  * sender cannot be verified beyond its frame identity, so the launcher only
  * honors messages whose `source` is the window of an iframe it embedded

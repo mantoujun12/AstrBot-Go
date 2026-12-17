@@ -1,24 +1,41 @@
-import { invoke } from "@tauri-apps/api/core";
+import {
+  ClearUvCache,
+  InstallComponent,
+  ReinstallComponent,
+  UninstallComponent,
+} from "../../bindings/github.com/mantoujun12/AstrBot-Go/internal/launcher/service/componentservice.js";
 import type { ComponentActionResult, ComponentId } from "../types/launcher";
+
+function toActionResult(result: {
+  key: string;
+  versions: string[] | null;
+  message: string;
+}): ComponentActionResult {
+  return {
+    key: result.key,
+    versions: result.versions ?? [],
+    message: result.message,
+  };
+}
 
 export function installComponent(
   componentId: ComponentId,
 ): Promise<ComponentActionResult> {
-  return invoke<ComponentActionResult>("install_component", { componentId });
+  return InstallComponent(componentId).then(toActionResult);
 }
 
 export function reinstallComponent(
   componentId: ComponentId,
 ): Promise<ComponentActionResult> {
-  return invoke<ComponentActionResult>("reinstall_component", { componentId });
+  return ReinstallComponent(componentId).then(toActionResult);
 }
 
 export function uninstallComponent(
   componentId: ComponentId,
 ): Promise<ComponentActionResult> {
-  return invoke<ComponentActionResult>("uninstall_component", { componentId });
+  return UninstallComponent(componentId).then(toActionResult);
 }
 
 export function clearUvCache(): Promise<void> {
-  return invoke("clear_uv_cache");
+  return ClearUvCache();
 }

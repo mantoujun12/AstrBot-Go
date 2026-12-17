@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, onMounted, ref } from "vue";
 import { useI18n } from "vue-i18n";
-import type { UnlistenFn } from "@tauri-apps/api/event";
+import type { UnlistenFn } from "../../services/events";
 import MarkdownContent from "./MarkdownContent.vue";
 import { saveIgnoredLauncherVersion } from "../../services/config";
 import { toUserMessage } from "../../services/errors";

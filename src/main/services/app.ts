@@ -1,39 +1,85 @@
-import { invoke } from "@tauri-apps/api/core";
-import { getVersion } from "@tauri-apps/api/app";
-import { open } from "@tauri-apps/plugin-dialog";
-import { openUrl } from "@tauri-apps/plugin-opener";
+import { Browser, Dialogs } from "@wailsio/runtime";
+import { GetAppSnapshot, GetAppVersion } from "../../bindings/github.com/mantoujun12/AstrBot-Go/internal/launcher/service/appservice.js";
+import {
+  OpenFolder,
+  SetDataDir,
+} from "../../bindings/github.com/mantoujun12/AstrBot-Go/internal/launcher/service/datadirservice.js";
 import { i18n } from "../i18n";
-import type { AppSnapshot, DataDirChangeResult } from "../types/launcher";
+import type {
+  AppConfig,
+  AppSnapshot,
+  DataDirChangeResult,
+  InstanceState,
+  LanguagePreference,
+  ReduceMotionPreference,
+  ThemePreference,
+  TrayStyle,
+} from "../types/launcher";
 import { isHttpUrl } from "../utils/network";
 
-export function getAppSnapshot(): Promise<AppSnapshot> {
-  return invoke<AppSnapshot>("get_app_snapshot");
+export async function getAppSnapshot(): Promise<AppSnapshot> {
+  const snapshot = await GetAppSnapshot();
+  const sourceMap = snapshot.config.instance_source_enabled ?? {};
+  const instanceSourceEnabled: Record<string, boolean> = {};
+  for (const [key, enabled] of Object.entries(sourceMap)) {
+    if (typeof enabled === "boolean") {
+      instanceSourceEnabled[key] = enabled;
+    }
+  }
+  const config = {
+    ...snapshot.config,
+    tray_style: snapshot.config.tray_style as TrayStyle,
+    theme_preference: snapshot.config.theme_preference as ThemePreference,
+    language_preference: snapshot.config.language_preference as LanguagePreference,
+    reduce_motion_preference:
+      snapshot.config.reduce_motion_preference as ReduceMotionPreference,
+    instance_source_enabled: instanceSourceEnabled,
+    instance_scan_paths: snapshot.config.instance_scan_paths ?? [],
+  } as AppConfig;
+  return {
+    instances: (snapshot.instances ?? []).map((instance) => ({
+      ...instance,
+      state: instance.state as InstanceState,
+    })),
+    versions: snapshot.versions ?? [],
+    backups: snapshot.backups ?? [],
+    components: {
+      components: (snapshot.components.components ?? []).map((status) => ({
+        ...status,
+        runtimes: status.runtimes ?? [],
+      })),
+    },
+    config,
+    proxy_password_configured: snapshot.proxy_password_configured,
+    data_dir: snapshot.data_dir,
+  };
 }
 
 export function openFolder(path: string): Promise<void> {
-  return invoke("open_folder", { path });
+  return OpenFolder(path);
 }
 
 export async function openExternalUrl(url: string): Promise<void> {
   if (!isHttpUrl(url)) {
     throw new Error(i18n.global.t("errors.unsupportedExternalUrl"));
   }
-  return openUrl(url);
+  return Browser.OpenURL(url);
 }
 
 export function setDataDir(newDir: string): Promise<DataDirChangeResult> {
-  return invoke<DataDirChangeResult>("set_data_dir", { newDir });
+  return SetDataDir(newDir);
 }
 
 export function getAppVersion(): Promise<string> {
-  return getVersion();
+  return GetAppVersion();
 }
 
 export async function pickDirectory(): Promise<string | null> {
-  const selected = await open({
-    directory: true,
-    multiple: false,
-    title: i18n.global.t("dialogs.pickDirectoryTitle"),
+  const selected = await Dialogs.OpenFile({
+    CanChooseDirectories: true,
+    CanChooseFiles: false,
+    AllowsMultipleSelection: false,
+    Title: i18n.global.t("dialogs.pickDirectoryTitle"),
   });
 
   if (typeof selected === "string" && selected.trim() !== "") {
@@ -47,9 +93,9 @@ export async function pickSkillZip(): Promise<{
   path: string;
   nameHint: string;
 } | null> {
-  const selected = await open({
-    multiple: false,
-    filters: [{ name: "ZIP", extensions: ["zip"] }],
+  const selected = await Dialogs.OpenFile({
+    AllowsMultipleSelection: false,
+    Filters: [{ DisplayName: "ZIP", Pattern: "*.zip" }],
   });
   if (typeof selected !== "string" || selected.trim() === "") {
     return null;

@@ -1,7 +1,33 @@
-import { invoke } from "@tauri-apps/api/core";
+import { GetWebuiSession } from "../../bindings/github.com/mantoujun12/AstrBot-Go/internal/launcher/service/chatservice.js";
+import {
+  SaveInstanceScanPaths,
+  SaveInstanceSourceEnabled,
+} from "../../bindings/github.com/mantoujun12/AstrBot-Go/internal/launcher/service/configservice.js";
+import {
+  CheckInstanceHealth,
+  CheckLock,
+  ClearInstanceData,
+  ClearInstanceVenv,
+  ClearPycache,
+  CreateInstance,
+  DeleteInstance,
+  GetWebuiProxyUrl,
+  OpenInstanceCoreFolder,
+  RebuildInstanceManifest,
+  RepairInstance,
+  RestartInstance,
+  StartInstance,
+  StopInstance,
+  UpdateInstance,
+} from "../../bindings/github.com/mantoujun12/AstrBot-Go/internal/launcher/service/instanceservice.js";
+import { ListDiscoveredInstances } from "../../bindings/github.com/mantoujun12/AstrBot-Go/internal/launcher/service/versionservice.js";
 import type {
   LockCheckTarget,
   InstanceHealthReport,
+  InstanceHealthGrade,
+  InstanceHealthCheckKey,
+  InstanceHealthCheckStatus,
+  InstanceHealthDetailCode,
   DiscoveredInstancesSnapshot,
   RebuildInstanceManifestResult,
   RepairPreserveScope,
@@ -20,91 +46,127 @@ export function createInstance(
   version: string,
   port: number,
 ): Promise<void> {
-  return invoke("create_instance", { name, version, port });
+  return CreateInstance(name, version, port);
 }
 
 export function updateInstance(
   instanceId: string,
   request: UpdateInstanceRequest,
 ): Promise<void> {
-  return invoke("update_instance", { instanceId, request });
+  return UpdateInstance(instanceId, request);
 }
 
 export function deleteInstance(instanceId: string): Promise<void> {
-  return invoke("delete_instance", { instanceId });
+  return DeleteInstance(instanceId);
 }
 
 export function startInstance(instanceId: string): Promise<number> {
-  return invoke<number>("start_instance", { instanceId });
+  return StartInstance(instanceId);
 }
 
-export function getWebuiSession(instanceId: string): Promise<WebuiSession> {
-  return invoke<WebuiSession>("get_webui_session", { instanceId });
+export async function getWebuiSession(
+  instanceId: string,
+): Promise<WebuiSession> {
+  const session = await GetWebuiSession(instanceId);
+  return {
+    token: session.token,
+    username: session.username,
+    source: session.source as WebuiSession["source"],
+  };
 }
 
 export function stopInstance(instanceId: string): Promise<void> {
-  return invoke("stop_instance", { instanceId });
+  return StopInstance(instanceId);
 }
 
 export function restartInstance(instanceId: string): Promise<number> {
-  return invoke<number>("restart_instance", { instanceId });
+  return RestartInstance(instanceId);
 }
 
 export function checkInstanceHealth(
   instanceId: string,
 ): Promise<InstanceHealthReport> {
-  return invoke<InstanceHealthReport>("check_instance_health", { instanceId });
+  return CheckInstanceHealth(instanceId).then((report) => ({
+    overall: report.overall as InstanceHealthGrade,
+    checks: (report.checks ?? []).map((check) => ({
+      key: check.key as InstanceHealthCheckKey,
+      status: check.status as InstanceHealthCheckStatus,
+      detail_code: check.detail_code as InstanceHealthDetailCode,
+      value: check.value,
+    })),
+  }));
 }
 
 export function openInstanceCoreFolder(instanceId: string): Promise<void> {
-  return invoke("open_instance_core_folder", { instanceId });
+  return OpenInstanceCoreFolder(instanceId);
 }
 
 export function checkLock(input: LockCheckInput): Promise<void> {
-  const args: Record<string, string> = { target: input.target };
-  if (input.instanceId !== undefined) {
-    args.instanceId = input.instanceId;
-  }
-  if (input.backupPath !== undefined) {
-    args.backupPath = input.backupPath;
-  }
-  return invoke("check_lock", args);
+  return CheckLock(
+    input.target,
+    input.instanceId ?? null,
+    input.backupPath ?? null,
+  );
 }
 
 export function clearInstanceData(instanceId: string): Promise<void> {
-  return invoke("clear_instance_data", { instanceId });
+  return ClearInstanceData(instanceId);
 }
 
 export function clearInstanceVenv(instanceId: string): Promise<void> {
-  return invoke("clear_instance_venv", { instanceId });
+  return ClearInstanceVenv(instanceId);
 }
 
 export function clearPycache(instanceId: string): Promise<void> {
-  return invoke("clear_pycache", { instanceId });
+  return ClearPycache(instanceId);
 }
 
 export function repairInstance(
   instanceId: string,
   preserveScope: RepairPreserveScope,
 ): Promise<void> {
-  return invoke("repair_instance", { instanceId, preserveScope });
+  return RepairInstance(instanceId, preserveScope);
 }
 
 export function rebuildInstanceManifest(): Promise<RebuildInstanceManifestResult> {
-  return invoke<RebuildInstanceManifestResult>("rebuild_instance_manifest");
+  return RebuildInstanceManifest();
 }
 
-export function discoverInstances(): Promise<DiscoveredInstancesSnapshot> {
-  return invoke<DiscoveredInstancesSnapshot>("list_discovered_instances");
+export async function discoverInstances(): Promise<DiscoveredInstancesSnapshot> {
+  const snapshot = await ListDiscoveredInstances();
+  return {
+    sources: snapshot.sources ?? [],
+    instances: (snapshot.instances ?? []).map((item) => ({
+      source: item.source,
+      id: item.id,
+      name: item.name,
+      webui_url: item.webui_url,
+      state: item.state as DiscoveredInstancesSnapshot["instances"][number]["state"],
+      capabilities: item.capabilities ?? { read_only: true },
+      detail: item.detail
+        ? {
+            kind: item.detail.kind,
+            host: item.detail.host ?? "",
+            port: item.detail.port ?? 0,
+            version: item.detail.version ?? "",
+            path: item.detail.path ?? "",
+          } as DiscoveredInstancesSnapshot["instances"][number]["detail"]
+        : null,
+    })),
+  };
 }
 
 export function saveInstanceSourceEnabled(
   source: string,
   enabled: boolean,
 ): Promise<void> {
-  return invoke("save_instance_source_enabled", { source, enabled });
+  return SaveInstanceSourceEnabled(source, enabled);
 }
 
 export function saveInstanceScanPaths(paths: string[]): Promise<string[]> {
-  return invoke<string[]>("save_instance_scan_paths", { paths });
+  return SaveInstanceScanPaths(paths).then((saved) => saved ?? []);
+}
+
+export function getWebuiProxyUrl(instanceId: string): Promise<string> {
+	return GetWebuiProxyUrl(instanceId);
 }

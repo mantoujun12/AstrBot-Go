@@ -240,7 +240,7 @@ const ruRU = {
       appName: "Название приложения",
       version: "Версия",
       launcherRepoDescription: "Основной репозиторий десктопного лаунчера AstrBot.",
-      currentRepoDescription: "Текущая реализация для компьютера на Tauri 2 и Vue 3.",
+      currentRepoDescription: "Текущая реализация для компьютера на Wails v3, Go и Vue 3.",
       astrbotRepoDescription: "Вышестоящий основной репозиторий AstrBot.",
       openLauncherRepo: "Открыть основной репозиторий astrbot-launcher",
       openCurrentRepo: "Открыть текущий репозиторий astrbot-go",

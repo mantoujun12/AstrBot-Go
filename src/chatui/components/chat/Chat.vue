@@ -32,7 +32,7 @@
           <div
             v-if="!isSidebarCollapsed"
             class="chat-sidebar-brand-title Outfit"
-            @mousedown="startWindowDrag"
+            style="--wails-draggable: drag"
           >
             <ChatUILogo v-if="!pairedNavigation" class="chat-sidebar-brand-logo" />
             <span class="chat-sidebar-brand-copy">
@@ -44,7 +44,7 @@
             v-if="!isSidebarCollapsed"
             class="chat-sidebar-brand-drag-spacer"
             aria-hidden="true"
-            @mousedown="startWindowDrag"
+            style="--wails-draggable: drag"
           />
           <button
             v-if="isSidebarCollapsed"
@@ -554,7 +554,6 @@ import InstanceModelPanel from "@/components/chat/InstanceModelPanel.vue";
 import type { RegenerateModelSelection } from "@/components/chat/RegenerateMenu.vue";
 import ChatLoadError from "@/components/chat/ChatLoadError.vue";
 import { chatInstanceSelectionKey } from "@/instanceSelection";
-import { getCurrentWindow } from "@tauri-apps/api/window";
 import ThreadPanel from "@/components/chat/ThreadPanel.vue";
 import { chatPreferences } from "@/utils/chatPreferences";
 import RefsSidebar from "@/components/chat/message_list_comps/RefsSidebar.vue";
@@ -617,23 +616,6 @@ const {
 const instanceSelection = inject(chatInstanceSelectionKey, null);
 const readiness = instanceSelection?.readiness;
 
-/** Explicit drag: attribute-based regions also cover child buttons' hit areas. */
-async function startWindowDrag(event: MouseEvent): Promise<void> {
-  if (event.button !== 0) return;
-  const target = event.target as HTMLElement | null;
-  if (
-    target?.closest(
-      "button, a, input, textarea, select, [role='button'], .v-btn",
-    )
-  ) {
-    return;
-  }
-  try {
-    await getCurrentWindow().startDragging();
-  } catch {
-    // Dragging is best-effort; the UI stays usable without it.
-  }
-}
 const notReadyReason = computed(() => {
   const value = readiness?.value;
   if (!value || (value.running && value.credentialsConfigured)) return "";
@@ -2003,6 +1985,7 @@ async function stopCurrentSession() {
   flex: 1 1 auto;
   align-self: stretch;
   min-width: 0;
+  --wails-non-client-region: caption;
 }
 
 .chat-sidebar-brand-title {
@@ -2014,6 +1997,7 @@ async function stopCurrentSession() {
   gap: 6px;
   color: rgb(var(--v-theme-on-surface));
   line-height: 1.05;
+  --wails-non-client-region: caption;
 }
 
 .chat-sidebar-brand-logo {

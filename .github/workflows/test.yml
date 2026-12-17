@@ -1,7 +1,6 @@
-# Runs the frontend and Rust unit tests. CircleCI only builds
-# (.circleci/continue_config.yml), so this workflow is the test gate, and
-# .github/workflows/rust-clippy.yml owns clippy analysis. Keep the jobs here
-# limited to tests and their coverage uploads.
+# Runs the frontend and Go checks with their coverage uploads. CircleCI only
+# builds (.circleci/continue_config.yml), and .github/workflows/codeql.yml owns
+# static analysis. Keep the jobs here limited to tests and their coverage uploads.
 name: Tests
 
 on:
@@ -33,6 +32,25 @@ jobs:
 
       - run: pnpm install --frozen-lockfile
 
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go.mod
+
+      - name: Install GTK4 and WebKitGTK 6.0 development packages
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libgtk-4-dev libwebkitgtk-6.0-dev
+
+      - name: Install Wails CLI
+        run: |
+          go install github.com/wailsapp/wails/v3/cmd/wails3@v3.1.0
+          echo "$(go env GOPATH)/bin" >> "$GITHUB_PATH"
+
+      # src/bindings is gitignored and imported by the frontend, so generate
+      # it before any pnpm command.
+      - name: Generate Wails bindings
+        run: wails3 task common:generate:bindings
+
       # One run produces both the lcov coverage report and the JUnit
       # test report for Codecov Test Analytics.
       - name: Run tests with coverage
@@ -53,16 +71,12 @@ jobs:
           token: ${{ secrets.CODECOV_TOKEN }}
           report-type: test_results
 
-      # The @codecov/vite-plugin uploads bundle stats to Codecov during
-      # the production build when the token is present. CircleCI still owns
-      # the build gate; this step only feeds bundle analysis.
-      - name: Build with bundle analysis
+      # CircleCI owns the build gate; this step verifies the production bundle.
+      - name: Build production bundle
         run: pnpm build
-        env:
-          CODECOV_TOKEN: ${{ secrets.CODECOV_TOKEN }}
 
-  rust:
-    name: Cargo tests and coverage
+  go:
+    name: Go vet, tests, and coverage
     runs-on: ubuntu-latest
     timeout-minutes: 30
     steps:
@@ -70,37 +84,59 @@ jobs:
         with:
           fetch-depth: 0 # full history for accurate Codecov reports
 
-      - name: Install Rust toolchain
-        uses: dtolnay/rust-toolchain@b725eda525362e7cf34af9a7243cac1e3f01a7ec # stable
-
-      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
         with:
-          workspaces: src-tauri
+          version: 10
 
-      - name: Install Tauri system dependencies
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 22
+          cache: pnpm
+
+      - run: pnpm install --frozen-lockfile
+
+      # main.go embeds dist/ with go:embed, and the frontend imports the generated
+      # src/bindings, so bindings and the frontend build must run before any Go
+      # command.
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go.mod
+
+      # Wails v3 on Linux builds against GTK4 and WebKitGTK 6.0 unless the
+      # gtk3 build tag is set, so these headers are needed even for go vet.
+      - name: Install GTK4 and WebKitGTK 6.0 development packages
         run: |
           sudo apt-get update
-          sudo apt-get install -y \
-            libwebkit2gtk-4.1-dev \
-            build-essential \
-            curl \
-            wget \
-            file \
-            libxdo-dev \
-            libssl-dev \
-            libayatana-appindicator3-dev \
-            librsvg2-dev
+          sudo apt-get install -y libgtk-4-dev libwebkitgtk-6.0-dev
 
-      - name: Install cargo-llvm-cov
-        uses: taiki-e/install-action@dfc065c7e0e98a962f5f09de95e522dfd01e88d6 # cargo-llvm-cov
+      - name: Install Wails CLI
+        run: |
+          go install github.com/wailsapp/wails/v3/cmd/wails3@v3.1.0
+          echo "$(go env GOPATH)/bin" >> "$GITHUB_PATH"
+
+      - name: Generate Wails bindings
+        run: wails3 task common:generate:bindings
+
+      - name: Build frontend for go:embed
+        run: pnpm build
+
+      - name: Check formatting
+        run: |
+          unformatted="$(gofmt -l $(git ls-files '*.go'))"
+          if [ -n "$unformatted" ]; then
+            echo "$unformatted"
+            exit 1
+          fi
+
+      - name: Vet
+        run: go vet ./...
 
       - name: Run tests with coverage
-        working-directory: src-tauri
-        run: cargo llvm-cov --lcov --output-path lcov.info
+        run: go test -race -covermode=atomic -coverprofile=coverage.out ./...
 
       - name: Upload coverage to Codecov
         uses: codecov/codecov-action@303a32d7a59b442fa8d48b6a1cc6825c09c847a5 # v7.1.1
         with:
           token: ${{ secrets.CODECOV_TOKEN }}
-          files: src-tauri/lcov.info
-          flags: rust
+          files: coverage.out
+          flags: go
