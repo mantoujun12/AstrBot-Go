@@ -44,7 +44,7 @@ const (
 	maxUploadBytes        = 32 << 20
 	maxRedirects          = 10
 	maxExportEventBytes   = 1 << 20
-	userAgent             = "astrbot-go/0.7.0 (+https://github.com/AstrBotDevs/astrbot-launcher)"
+	userAgent             = "astrbot-go/1.0.0 (+https://github.com/AstrBotDevs/astrbot-launcher)"
 	sourceDesktop         = "desktop"
 	sourceCredentials     = "credentials"
 )

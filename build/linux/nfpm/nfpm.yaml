@@ -1,7 +1,7 @@
 name: "astrbot-go"
 arch: "amd64"
 platform: "linux"
-version: "0.7.0"
+version: "1.0.0"
 section: "default"
 priority: "extra"
 maintainer: "mantoujun12 <202384594+mantoujun12@users.noreply.github.com>"

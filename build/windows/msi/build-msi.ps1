@@ -24,6 +24,16 @@ $wixSha256 = "6ac824e1642d6f7277d0ed7ea09411a508f6116ba6fae0aa5f2c7daa2ff43d31"
 # builds reuse the verified download instead of depending on TEMP.
 $wixCacheDir = Join-Path $PSScriptRoot ".wix314"
 
+function Test-WixToolset {
+    param([Parameter(Mandatory)][string]$Path)
+    foreach ($name in @("candle.exe", "light.exe", "WixUIExtension.dll")) {
+        if (-not (Test-Path -LiteralPath (Join-Path $Path $name) -PathType Leaf)) {
+            return $false
+        }
+    }
+    return $true
+}
+
 $repoRoot = (Resolve-Path (Join-Path $PSScriptRoot "..\..\..")).Path
 $info = Get-Content -Raw (Join-Path $PSScriptRoot "..\info.json") | ConvertFrom-Json
 $strings = $info.info.'0409'
@@ -37,23 +47,70 @@ $homepage = (Get-Content -Raw (Join-Path $repoRoot "package.json") | ConvertFrom
 
 if (-not $WixDir) {
     $WixDir = Join-Path $wixCacheDir "binaries"
-    if (-not (Test-Path (Join-Path $WixDir "candle.exe"))) {
-        New-Item -ItemType Directory -Force -Path $wixCacheDir | Out-Null
-        $zip = Join-Path $wixCacheDir "wix314-binaries.zip"
-        Invoke-WebRequest -Uri $wixUrl -OutFile $zip
-        $actual = (Get-FileHash -Algorithm SHA256 -Path $zip).Hash
-        if ($actual -ne $wixSha256) {
-            Remove-Item $zip -Force -ErrorAction SilentlyContinue
-            throw "WiX archive SHA256 mismatch: got $actual."
+    $cachePath = [System.IO.Path]::GetFullPath($wixCacheDir).ToLowerInvariant()
+    $pathHasher = [System.Security.Cryptography.SHA256]::Create()
+    try {
+        $cacheHash = [System.BitConverter]::ToString($pathHasher.ComputeHash([System.Text.Encoding]::UTF8.GetBytes($cachePath))).Replace("-", "")
+    }
+    finally {
+        $pathHasher.Dispose()
+    }
+    $cacheMutex = [System.Threading.Mutex]::new($false, "Global\AstrBotGo-WiX314-$cacheHash")
+    $cacheLocked = $false
+    try {
+        try {
+            $cacheLocked = $cacheMutex.WaitOne([System.TimeSpan]::FromMinutes(10))
         }
-        Expand-Archive -Path $zip -DestinationPath $WixDir -Force
+        catch [System.Threading.AbandonedMutexException] {
+            $cacheLocked = $true
+        }
+        if (-not $cacheLocked) {
+            throw "Timed out waiting for the WiX cache."
+        }
+        if (-not (Test-WixToolset $WixDir)) {
+            New-Item -ItemType Directory -Force -Path $wixCacheDir | Out-Null
+            $zip = Join-Path $wixCacheDir "wix314-binaries.zip"
+            Invoke-WebRequest -Uri $wixUrl -OutFile $zip
+            $stream = [System.IO.File]::OpenRead($zip)
+            $sha256 = [System.Security.Cryptography.SHA256]::Create()
+            try {
+                $actual = [System.BitConverter]::ToString($sha256.ComputeHash($stream)).Replace("-", "")
+            }
+            finally {
+                $sha256.Dispose()
+                $stream.Dispose()
+            }
+            if ($actual -ne $wixSha256) {
+                Remove-Item $zip -Force -ErrorAction SilentlyContinue
+                throw "WiX archive SHA256 mismatch: got $actual."
+            }
+            $stagedWixDir = Join-Path $wixCacheDir ("staging-" + [System.Guid]::NewGuid().ToString("N"))
+            try {
+                Add-Type -AssemblyName System.IO.Compression.FileSystem
+                [System.IO.Compression.ZipFile]::ExtractToDirectory($zip, $stagedWixDir)
+                if (-not (Test-WixToolset $stagedWixDir)) {
+                    throw "WiX archive is missing required tools."
+                }
+                if (Test-Path $WixDir) {
+                    Remove-Item $WixDir -Recurse -Force
+                }
+                Move-Item -LiteralPath $stagedWixDir -Destination $WixDir
+            }
+            finally {
+                Remove-Item $stagedWixDir -Recurse -Force -ErrorAction SilentlyContinue
+            }
+        }
+    }
+    finally {
+        if ($cacheLocked) {
+            $cacheMutex.ReleaseMutex()
+        }
+        $cacheMutex.Dispose()
     }
 }
+if (-not (Test-WixToolset $WixDir)) { throw "WiX toolset is incomplete: $WixDir" }
 $candle = Join-Path $WixDir "candle.exe"
 $light = Join-Path $WixDir "light.exe"
-foreach ($tool in $candle, $light) {
-    if (-not (Test-Path $tool)) { throw "WiX tool not found: $tool" }
-}
 
 $binFull = (Resolve-Path $BinPath).Path
 $iconFull = (Resolve-Path (Join-Path $PSScriptRoot "..\icon.ico")).Path
