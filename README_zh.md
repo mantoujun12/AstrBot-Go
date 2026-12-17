@@ -27,6 +27,8 @@
 
 > [!NOTE]
 > v0.7.x 系列是最后一个基于 Tauri（Rust）后端的版本线。v0.7.x 之后，应用将迁移到使用 Wails 框架的 Go 后端。
+>
+> 已安装的 v0.7.0 无法跨 Wails 清单变更自动更新。请手动安装[当前 Wails 正式版](https://github.com/mantoujun12/AstrBot-Go/releases/latest)或 [Legacy v0.7.1](https://github.com/mantoujun12/AstrBot-Go/releases/tag/v0.7.1)。
 
 ## 功能
 

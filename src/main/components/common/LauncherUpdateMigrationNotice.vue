@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { useI18n } from "vue-i18n";
-import { openExternalUrl } from "../../services/app";
+import { onMounted, ref } from "vue";
+import { getAppVersion, openExternalUrl } from "../../services/app";
 import { toUserMessage } from "../../services/errors";
 import { showToast } from "../../stores/toast";
 
@@ -10,6 +11,16 @@ const LEGACY_RELEASE_URL =
   "https://github.com/mantoujun12/AstrBot-Go/releases/tag/v0.7.1";
 
 const { t } = useI18n();
+const visible = ref(false);
+
+onMounted(async () => {
+  try {
+    const version = await getAppVersion();
+    visible.value = version.replace(/^v/, "") === "0.7.0";
+  } catch {
+    visible.value = false;
+  }
+});
 
 async function open(url: string): Promise<void> {
   try {
@@ -24,7 +35,7 @@ async function open(url: string): Promise<void> {
 </script>
 
 <template>
-  <div class="launcher-update-migration">
+  <div v-if="visible" class="launcher-update-migration">
     <p class="launcher-update-migration__text">
       {{ t("launcherUpdate.migration.message") }}
     </p>
