@@ -35,31 +35,50 @@ $bundleId = [regex]::Match((Get-Content -Raw (Join-Path $repoRoot "build\config.
 if (-not $bundleId) { throw "productIdentifier not found in build/config.yml." }
 $homepage = (Get-Content -Raw (Join-Path $repoRoot "package.json") | ConvertFrom-Json).homepage
 
-if (-not $WixDir) {
-    $WixDir = Join-Path $wixCacheDir "binaries"
-    if (-not (Test-Path (Join-Path $WixDir "candle.exe"))) {
-        New-Item -ItemType Directory -Force -Path $wixCacheDir | Out-Null
-        $zip = Join-Path $wixCacheDir "wix314-binaries.zip"
-        Invoke-WebRequest -Uri $wixUrl -OutFile $zip
-        $stream = [System.IO.File]::OpenRead($zip)
-        $sha256 = [System.Security.Cryptography.SHA256]::Create()
-        try {
-            $actual = [System.BitConverter]::ToString($sha256.ComputeHash($stream)).Replace("-", "")
-        }
-        finally {
-            $sha256.Dispose()
-            $stream.Dispose()
-        }
-        if ($actual -ne $wixSha256) {
-            Remove-Item $zip -Force -ErrorAction SilentlyContinue
-            throw "WiX archive SHA256 mismatch: got $actual."
-        }
-        if (Test-Path $WixDir) {
-            Remove-Item $WixDir -Recurse -Force
-        }
-        Add-Type -AssemblyName System.IO.Compression.FileSystem
-        [System.IO.Compression.ZipFile]::ExtractToDirectory($zip, $WixDir)
+$cacheMutex = [System.Threading.Mutex]::new($false, "AstrBotGo-WiX314")
+$cacheLocked = $false
+try {
+    try {
+        $cacheLocked = $cacheMutex.WaitOne([System.TimeSpan]::FromMinutes(10))
     }
+    catch [System.Threading.AbandonedMutexException] {
+        $cacheLocked = $true
+    }
+    if (-not $cacheLocked) {
+        throw "Timed out waiting for the WiX cache."
+    }
+    if (-not $WixDir) {
+        $WixDir = Join-Path $wixCacheDir "binaries"
+        if (-not (Test-Path (Join-Path $WixDir "candle.exe")) -or -not (Test-Path (Join-Path $WixDir "light.exe"))) {
+            New-Item -ItemType Directory -Force -Path $wixCacheDir | Out-Null
+            $zip = Join-Path $wixCacheDir "wix314-binaries.zip"
+            Invoke-WebRequest -Uri $wixUrl -OutFile $zip
+            $stream = [System.IO.File]::OpenRead($zip)
+            $sha256 = [System.Security.Cryptography.SHA256]::Create()
+            try {
+                $actual = [System.BitConverter]::ToString($sha256.ComputeHash($stream)).Replace("-", "")
+            }
+            finally {
+                $sha256.Dispose()
+                $stream.Dispose()
+            }
+            if ($actual -ne $wixSha256) {
+                Remove-Item $zip -Force -ErrorAction SilentlyContinue
+                throw "WiX archive SHA256 mismatch: got $actual."
+            }
+            if (Test-Path $WixDir) {
+                Remove-Item $WixDir -Recurse -Force
+            }
+            Add-Type -AssemblyName System.IO.Compression.FileSystem
+            [System.IO.Compression.ZipFile]::ExtractToDirectory($zip, $WixDir)
+        }
+    }
+}
+finally {
+    if ($cacheLocked) {
+        $cacheMutex.ReleaseMutex()
+    }
+    $cacheMutex.Dispose()
 }
 $candle = Join-Path $WixDir "candle.exe"
 $light = Join-Path $WixDir "light.exe"
