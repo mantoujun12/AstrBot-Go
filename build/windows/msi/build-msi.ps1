@@ -54,7 +54,11 @@ if (-not $WixDir) {
             Remove-Item $zip -Force -ErrorAction SilentlyContinue
             throw "WiX archive SHA256 mismatch: got $actual."
         }
-        Expand-Archive -Path $zip -DestinationPath $WixDir -Force
+        if (Test-Path $WixDir) {
+            Remove-Item $WixDir -Recurse -Force
+        }
+        Add-Type -AssemblyName System.IO.Compression.FileSystem
+        [System.IO.Compression.ZipFile]::ExtractToDirectory($zip, $WixDir)
     }
 }
 $candle = Join-Path $WixDir "candle.exe"
