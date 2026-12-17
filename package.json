@@ -34,7 +34,6 @@
     "vue-router": "^5.6.1"
   },
   "devDependencies": {
-    "@codecov/vite-plugin": "^2.0.1",
     "@tauri-apps/cli": "^2",
     "@types/markdown-it": "^14.2.0",
     "@vitejs/plugin-vue": "^6.1.1",

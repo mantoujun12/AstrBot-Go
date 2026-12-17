@@ -53,13 +53,9 @@ jobs:
           token: ${{ secrets.CODECOV_TOKEN }}
           report-type: test_results
 
-      # The @codecov/vite-plugin uploads bundle stats to Codecov during
-      # the production build when the token is present. CircleCI still owns
-      # the build gate; this step only feeds bundle analysis.
-      - name: Build with bundle analysis
+      # CircleCI owns the build gate; this step verifies the production bundle.
+      - name: Build production bundle
         run: pnpm build
-        env:
-          CODECOV_TOKEN: ${{ secrets.CODECOV_TOKEN }}
 
   rust:
     name: Cargo tests and coverage
