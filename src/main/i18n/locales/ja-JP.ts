@@ -39,6 +39,12 @@ const jaJP = {
     remindLater: "あとで通知",
     ignore: "このバージョンを無視",
     noNotes: "このバージョンのリリースノートはありません",
+    migration: {
+      message:
+        "v0.7.0 は Wails マニフェストの変更をまたいで自動更新できません。現在のメイン（Wails）または Legacy v0.7.1 を手動でインストールしてください：",
+      main: "現在のメイン（Wails）",
+      legacy: "Legacy v0.7.1",
+    },
   },
   trayPanel: {
     title: "AstrBot Go",

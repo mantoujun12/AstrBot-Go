@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed, onMounted, onUnmounted, ref, watch } from "vue";
 import { useI18n } from "vue-i18n";
+import LauncherUpdateMigrationNotice from "../common/LauncherUpdateMigrationNotice.vue";
 import SettingsItem from "./SettingsItem.vue";
 import {
   saveAutoCheckLauncherUpdate,
@@ -338,6 +339,8 @@ onUnmounted(() => {
       </div>
     </div>
 
+    <LauncherUpdateMigrationNotice class="launcher-update__migration" />
+
     <div class="launcher-update__options">
       <SettingsItem
         :title="t('settings.about.updater.autoCheck')"
@@ -449,6 +452,11 @@ onUnmounted(() => {
   color: rgba(var(--v-theme-on-surface), 0.56);
   font-size: 0.75rem;
   font-variant-numeric: tabular-nums;
+}
+
+.launcher-update__migration {
+  padding: 12px 16px;
+  border-top: 1px solid rgba(var(--v-theme-on-surface), 0.08);
 }
 
 .launcher-update__options {
