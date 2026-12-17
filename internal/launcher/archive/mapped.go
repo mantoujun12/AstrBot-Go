@@ -3,8 +3,6 @@ package archive
 import (
 	"archive/tar"
 	"archive/zip"
-	"compress/gzip"
-	"errors"
 	"io"
 	"os"
 	"path/filepath"
@@ -113,80 +111,63 @@ func ExtractTarGzMapped(archivePath, destDir string, symlinks SymlinkPolicy, lim
 		return archiveError(err)
 	}
 	defer func() { _ = root.Close() }()
-	file, err := os.Open(archivePath)
-	if err != nil {
-		return archiveError(err)
-	}
-	defer func() { _ = file.Close() }()
-	gz, err := gzip.NewReader(file)
-	if err != nil {
-		return archiveError(err)
-	}
-	reader := tar.NewReader(gz)
 	budget := newOutputBudget(limits)
 	pending := make([]pendingLink, 0)
 	extracted := make(map[string]struct{})
 	remainingLinkBytes := uint64(maxQueuedLinkBytes)
 
-	for {
-		header, err := reader.Next()
-		if errors.Is(err, io.EOF) {
-			break
-		}
-		if err != nil {
-			return archiveError(err)
-		}
+	err = VisitTarGz(archivePath, limits, func(header *tar.Header, reader io.Reader) (bool, error) {
 		rel, ok := ParseEntryRelPath(header.Name)
 		if !ok {
-			return archivePathError("archive contains unsafe entry path: %q", header.Name)
+			return true, archivePathError("archive contains unsafe entry path: %q", header.Name)
 		}
 		destRel, keep := mapper(rel)
 		if !keep {
-			continue
+			return false, nil
 		}
 		cleanDest, ok := ParseEntryRelPath(destRel)
 		if !ok {
-			return archivePathError("mapped destination is unsafe: %q", destRel)
+			return true, archivePathError("mapped destination is unsafe: %q", destRel)
 		}
 		relPath, err := validateArchiveRelPath(cleanDest)
 		if err != nil {
-			return err
+			return true, err
 		}
 		switch header.Typeflag {
 		case tar.TypeSymlink:
 			if symlinks == RejectSymlinks {
-				return archivePathError("symlinks are not allowed in this archive")
+				return true, archivePathError("symlinks are not allowed in this archive")
 			}
 			if uint64(len(header.Linkname)) > maxLinkTargetBytes {
-				return archivePathError("symlink target exceeds the %d byte limit", maxLinkTargetBytes)
+				return true, archivePathError("symlink target exceeds the %d byte limit", maxLinkTargetBytes)
 			}
 			accounted := uint64(len(header.Linkname)) + uint64(len(relPath))
 			if accounted > remainingLinkBytes {
-				return archivePathError("symlink entries exceed the total link limit")
+				return true, archivePathError("symlink entries exceed the total link limit")
 			}
 			remainingLinkBytes -= accounted
 			if err := validateLinkTarget(header.Linkname); err != nil {
-				return err
+				return true, err
 			}
 			pending = append(pending, pendingLink{path: cleanDest, target: header.Linkname})
 		case tar.TypeLink:
 			targetRel, ok := ParseEntryRelPath(header.Linkname)
 			if !ok {
-				return archivePathError("archive contains unsafe hard link target: %q", header.Linkname)
+				return true, archivePathError("archive contains unsafe hard link target: %q", header.Linkname)
 			}
 			targetDest, targetKeep := mapper(targetRel)
 			if !targetKeep {
-				return archivePathError("hard link target was skipped: %q", header.Linkname)
+				return true, archivePathError("hard link target was skipped: %q", header.Linkname)
 			}
 			targetPath, err := validateArchiveRelPath(targetDest)
 			if err != nil {
-				return err
+				return true, err
 			}
 			if _, exists := extracted[filepath.Clean(targetPath)]; !exists {
-				return archivePathError("hard link target has not been extracted: %q", header.Linkname)
+				return true, archivePathError("hard link target has not been extracted: %q", header.Linkname)
 			}
 			if err := linkOrCopy(root, targetPath, relPath, budget); err != nil {
-				return err
+				return true, err
 			}
 			extracted[filepath.Clean(relPath)] = struct{}{}
 		case tar.TypeDir, tar.TypeReg, tar.TypeRegA:
@@ -196,20 +177,18 @@ func ExtractTarGzMapped(archivePath, destDir string, symlinks SymlinkPolicy, lim
 				mode = new(uint32(header.Mode))
 			}
 			if err := writeEntry(root, relPath, isDir, reader, mode, uint64(header.Size), budget); err != nil {
-				return err
+				return true, err
 			}
 			if !isDir {
 				extracted[filepath.Clean(relPath)] = struct{}{}
 			}
 		default:
-			return archivePathError("unsupported tar entry type at %q", header.Name)
+			return true, archivePathError("unsupported tar entry type at %q", header.Name)
 		}
-	}
-	if _, err := io.Copy(io.Discard, gz); err != nil {
-		return archiveError(err)
-	}
-	if err := gz.Close(); err != nil {
-		return archiveError(err)
+		return false, nil
+	})
+	if err != nil {
+		return err
 	}
 	return createQueuedLinks(destDir, pending)
 }

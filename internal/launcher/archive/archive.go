@@ -5,8 +5,6 @@ package archive
 import (
 	"archive/tar"
 	"archive/zip"
-	"compress/gzip"
-	"errors"
 	"fmt"
 	"io"
 	"os"
@@ -324,37 +322,9 @@ func ValidateZip(path string) error {
 }
 
 // ValidateTarGz verifies that a tar.gz archive decompresses and parses to
-// the end, including the gzip trailer.
+// the end within the default expansion limits, including the gzip trailer.
 func ValidateTarGz(path string) error {
-	file, err := os.Open(path)
-	if err != nil {
-		return archiveError(err)
-	}
-	defer func() { _ = file.Close() }()
-	gz, err := gzip.NewReader(file)
-	if err != nil {
-		return archiveError(err)
-	}
-	reader := tar.NewReader(gz)
-	for {
-		_, err := reader.Next()
-		if errors.Is(err, io.EOF) {
-			break
-		}
-		if err != nil {
-			return archiveError(err)
-		}
-		if _, err := io.Copy(io.Discard, reader); err != nil {
-			return archiveError(err)
-		}
-	}
-	if _, err := io.Copy(io.Discard, gz); err != nil {
-		return archiveError(err)
-	}
-	if err := gz.Close(); err != nil {
-		return archiveError(err)
-	}
-	return nil
+	return VisitTarGz(path, DefaultLimits(), nil)
 }
 
 // ExtractZipFlat extracts a zip archive into destDir, stripping a common
@@ -456,7 +426,7 @@ func ExtractZipFlat(archivePath, destDir string, symlinks SymlinkPolicy, limits 
 // ExtractTarGzFlat extracts a tar.gz archive into destDir, stripping a
 // common top-level directory when all entries share one.
 func ExtractTarGzFlat(archivePath, destDir string, symlinks SymlinkPolicy, limits Limits) error {
-	rawNames, err := tarEntryNames(archivePath)
+	rawNames, err := tarEntryNames(archivePath, limits)
 	if err != nil {
 		return err
 	}
@@ -470,63 +440,46 @@ func ExtractTarGzFlat(archivePath, destDir string, symlinks SymlinkPolicy, limit
 		return archiveError(err)
 	}
 	defer func() { _ = root.Close() }()
-	file, err := os.Open(archivePath)
-	if err != nil {
-		return archiveError(err)
-	}
-	defer func() { _ = file.Close() }()
-	gz, err := gzip.NewReader(file)
-	if err != nil {
-		return archiveError(err)
-	}
-	reader := tar.NewReader(gz)
 	budget := newOutputBudget(limits)
 	pending := make([]pendingLink, 0)
 	extracted := make(map[string]struct{})
 	remainingLinkBytes := uint64(maxQueuedLinkBytes)
 
-	for {
-		header, err := reader.Next()
-		if errors.Is(err, io.EOF) {
-			break
-		}
-		if err != nil {
-			return archiveError(err)
-		}
+	err = VisitTarGz(archivePath, limits, func(header *tar.Header, reader io.Reader) (bool, error) {
 		rawName := header.Name
 		rel, ok := ParseEntryRelPath(rawName)
 		if !ok {
-			return archivePathError("archive contains unsafe entry path: %q", rawName)
+			return true, archivePathError("archive contains unsafe entry path: %q", rawName)
 		}
 		stripped, keep := stripCommonTopDir(rel, topDir)
 		if !keep {
-			continue
+			return false, nil
 		}
 		relPath, err := validateArchiveRelPath(stripped)
 		if err != nil {
-			return err
+			return true, err
 		}
 
 		switch header.Typeflag {
 		case tar.TypeSymlink:
 			if symlinks == RejectSymlinks {
-				return archivePathError("symlinks are not allowed in this archive")
+				return true, archivePathError("symlinks are not allowed in this archive")
 			}
 			if uint64(len(header.Linkname)) > maxLinkTargetBytes {
-				return archivePathError("symlink target exceeds the %d byte limit", maxLinkTargetBytes)
+				return true, archivePathError("symlink target exceeds the %d byte limit", maxLinkTargetBytes)
 			}
 			accounted := uint64(len(header.Linkname)) + uint64(len(relPath))
 			if accounted > remainingLinkBytes {
-				return archivePathError("symlink entries exceed the total link limit")
+				return true, archivePathError("symlink entries exceed the total link limit")
 			}
 			remainingLinkBytes -= accounted
 			if err := validateLinkTarget(header.Linkname); err != nil {
-				return err
+				return true, err
 			}
 			pending = append(pending, pendingLink{path: stripped, target: header.Linkname})
 		case tar.TypeLink:
 			if err := extractTarHardLink(root, relPath, header.Linkname, topDir, extracted, budget); err != nil {
-				return err
+				return true, err
 			}
 			extracted[filepath.Clean(relPath)] = struct{}{}
 		case tar.TypeDir, tar.TypeReg, tar.TypeRegA:
@@ -537,20 +490,18 @@ func ExtractTarGzFlat(archivePath, destDir string, symlinks SymlinkPolicy, limit
 				mode = &value
 			}
 			if err := writeEntry(root, relPath, isDir, reader, mode, uint64(header.Size), budget); err != nil {
-				return err
+				return true, err
 			}
 			if !isDir {
 				extracted[filepath.Clean(relPath)] = struct{}{}
 			}
 		default:
-			return archivePathError("unsupported tar entry type at %q", rawName)
+			return true, archivePathError("unsupported tar entry type at %q", rawName)
 		}
-	}
-	if _, err := io.Copy(io.Discard, gz); err != nil {
-		return archiveError(err)
-	}
-	if err := gz.Close(); err != nil {
-		return archiveError(err)
+		return false, nil
+	})
+	if err != nil {
+		return err
 	}
 	return createQueuedLinks(destDir, pending)
 }
@@ -597,36 +548,4 @@ func extractTarHardLink(root *os.Root, outRel, targetName, topDir string, extrac
 		return writeEntry(root, outRel, false, source, nil, uint64(info.Size()), budget)
 	}
 	return nil
-}
-
-func tarEntryNames(archivePath string) ([]string, error) {
-	file, err := os.Open(archivePath)
-	if err != nil {
-		return nil, archiveError(err)
-	}
-	defer func() { _ = file.Close() }()
-	gz, err := gzip.NewReader(file)
-	if err != nil {
-		return nil, archiveError(err)
-	}
-	defer func() { _ = gz.Close() }()
-	reader := tar.NewReader(gz)
-	names := make([]string, 0)
-	for {
-		header, err := reader.Next()
-		if errors.Is(err, io.EOF) {
-			break
-		}
-		if err != nil {
-			return nil, archiveError(err)
-		}
-		names = append(names, header.Name)
-		if _, err := io.Copy(io.Discard, reader); err != nil {
-			return nil, archiveError(err)
-		}
-	}
-	if _, err := io.Copy(io.Discard, gz); err != nil {
-		return nil, archiveError(err)
-	}
-	return names, nil
 }

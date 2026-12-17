@@ -3,9 +3,11 @@ package archive
 import (
 	"archive/tar"
 	"archive/zip"
+	"bytes"
 	"compress/gzip"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 )
 
@@ -52,6 +54,49 @@ func writeTestTarGz(t *testing.T, path string, entries map[string]string) {
 	}
 	if err := tw.Close(); err != nil {
 		t.Fatal(err)
+	}
+	if err := gz.Close(); err != nil {
+		t.Fatal(err)
+	}
+	if err := file.Close(); err != nil {
+		t.Fatal(err)
+	}
+}
+
+type tarTestEntry struct {
+	header  tar.Header
+	content []byte
+}
+
+func writeTestTarGzEntries(t *testing.T, path string, entries []tarTestEntry, trailing []byte) {
+	t.Helper()
+	file, err := os.Create(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	gz := gzip.NewWriter(file)
+	tw := tar.NewWriter(gz)
+	for _, entry := range entries {
+		header := entry.header
+		if entry.content != nil {
+			header.Size = int64(len(entry.content))
+		}
+		if err := tw.WriteHeader(&header); err != nil {
+			t.Fatal(err)
+		}
+		if len(entry.content) > 0 {
+			if _, err := tw.Write(entry.content); err != nil {
+				t.Fatal(err)
+			}
+		}
+	}
+	if err := tw.Close(); err != nil {
+		t.Fatal(err)
+	}
+	if len(trailing) > 0 {
+		if _, err := gz.Write(trailing); err != nil {
+			t.Fatal(err)
+		}
 	}
 	if err := gz.Close(); err != nil {
 		t.Fatal(err)
@@ -131,6 +176,105 @@ func TestValidateTarGzRejectsTruncatedArchive(t *testing.T) {
 	}
 	if err := ValidateTarGz(archivePath); err == nil {
 		t.Fatal("truncated tar.gz was accepted")
+	}
+}
+
+func TestValidateTarGzRejectsOversizedSkippedHeaderMetadata(t *testing.T) {
+	root := t.TempDir()
+	archivePath := filepath.Join(root, "oversized-header.tar.gz")
+	writeTestTarGzEntries(t, archivePath, []tarTestEntry{{
+		header: tar.Header{Name: "link", Typeflag: tar.TypeSymlink, Linkname: "target", Mode: 0o777, Size: 5 << 30},
+	}}, nil)
+	if err := ValidateTarGz(archivePath); err == nil {
+		t.Fatal("oversized tar entry metadata was accepted")
+	}
+}
+
+func TestValidateTarGzRejectsOversizedEntryMetadata(t *testing.T) {
+	root := t.TempDir()
+	archivePath := filepath.Join(root, "pax.tar.gz")
+	writeTestTarGzEntries(t, archivePath, []tarTestEntry{
+		{
+			header: tar.Header{
+				Name:       "other",
+				Typeflag:   tar.TypeSymlink,
+				Linkname:   "target",
+				Mode:       0o777,
+				PAXRecords: map[string]string{"comment": strings.Repeat("a", 300<<10)},
+			},
+		},
+		{
+			header:  tar.Header{Name: "backup.toml", Mode: 0o644},
+			content: []byte("hello"),
+		},
+	}, nil)
+	if err := ValidateTarGz(archivePath); err == nil {
+		t.Fatal("oversized tar entry metadata was accepted")
+	}
+}
+
+func TestExtractTarGzMappedRejectsSkippedEntryBeyondLimits(t *testing.T) {
+	root := t.TempDir()
+	archivePath := filepath.Join(root, "skip.tar.gz")
+	writeTestTarGz(t, archivePath, map[string]string{
+		"skipped.bin": strings.Repeat("x", 4096),
+		"keep.txt":    "ok",
+	})
+	dest := filepath.Join(root, "dest")
+	limits := Limits{EntryBytes: 1 << 20, TotalBytes: 1024}
+	err := ExtractTarGzMapped(archivePath, dest, RejectSymlinks, limits, func(rel string) (string, bool) {
+		if rel == "keep.txt" {
+			return rel, true
+		}
+		return "", false
+	})
+	if err == nil {
+		t.Fatal("skipped tar entry exceeded the total expansion limit")
+	}
+}
+
+func TestExtractTarGzMappedRejectsSkippedPayloadDecompressionBeyondLimit(t *testing.T) {
+	root := t.TempDir()
+	archivePath := filepath.Join(root, "skip-payload.tar.gz")
+	writeTestTarGzEntries(t, archivePath, []tarTestEntry{
+		{header: tar.Header{Name: "skipped.bin", Typeflag: tar.TypeReg, Mode: 0o644}, content: bytes.Repeat([]byte("x"), 800)},
+	}, nil)
+	dest := filepath.Join(root, "dest")
+	limits := Limits{EntryBytes: 2048, TotalBytes: 1024}
+	err := ExtractTarGzMapped(archivePath, dest, RejectSymlinks, limits, func(string) (string, bool) {
+		return "", false
+	})
+	if err == nil {
+		t.Fatal("skipped tar entry payload exceeded the total decompression limit")
+	}
+}
+
+func TestExtractTarGzFlatEnforcesEntryScanLimits(t *testing.T) {
+	root := t.TempDir()
+	archivePath := filepath.Join(root, "scan.tar.gz")
+	writeTestTarGzEntries(t, archivePath, []tarTestEntry{
+		{header: tar.Header{Name: "runtime", Typeflag: tar.TypeDir, Mode: 0o755, Size: 1 << 20}},
+		{header: tar.Header{Name: "runtime/tool.txt", Typeflag: tar.TypeReg, Mode: 0o644}, content: []byte("hello")},
+	}, nil)
+	limits := Limits{EntryBytes: 4096, TotalBytes: 4096}
+	if err := ExtractTarGzFlat(archivePath, filepath.Join(root, "dest"), AllowContainedSymlinks, limits); err == nil {
+		t.Fatal("entry-name scan ignored oversized skipped header metadata")
+	}
+}
+
+func TestExtractTarGzMappedRejectsTrailingDecompressedData(t *testing.T) {
+	root := t.TempDir()
+	archivePath := filepath.Join(root, "trailing.tar.gz")
+	writeTestTarGzEntries(t, archivePath, []tarTestEntry{
+		{header: tar.Header{Name: "keep.txt", Typeflag: tar.TypeReg, Mode: 0o644}, content: []byte("hi")},
+	}, bytes.Repeat([]byte("x"), 128<<10))
+	dest := filepath.Join(root, "dest")
+	limits := Limits{EntryBytes: 1 << 20, TotalBytes: 32 << 10}
+	err := ExtractTarGzMapped(archivePath, dest, RejectSymlinks, limits, func(rel string) (string, bool) {
+		return rel, true
+	})
+	if err == nil {
+		t.Fatal("trailing decompressed data beyond the total limit was accepted")
 	}
 }
 
