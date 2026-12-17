@@ -11,7 +11,7 @@ info:
   description: "Desktop launcher for AstrBot"
   copyright: "© 2026, mantoujun12"
   comments: "Desktop launcher for AstrBot"
-  version: "0.7.0"
+  version: "1.0.0"
 
 # Dev mode configuration
 dev_mode:
