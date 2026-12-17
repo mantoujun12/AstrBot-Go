@@ -20,7 +20,7 @@ func sampleProcessTreeUsage(rootPID uint32) ([]processCpuTime, *uint64) {
 			continue
 		}
 		pid64, err := strconv.ParseUint(entry.Name(), 10, 32)
-		if err != nil {
+		if err != nil || pid64 > 1<<32-1 {
 			continue
 		}
 		pid := uint32(pid64)
@@ -81,7 +81,7 @@ func readProcStat(pid uint32) (utime uint64, ppid uint32, stime uint64, startTim
 		return value
 	}
 	ppidValue, err := strconv.ParseUint(fields[1], 10, 32)
-	if err != nil {
+	if err != nil || ppidValue > 1<<32-1 {
 		return 0, 0, 0, 0, 0, 0, 0, false
 	}
 	return parse(11), uint32(ppidValue), parse(12), parse(19), 0, 0, 0, true
