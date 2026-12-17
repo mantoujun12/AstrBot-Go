@@ -64,6 +64,19 @@ jobs:
           REPO_ROOT: target
         run: node automation/scripts/bump-version.mjs
 
+      - name: Install legacy Linux build dependencies
+        if: inputs.target == 'legacy'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            libwebkit2gtk-4.1-dev \
+            libayatana-appindicator3-dev \
+            librsvg2-dev \
+            libxdo-dev \
+            libssl-dev \
+            pkg-config \
+            build-essential
+
       - name: Verify legacy Rust lockfile
         if: inputs.target == 'legacy'
         working-directory: target/src-tauri
