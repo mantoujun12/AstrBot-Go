@@ -1,11 +1,8 @@
 import { defineConfig } from "vite";
-import { codecovVitePlugin } from "@codecov/vite-plugin";
 import vue from "@vitejs/plugin-vue";
 import vuetify from "vite-plugin-vuetify";
 // @ts-expect-error type error without @types/node package
 import { fileURLToPath } from "node:url";
-// @ts-expect-error type error without @types/node package
-import process from "node:process";
 // The chatui island mirrors the upstream dashboard's `@/` import paths.
 const chatuiAlias = {
   "@": fileURLToPath(new URL("./src/chatui", import.meta.url)),
@@ -19,11 +16,6 @@ export default defineConfig(() => ({
       // `labs: true` lets the auto-importer resolve labs components (the
       // command palette) from `vuetify/labs/*` on top of the stable set.
       autoImport: { labs: true },
-    }),
-    codecovVitePlugin({
-      enableBundleAnalysis: process.env.CODECOV_TOKEN !== undefined,
-      bundleName: "astrbot-go",
-      uploadToken: process.env.CODECOV_TOKEN,
     }),
   ],
 
