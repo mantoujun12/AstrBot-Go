@@ -6,6 +6,9 @@ import "github.com/wailsapp/wails/v3/pkg/application"
 
 // Emit publishes one custom event when a Wails application exists.
 func Emit(name string, payload any) {
+	defer func() {
+		_ = recover()
+	}()
 	app := application.Get()
 	if app == nil {
 		return

@@ -135,7 +135,6 @@ func main() {
 		},
 	})
 
-	lifecycle.RestoreInstances(app.Context(), processManager)
 	if err := app.Run(); err != nil {
 		log.Fatal(err)
 	}
