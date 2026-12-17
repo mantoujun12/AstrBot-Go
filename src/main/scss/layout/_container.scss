@@ -1,0 +1,17 @@
+@use '../variables' as *;
+
+html {
+  overflow-y: auto;
+}
+.v-main {
+  margin: 0;
+}
+
+.top-header {
+  border-bottom: 1px solid rgba(var(--v-theme-borderLight), 0.5);
+}
+body {
+  .Outfit {
+    font-family: $body-font-family !important;
+  }
+}

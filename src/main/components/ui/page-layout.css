@@ -1,0 +1,112 @@
+/* Shared launcher primitives. Loaded before view styles by main.ts. */
+
+.page-shell {
+  width: 100%;
+  max-width: 1560px;
+  margin: 0 auto;
+}
+
+.page-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.page-card,
+.page-table-card {
+  border: 1px solid rgba(var(--v-theme-on-surface), 0.1);
+  border-radius: var(--astrbot-radius-card);
+  background: rgb(var(--v-theme-surface));
+}
+
+.page-section {
+  margin-bottom: 20px;
+}
+
+.page-section:last-child {
+  margin-bottom: 0;
+}
+
+.page-section-head {
+  display: flex;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: 16px;
+  margin-bottom: 14px;
+  flex-wrap: wrap;
+}
+
+.page-section-title {
+  color: rgb(var(--v-theme-on-surface));
+  font-size: 19px;
+  font-weight: 600;
+  letter-spacing: -0.02em;
+  line-height: 1.3;
+}
+
+.page-grid-2 {
+  display: grid;
+  grid-template-columns: 1.6fr 0.9fr;
+  gap: 20px;
+  align-items: stretch;
+}
+
+.page-grid-2 > * {
+  min-width: 0;
+}
+
+.page-muted {
+  color: rgba(var(--v-theme-on-surface), 0.56);
+  font-size: 0.78rem;
+}
+
+.page-table-card {
+  overflow: hidden;
+}
+
+@media (max-width: 1080px) {
+  .page-grid-2 {
+    grid-template-columns: 1fr;
+  }
+}
+
+.page-alert {
+  margin-bottom: 16px;
+}
+
+.page-center {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.page-row,
+.page-row--between {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+}
+
+.page-cell {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+.page-row--between {
+  justify-content: space-between;
+}
+
+.page-mono {
+  font-family: "Consolas", "Cascadia Mono", monospace;
+}
+
+.page-nums {
+  font-variant-numeric: tabular-nums;
+}
+
+.page-anywhere {
+  overflow-wrap: anywhere;
+}

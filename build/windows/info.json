@@ -1,0 +1,17 @@
+{
+	"fixed": {
+		"file_version": "0.7.0",
+		"product_version": "0.7.0"
+	},
+	"info": {
+		"0409": {
+			"FileVersion": "0.7.0",
+			"ProductVersion": "0.7.0",
+			"CompanyName": "mantoujun12",
+			"FileDescription": "Desktop launcher for AstrBot",
+			"LegalCopyright": "© 2026, mantoujun12",
+			"ProductName": "AstrBot Go",
+			"Comments": "Desktop launcher for AstrBot"
+		}
+	}
+}

@@ -1,0 +1,66 @@
+version: '3'
+
+includes:
+  common: ../Taskfile.yml
+
+tasks:
+  build:
+    summary: Builds the application for Linux
+    deps:
+      - task: common:go:mod:tidy
+      - task: common:build:frontend
+        vars:
+          BUILD_FLAGS:
+            ref: .BUILD_FLAGS
+          DEV:
+            ref: .DEV
+    vars:
+      # Release builds embed the updater public key supplied by CI.
+      UPDATER_PUBLIC_KEY: '{{.ASTRBOT_UPDATER_PUBLIC_KEY | default .WAILS_UPDATER_PUBLIC_KEY}}'
+    cmds:
+      - '{{if eq .DEV "true"}}go build -buildvcs=false -gcflags=all="-l"{{else}}go build -tags production -trimpath -buildvcs=false -ldflags="-w -s{{if .UPDATER_PUBLIC_KEY}} -X ''github.com/mantoujun12/AstrBot-Go/internal/launcher/updater.EmbeddedPublicKey={{.UPDATER_PUBLIC_KEY}}''{{end}}"{{end}} -o "{{.BIN_DIR}}/{{.APP_NAME}}"'
+    env:
+      GOOS: linux
+      # The GTK4/WebKitGTK 6.0 Wails backend uses cgo.
+      CGO_ENABLED: '1'
+      GOARCH: '{{.ARCH | default ARCH}}'
+
+  package:
+    summary: Builds and packages the Linux installers
+    cmds:
+      - task: build
+      - task: generate:appimage
+      - task: generate:deb
+
+  create:appimage:
+    summary: Creates a Linux AppImage
+    deps:
+      - task: build
+    cmds:
+      - task: generate:appimage
+
+  create:deb:
+    summary: Creates a Debian package
+    deps:
+      - task: build
+    cmds:
+      - task: generate:deb
+
+  generate:appimage:
+    summary: Generates the AppImage from an existing build
+    internal: true
+    cmds:
+      - mkdir -p "{{.BIN_DIR}}/appimage"
+      - cp "build/appicon.png" "{{.BIN_DIR}}/appimage/{{.APP_NAME}}.png"
+      - wails3 generate appimage -binary "{{.BIN_DIR}}/{{.APP_NAME}}" -icon "{{.BIN_DIR}}/appimage/{{.APP_NAME}}.png" -desktopfile "build/linux/{{.APP_NAME}}.desktop" -outputdir "{{.BIN_DIR}}" -builddir "{{.BIN_DIR}}/appimage"
+
+  generate:deb:
+    summary: Generates the deb package from an existing build
+    internal: true
+    cmds:
+      - wails3 tool package -name "{{.APP_NAME}}" -format deb -config "./build/linux/nfpm/nfpm.yaml" -out "{{.BIN_DIR}}"
+
+  run:
+    summary: Runs the application on Linux
+    cmds:
+      - '{{.BIN_DIR}}/{{.APP_NAME}}'

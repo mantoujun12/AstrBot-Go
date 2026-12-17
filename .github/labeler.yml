@@ -1,0 +1,43 @@
+enhancement:
+  - head-branch: ['^feat', 'feat']
+
+bug:
+  - head-branch: ['^fix', 'fix']
+
+documentation:
+  - head-branch: ['^docs', 'docs', '^doc', 'doc']
+
+frontend:
+  - changed-files:
+      - any-glob-to-any-file:
+          - 'src/**'
+          - 'public/**'
+          - 'index.html'
+          - 'vite.config.ts'
+          - 'tsconfig*.json'
+
+backend:
+  - changed-files:
+      - any-glob-to-any-file:
+          - 'main.go'
+          - 'internal/**'
+          - 'build/**'
+
+i18n:
+  - changed-files:
+      - any-glob-to-any-file:
+          - 'src/main/i18n/**'
+          - 'src/chatui/i18n/**'
+
+dependencies:
+  - changed-files:
+      - any-glob-to-any-file:
+          - 'package.json'
+          - 'pnpm-lock.yaml'
+          - 'go.mod'
+          - 'go.sum'
+
+github_actions:
+    - changed-files:
+        - any-glob-to-any-file:
+            - '.github/workflows/**'

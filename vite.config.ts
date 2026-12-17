@@ -1,0 +1,47 @@
+import { defineConfig } from "vite";
+import vue from "@vitejs/plugin-vue";
+import vuetify from "vite-plugin-vuetify";
+// @ts-expect-error type error without @types/node package
+import { fileURLToPath } from "node:url";
+// The chatui island mirrors the upstream dashboard's `@/` import paths.
+const chatuiAlias = {
+  "@": fileURLToPath(new URL("./src/chatui", import.meta.url)),
+};
+
+// https://vite.dev/config/
+export default defineConfig(() => ({
+  plugins: [
+    vue(),
+    vuetify({
+      // `labs: true` lets the auto-importer resolve labs components (the
+      // command palette) from `vuetify/labs/*` on top of the stable set.
+      autoImport: { labs: true },
+    }),
+  ],
+
+  resolve: {
+    alias: chatuiAlias,
+  },
+
+  // Strips `import.meta.vitest` in-source test blocks from production bundles.
+  define: {
+    "import.meta.vitest": "undefined",
+  },
+
+  clearScreen: false,
+  build: {
+    rollupOptions: {
+      input: {
+        main: "index.html",
+        "tray-panel": "src/tray/tray-panel.html",
+      },
+    },
+  },
+  // Wails proxies localhost over IPv4, so bind Vite to 127.0.0.1 on a fixed
+  // port and fail if that port is already in use.
+  server: {
+    port: 1420,
+    strictPort: true,
+    host: "127.0.0.1",
+  },
+}));

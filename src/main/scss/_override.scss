@@ -1,0 +1,219 @@
+html {
+  .bg-success {
+    color: white !important;
+  }
+}
+
+.v-row + .v-row {
+  margin-top: 0px;
+}
+
+.v-divider {
+  opacity: 1;
+  border-color: rgba(var(--v-theme-borderLight), 0.36);
+}
+
+.v-selection-control {
+  flex: unset;
+}
+
+.v-overlay.v-snackbar {
+  --v-layout-left: 0px !important;
+  --v-layout-right: 0px !important;
+
+  .v-snackbar__wrapper {
+    min-height: 52px;
+    border-radius: var(--astrbot-radius-menu) !important;
+    box-shadow: 0 10px 24px rgba(16, 24, 40, 0.16) !important;
+  }
+
+  .v-snackbar__content {
+    padding: 14px 18px;
+    line-height: 1.35;
+    font-weight: 600;
+  }
+
+  .v-snackbar__actions {
+    margin-inline-end: 6px;
+  }
+
+  .v-snackbar__actions .v-btn {
+    color: inherit;
+  }
+
+  .v-snackbar__wrapper.bg-success {
+    color: #ffffff !important;
+    background-color: #457c3c !important;
+  }
+}
+
+.app-snackbar-message {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+
+  .v-icon {
+    flex: 0 0 auto;
+    opacity: 0.95;
+  }
+}
+
+@keyframes progress-circular-rotate {
+  100% {
+    transform: rotate(270deg);
+  }
+}
+
+pre, code, .markdown pre, .markdown code, .release-notes pre, .release-notes code {
+  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, "Roboto Mono", "Helvetica Neue", monospace;
+  color: var(--astrbot-code-color);
+}
+
+:root {
+  --astrbot-menu-shadow: 0 12px 28px rgba(0, 0, 0, 0.08);
+}
+
+// The shared tooltip finish lives in _overlays.scss, which the standalone
+// tray panel entry also loads.
+
+.v-overlay.v-menu {
+  > .v-overlay__content {
+    border-radius: var(--astrbot-radius-menu) !important;
+  }
+
+  .v-overlay__content > .v-card,
+  .v-overlay__content > .v-sheet,
+  .v-overlay__content > .v-list {
+    border: 0 !important;
+    border-radius: inherit !important;
+    box-shadow: var(--astrbot-menu-shadow) !important;
+  }
+
+  .v-overlay__content .v-card,
+  .v-overlay__content .v-list {
+    border: 0 !important;
+  }
+}
+
+// Snackbars and alerts: Vuetify pins both to the 4px root radius while the
+// app's compact floating surfaces use the control token.
+.v-snackbar .v-snackbar__wrapper {
+  border-radius: var(--astrbot-radius-control);
+}
+
+.v-alert {
+  border-radius: var(--astrbot-radius-control);
+}
+
+// Dialogs: Vuetify pins the surface radius to 4px. Follow the app's dialog
+// radius token, and unify the dialog finish (no border, soft shadow, weighted
+// title, roomy action bar) to match the upstream dashboard dialogs.
+.v-dialog {
+  --astrbot-dialog-shadow: 0 4px 16px rgba(0, 0, 0, 0.08);
+
+  > .v-overlay__content > .v-card,
+  > .v-overlay__content > .v-sheet,
+  > .v-overlay__content > form > .v-card,
+  > .v-overlay__content > form > .v-sheet {
+    border: 0 !important;
+    border-radius: var(--astrbot-radius-dialog) !important;
+    box-shadow: var(--astrbot-dialog-shadow) !important;
+
+    > .v-card-title,
+    > .v-card-item .v-card-title {
+      padding-top: 24px !important;
+      color: rgb(var(--v-theme-on-surface)) !important;
+      font-size: 1.25rem !important;
+      font-weight: 400 !important;
+    }
+
+    > .v-card-actions {
+      padding: 16px 24px 24px !important;
+    }
+  }
+
+  // Pill-shaped action buttons; the primary action uses upstream's tonal look
+  // (light primary tint instead of a solid fill). Enabled text buttons keep the
+  // theme's primary color; disabled styling is left to Vuetify.
+  .v-card-actions .v-btn {
+    border-radius: var(--astrbot-radius-pill) !important;
+  }
+
+  .v-card-actions .v-btn--variant-flat.bg-primary {
+    background-color: rgba(var(--v-theme-primary), 0.15) !important;
+    color: rgb(var(--v-theme-primary)) !important;
+  }
+}
+
+.v-dialog--fullscreen {
+  --astrbot-dialog-shadow: none;
+
+  > .v-overlay__content > .v-card,
+  > .v-overlay__content > .v-sheet,
+  > .v-overlay__content > form > .v-card,
+  > .v-overlay__content > form > .v-sheet {
+    border-radius: 0 !important;
+    /* The title bar is a body-level fixed element (z-index 3000) that stays
+       above every overlay, so fullscreen dialogs must not paint under it.
+       The custom property is defined on `.launcher-app`, which teleported
+       overlay content cannot see — the 40px fallback is the real value. */
+    padding-top: var(--launcher-titlebar-height, 40px);
+  }
+}
+
+// Layout: Vuetify transitions v-main's padding (0.2s) whenever the sidebar
+// mounts/unmounts (home tab ↔ instance tabs), which reads as a zoom on the
+// pane. Tab switching must be direct, so the layout transition is off.
+.v-main {
+  transition: none;
+}
+
+// Dark mode global overrides
+.v-theme--dark {
+  // Override code text color for dark mode
+  --astrbot-code-color: rgb(var(--v-theme-on-surface-variant));
+
+  // Soften flat primary buttons for dark mode
+  .v-btn--variant-flat.bg-primary {
+    background-color: rgba(var(--v-theme-primary), 0.85) !important;
+  }
+
+  // Timeline dots: use a muted version
+  .v-timeline-item .v-timeline-divider__dot .v-timeline-divider__inner-dot {
+    opacity: 0.85;
+  }
+
+  // Use a darker scrim for overlays and dialogs in dark mode.
+  .v-overlay__scrim {
+    background-color: rgba(var(--v-theme-background), 0.72) !important;
+    opacity: 1 !important;
+  }
+
+  // Ensure dialog/card surfaces use the dark surface color
+  .v-overlay__content > .v-card {
+    background-color: rgb(var(--v-theme-surface)) !important;
+  }
+
+  // Links inside markdown - slightly muted
+  .markdown-content a,
+  .markstream-vue a {
+    color: rgb(var(--v-theme-primary));
+  }
+}
+
+.v-theme--dark .provider-icon--monochrome {
+  filter: brightness(0) invert(1);
+}
+
+// Preserve the two-tone cat details when adapting the logo to dark surfaces.
+.v-theme--dark img[src*="/mirarouter"] {
+  filter: invert(1);
+}
+
+// Invert the black Mattermost and Matrix logos on dark surfaces.
+// The leading slash keeps these selectors from matching inline SVG data URIs,
+// where words like "matrix" also appear in transform functions.
+.v-theme--dark img[src*="/mattermost"],
+.v-theme--dark img[src*="/matrix"] {
+  filter: brightness(0) invert(1);
+}

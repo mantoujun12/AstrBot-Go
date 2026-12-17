@@ -1,0 +1,129 @@
+# Manual version bump for the main (Wails v1.x) and legacy (Tauri v0.7.x)
+# release lines. The workflow validates the version/channel, updates every
+# embedded version on the selected branch, promotes the changelog draft, and
+# opens a release pull request instead of pushing to protected branches.
+
+name: Bump Version
+
+on:
+  workflow_dispatch:
+    inputs:
+      version:
+        description: "Release version without leading v (main: 1.x.y, legacy: 0.7.x)"
+        required: true
+        type: string
+      target:
+        description: "Release line to bump"
+        required: true
+        default: main
+        type: choice
+        options:
+          - main
+          - legacy
+
+permissions:
+  contents: read
+
+concurrency:
+  group: bump-version-${{ inputs.target }}
+  cancel-in-progress: false
+
+jobs:
+  bump:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: write
+      pull-requests: write
+    steps:
+      - name: Checkout automation tooling
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          ref: main
+          path: automation
+          persist-credentials: false
+
+      - name: Checkout target branch
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          ref: ${{ inputs.target }}
+          path: target
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Setup Rust for legacy validation
+        if: inputs.target == 'legacy'
+        uses: dtolnay/rust-toolchain@b725eda525362e7cf34af9a7243cac1e3f01a7ec # stable
+        with:
+          toolchain: stable
+
+      - name: Validate inputs and bump version
+        env:
+          VERSION: ${{ inputs.version }}
+          TARGET: ${{ inputs.target }}
+          REPO_ROOT: target
+        run: node automation/scripts/bump-version.mjs
+
+      - name: Install legacy Linux build dependencies
+        if: inputs.target == 'legacy'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            libwebkit2gtk-4.1-dev \
+            libayatana-appindicator3-dev \
+            librsvg2-dev \
+            libxdo-dev \
+            libssl-dev \
+            pkg-config \
+            build-essential
+
+      - name: Verify legacy Rust lockfile
+        if: inputs.target == 'legacy'
+        working-directory: target/src-tauri
+        run: cargo check --locked
+
+      - name: Create release pull request
+        working-directory: target
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TARGET: ${{ inputs.target }}
+          VERSION: ${{ inputs.version }}
+        run: |
+          set -euo pipefail
+          branch="chore/release-${TARGET}-v${VERSION}"
+
+          gh auth setup-git
+          if git ls-remote --exit-code --heads origin "${branch}" >/dev/null 2>&1; then
+            echo "::error::分支 ${branch} 已存在，请先处理已有分支或 PR"
+            exit 1
+          fi
+
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git checkout -b "${branch}"
+          git add -A
+          git commit -m "chore: release v${VERSION}"
+
+          git push origin "HEAD:refs/heads/${branch}"
+
+          if [ "${TARGET}" = "main" ]; then
+            title="chore: release v${VERSION}"
+          else
+            title="chore: release legacy v${VERSION}"
+          fi
+
+          body=$(cat <<EOF
+          Automated version bump for the \`${TARGET}\` release line to \`v${VERSION}\`.
+
+          - Updated all embedded version files for the \`${TARGET}\` line.
+          - Promoted \`changelogs/unreleased.md\` to \`changelogs/v${VERSION}.md\` and recreated the empty draft.
+          - Add source PR links to the new changelog entries before merging.
+          EOF
+          )
+
+          gh pr create \
+            --repo "${GITHUB_REPOSITORY}" \
+            --base "${TARGET}" \
+            --head "${branch}" \
+            --title "${title}" \
+            --body "${body}"

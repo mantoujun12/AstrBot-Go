@@ -1,0 +1,24 @@
+/*
+ * Global control layer: neutral v-switch thumb colors.
+ *
+ * Track colors are untouched: the enabled track is painted by the bg-primary
+ * utility that color="primary" adds (@layer vuetify-utilities), and the
+ * off/disabled states keep Vuetify's surface-variant default. The only fix
+ * here: Vuetify's dark-theme default thumb color surface-bright is lavender
+ * (#ccbfd6, see vuetify composables/theme.js), which clashes with this app's
+ * blue-gray theme, so thumbs use a theme-neutral light color instead.
+ */
+
+/* Thumb: surface (white) in light theme, on-surface in dark. */
+.v-switch__thumb {
+  background-color: rgb(var(--v-theme-surface));
+}
+
+.v-theme--dark .v-switch__thumb {
+  background-color: rgb(var(--v-theme-on-surface));
+}
+
+/* Keep Vuetify's red thumb in the error state; don't let the neutral color above override it. */
+.v-selection-control--error:not(.v-selection-control--disabled) .v-switch__thumb {
+  background-color: rgb(var(--v-theme-error));
+}

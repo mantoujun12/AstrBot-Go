@@ -1,0 +1,137 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!--
+  WiX v3 template for the AstrBot Go MSI (x64 and arm64).
+  Compiled by build-msi.ps1 with the WiX Toolset 3.14 candle/light pair.
+  Per-build identity values arrive through -d defines.
+
+  UpgradeCode is Tauri's default for productName "AstrBot Go"
+  (tauri-bundler 2.11.0; `tauri inspect wix-upgrade-code`). Keeping it lets this
+  MSI replace an installed Tauri-built MSI with a MajorUpgrade. The install
+  folder ProgramFiles64\AstrBot Go matches the Tauri layout for the same reason.
+  Do not change either value without a migration plan.
+-->
+<?if $(sys.BUILDARCH)="x64"?>
+<?define Win64 = "yes" ?>
+<?define PlatformProgramFilesFolder = "ProgramFiles64Folder" ?>
+<?elseif $(sys.BUILDARCH)="arm64"?>
+<?define Win64 = "yes" ?>
+<?define PlatformProgramFilesFolder = "ProgramFiles64Folder" ?>
+<?else?>
+<?error Unsupported value of sys.BUILDARCH=$(sys.BUILDARCH)?>
+<?endif?>
+
+<Wix xmlns="http://schemas.microsoft.com/wix/2006/wi">
+  <Product Id="*"
+           Name="$(var.ProductName)"
+           Language="1033"
+           Version="$(var.Version)"
+           Manufacturer="$(var.Manufacturer)"
+           UpgradeCode="66acfc28-fa93-5714-b0c9-dcb0671d129c">
+
+    <Package Id="*"
+             Keywords="Installer"
+             Description="$(var.ProductName) installer"
+             InstallerVersion="500"
+             Languages="1033"
+             Compressed="yes"
+             InstallScope="perMachine" />
+
+    <MajorUpgrade Schedule="afterInstallInitialize" AllowDowngrades="yes" />
+
+    <Media Id="1" Cabinet="app.cab" EmbedCab="yes" />
+
+    <WixVariable Id="WixUILicenseRtf" Value="$(var.LicenseRtf)" />
+
+    <Icon Id="ProductIcon" SourceFile="$(var.IconPath)" />
+    <Property Id="ARPPRODUCTICON" Value="ProductIcon" />
+    <Property Id="ARPNOREPAIR" Value="1" />
+    <Property Id="ARPURLINFOABOUT" Value="$(var.Homepage)" />
+    <Property Id="ARPHELPLINK" Value="$(var.Homepage)" />
+    <Property Id="ARPURLUPDATEINFO" Value="$(var.Homepage)" />
+    <SetProperty Id="ARPINSTALLLOCATION" Value="[INSTALLDIR]" After="CostFinalize" />
+
+    <!-- Reuse the folder remembered by a previous install, as Tauri's MSI does. -->
+    <Property Id="INSTALLDIR">
+      <RegistrySearch Id="PrevInstallDir"
+                      Root="HKCU"
+                      Key="Software\$(var.Manufacturer)\$(var.ProductName)"
+                      Name="InstallDir"
+                      Type="raw" />
+    </Property>
+
+    <!-- Re-create the desktop shortcut during an upgrade only if the user still has it. -->
+    <Property Id="DESKTOPSHORTCUTEXISTS" Secure="yes">
+      <DirectorySearch Id="DesktopShortcutSearch" Path="[DesktopFolder]" Depth="0">
+        <FileSearch Id="DesktopShortcutFile" Name="$(var.ProductName).lnk" />
+      </DirectorySearch>
+    </Property>
+
+    <Property Id="WIXUI_INSTALLDIR" Value="INSTALLDIR" />
+    <UIRef Id="WixUI_InstallDir" />
+
+    <Directory Id="TARGETDIR" Name="SourceDir">
+      <Directory Id="DesktopFolder" Name="Desktop">
+        <Component Id="ApplicationShortcutDesktop" Guid="*">
+          <Condition>NOT WIX_UPGRADE_DETECTED OR DESKTOPSHORTCUTEXISTS</Condition>
+          <Shortcut Id="ApplicationDesktopShortcut"
+                    Name="$(var.ProductName)"
+                    Description="Runs $(var.ProductName)"
+                    Target="[INSTALLDIR]$(var.BinaryName)"
+                    WorkingDirectory="INSTALLDIR" />
+          <RegistryValue Root="HKCU"
+                         Key="Software\$(var.Manufacturer)\$(var.ProductName)"
+                         Name="Desktop Shortcut"
+                         Type="integer"
+                         Value="1"
+                         KeyPath="yes" />
+        </Component>
+      </Directory>
+      <Directory Id="$(var.PlatformProgramFilesFolder)" Name="PFiles">
+        <Directory Id="INSTALLDIR" Name="$(var.ProductName)" />
+      </Directory>
+      <Directory Id="ProgramMenuFolder">
+        <Directory Id="ApplicationProgramsFolder" Name="$(var.ProductName)" />
+      </Directory>
+    </Directory>
+
+    <DirectoryRef Id="INSTALLDIR">
+      <Component Id="MainExecutable" Guid="5b1c7e2a-9d4f-4a86-8e3b-6f0c2d7a91e4" Win64="$(var.Win64)">
+        <File Id="MainExecutableFile" Name="$(var.BinaryName)" Source="$(var.BinPath)" KeyPath="yes" />
+      </Component>
+      <Component Id="RegistryEntries" Guid="*" Win64="$(var.Win64)">
+        <RegistryValue Root="HKCU"
+                       Key="Software\$(var.Manufacturer)\$(var.ProductName)"
+                       Name="InstallDir"
+                       Type="string"
+                       Value="[INSTALLDIR]"
+                       KeyPath="yes" />
+      </Component>
+    </DirectoryRef>
+
+    <DirectoryRef Id="ApplicationProgramsFolder">
+      <Component Id="ApplicationShortcut" Guid="*" Win64="$(var.Win64)">
+        <Shortcut Id="ApplicationStartMenuShortcut"
+                  Name="$(var.ProductName)"
+                  Description="Runs $(var.ProductName)"
+                  Target="[INSTALLDIR]$(var.BinaryName)"
+                  WorkingDirectory="INSTALLDIR">
+          <ShortcutProperty Key="System.AppUserModel.ID" Value="$(var.BundleId)" />
+        </Shortcut>
+        <RemoveFolder Id="ApplicationProgramsFolderRemove" On="uninstall" />
+        <RegistryValue Root="HKCU"
+                       Key="Software\$(var.Manufacturer)\$(var.ProductName)"
+                       Name="Start Menu Shortcut"
+                       Type="integer"
+                       Value="1"
+                       KeyPath="yes" />
+      </Component>
+    </DirectoryRef>
+
+    <Feature Id="ProductFeature" Title="$(var.ProductName)" Level="1">
+      <ComponentRef Id="MainExecutable" />
+      <ComponentRef Id="RegistryEntries" />
+      <ComponentRef Id="ApplicationShortcut" />
+      <ComponentRef Id="ApplicationShortcutDesktop" />
+    </Feature>
+  </Product>
+</Wix>
