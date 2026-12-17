@@ -417,6 +417,18 @@ jobs:
         with:
           go-version-file: go.mod
 
+      - name: Install Linux dependencies
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            build-essential \
+            pkg-config \
+            libgtk-4-dev \
+            libwebkitgtk-6.0-dev \
+            wget \
+            file
+
       - name: Install Wails CLI (Unix)
         if: runner.os != 'Windows'
         shell: bash
@@ -431,18 +443,6 @@ jobs:
           go install github.com/wailsapp/wails/v3/cmd/wails3@v3.1.0
           if ($LASTEXITCODE -ne 0) { throw "wails3 install failed" }
           Add-Content -Path $env:GITHUB_PATH -Value (Join-Path (go env GOPATH) "bin")
-
-      - name: Install Linux dependencies
-        if: runner.os == 'Linux'
-        run: |
-          sudo apt-get update
-          sudo apt-get install -y --no-install-recommends \
-            build-essential \
-            pkg-config \
-            libgtk-4-dev \
-            libwebkitgtk-6.0-dev \
-            wget \
-            file
 
       - name: Install NSIS
         if: runner.os == 'Windows'
