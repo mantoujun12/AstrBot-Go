@@ -7,12 +7,20 @@
 #   推送到 main，且改动命中上述路径时触发。
 # - Manual workflow_dispatch from main.
 #   在 main 上手动执行 workflow_dispatch。
+# - This workflow only publishes main-line Wails v3 releases (v1.x.y). Legacy Tauri v0.7.x
+#   releases use .github/workflows/legacy-release.yml on the legacy branch.
+#   本工作流只发布 main 的 Wails v3 版本线（v1.x.y）；legacy Tauri v0.7.x 版本由 legacy 分支上的
+#   legacy-release.yml 发布。
 #
 # Release gate / 发布闸门
-# - package.json, build/config.yml, build/windows/info.json, build/windows/nsis/wails_tools.nsh,
-#   build/linux/nfpm/nfpm.yaml, and build/darwin/Info.plist must share the same version.
-#   package.json、build/config.yml、build/windows/info.json、build/windows/nsis/wails_tools.nsh、
-#   build/linux/nfpm/nfpm.yaml 与 build/darwin/Info.plist 的版本号必须一致。
+# - package.json must use the main v1.x.y channel, and every embedded version must agree:
+#   build/config.yml, build/windows/info.json, build/windows/nsis/wails_tools.nsh,
+#   build/linux/nfpm/nfpm.yaml, build/darwin/Info.plist, build/windows/wails.exe.manifest, and the
+#   updater, diagnostics, dashboard user-agent, and net user-agent constants in internal/launcher/.
+#   package.json 必须使用 main 的 v1.x.y 版本线，且所有内嵌版本号必须一致：build/config.yml、
+#   build/windows/info.json、build/windows/nsis/wails_tools.nsh、build/linux/nfpm/nfpm.yaml、
+#   build/darwin/Info.plist、build/windows/wails.exe.manifest，以及 internal/launcher/ 中的更新、
+#   诊断、dashboard user-agent 与 net user-agent 常量。
 # - changelogs/v<version>.md must exist with at least one real list entry.
 #   changelogs/v<版本号>.md 必须存在且至少包含一条实际列表条目。
 # - A version file left in the legacy changelog/ directory fails the job with a rebase instruction.
@@ -58,11 +66,13 @@
 #   build code, and only installs the pinned Wails CLI to sign and verify updater manifests.
 #   准备与构建任务只有 contents 只读权限，且不保留 checkout 凭据；发布任务拥有 contents: write 权限，
 #   不检出仓库也不执行仓库构建代码，只安装固定版本的 Wails CLI 用于签名和校验更新清单。
-# - The Wails updater signing key and matching public key are passed only to the publish job through
-#   secrets.WAILS_UPDATER_PRIVATE_KEY and secrets.WAILS_UPDATER_PUBLIC_KEY. Generate them with
+# - The Wails updater public key is embedded into build artifacts through
+#   secrets.WAILS_UPDATER_PUBLIC_KEY. The matching private key is passed only to the
+#   publish job through secrets.WAILS_UPDATER_PRIVATE_KEY. Generate them with
 #   `wails3 updater genkey`; keep the private key in the secret store only.
-#   Wails 更新签名私钥与对应公钥只通过 secrets.WAILS_UPDATER_PRIVATE_KEY 与
-#   secrets.WAILS_UPDATER_PUBLIC_KEY 传给发布任务；使用 `wails3 updater genkey` 生成，私钥只保存在密钥库中。
+#   Wails 更新公钥通过 secrets.WAILS_UPDATER_PUBLIC_KEY 嵌入构建产物，对应私钥只通过
+#   secrets.WAILS_UPDATER_PRIVATE_KEY 传给发布签名任务；使用 `wails3 updater genkey` 生成，
+#   私钥只保存在密钥库中。
 # - Immediately before publishing, the tag is re-checked and created atomically so a concurrent
 #   tag cannot make the release describe a different commit.
 #   发布前会再次校验 tag，并以原子方式创建，避免并发改动导致 Release 与源码不一致。
@@ -75,22 +85,18 @@
 #    开发过程中，面向用户的改动写入 changelogs/unreleased.md 的“新增”“变更”“弃用”“移除”“修复”“安全”分节。
 #    条目应简短；每个 PR 只产生一条逻辑条目（一条英文条目和对应的中文条目），不要按分节拆成多条。
 #    开发期间不添加 PR 链接，统一在发版 PR 中补齐。
-# 2. When ready to release, create a version update pull request that:
-#    - bumps package.json, build/config.yml, build/windows/info.json,
-#      build/windows/nsis/wails_tools.nsh, build/linux/nfpm/nfpm.yaml, and build/darwin/Info.plist
-#      to the release version;
-#    - renames changelogs/unreleased.md to changelogs/v<version>.md;
-#    - annotates every entry with its source pull request as a full Markdown link, using
-#      `([#8](https://github.com/mantoujun12/astrbot-go/pull/8))` for English entries and
-#      `（[#8](https://github.com/mantoujun12/astrbot-go/pull/8)）` for Chinese entries;
-#    - recreates an empty changelogs/unreleased.md for the next cycle;
-#    - rebases onto the latest main before merging and moves concurrent unreleased entries into
-#      the new draft.
-#    准备发版时创建版本更新 PR：将 package.json、build/config.yml、build/windows/info.json、
-#    build/windows/nsis/wails_tools.nsh、build/linux/nfpm/nfpm.yaml 与 build/darwin/Info.plist
-#    改到发布版本；把 changelogs/unreleased.md 改名为 changelogs/v<版本号>.md，并为每条条目补上来源 PR 的
-#    完整 Markdown 链接（英文用半角括号，中文用全角括号）；并新建空的 changelogs/unreleased.md 供下一轮使用。
-#    合并前先变基到最新 main，并把并发新增的条目移到新的 changelogs/unreleased.md，留到下一轮发布。
+# 2. When ready to release, dispatch .github/workflows/bump-version.yml with the version and target
+#    (main or legacy). It validates the channel and updates every embedded version, renames
+#    changelogs/unreleased.md to changelogs/v<version>.md, and recreates an empty draft in a release
+#    pull request. Annotate every entry with its source pull request as a full Markdown link, using
+#    `([#8](https://github.com/mantoujun12/astrbot-go/pull/8))` for English entries and
+#    `（[#8](https://github.com/mantoujun12/astrbot-go/pull/8)）` for Chinese entries; rebase onto the
+#    latest target branch before merging and move concurrent unreleased entries into the new draft.
+#    准备发版时通过 .github/workflows/bump-version.yml 输入版本号与目标分支（main 或 legacy），
+#    校验版本线并更新所有内嵌版本号，在版本更新 PR 中把 changelogs/unreleased.md 改名为
+#    changelogs/v<版本号>.md 并新建空的 changelogs/unreleased.md 供下一轮使用；为每条条目补上来源 PR 的
+#    完整 Markdown 链接（英文用半角括号，中文用全角括号）；合并前变基到最新目标分支，并把并发新增的条目
+#    移到新的 changelogs/unreleased.md，留到下一轮发布。
 # 3. Merge the version update pull request into main. A read-only prepare job resolves the release
 #    metadata, then the build matrix produces the five platforms in parallel. A separate job with write
 #    access creates the GitHub Release, uploads every artifact, generates and verifies both signed
@@ -166,15 +172,27 @@ jobs:
       - name: Resolve release metadata
         id: meta
         uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9
+        env:
+          WAILS_UPDATER_PUBLIC_KEY: ${{ secrets.WAILS_UPDATER_PUBLIC_KEY }}
         with:
           script: |
             const fs = require("fs");
+
+            if (!process.env.WAILS_UPDATER_PUBLIC_KEY) {
+              core.setFailed("缺少 WAILS_UPDATER_PUBLIC_KEY，无法为发布产物配置更新签名校验");
+              return;
+            }
 
             const pkg = JSON.parse(fs.readFileSync("package.json", "utf8"));
             const version = pkg.version;
 
             if (!version) {
               core.setFailed("package.json 缺少 version 字段");
+              return;
+            }
+
+            if (!/^1\.\d+\.\d+$/.test(version)) {
+              core.setFailed(`main 发布仅支持 v1.x.y 版本（v1.0.0 版本线），当前 package.json 版本为 ${version}`);
               return;
             }
 
@@ -232,6 +250,28 @@ jobs:
             const nsis = fs.readFileSync("build/windows/nsis/wails_tools.nsh", "utf8");
             const nsisVersion = nsis.match(/!define\s+INFO_PRODUCTVERSION\s+"([^"]+)"/)?.[1] ?? null;
             expectVersion("build/windows/nsis/wails_tools.nsh", nsisVersion);
+
+            const winManifest = fs.readFileSync("build/windows/wails.exe.manifest", "utf8");
+            const winManifestVersion = winManifest.match(
+              /<assemblyIdentity\b[^>]*\bname="com\.github\.mantoujun12\.astrbot-go"[^>]*\bversion="([^"]+)"/
+            )?.[1] ?? null;
+            expectVersion("build/windows/wails.exe.manifest", winManifestVersion);
+
+            const updaterGo = fs.readFileSync("internal/launcher/updater/updater.go", "utf8");
+            const updaterVersion = updaterGo.match(/^var Version = "([^"]+)"/m)?.[1] ?? null;
+            expectVersion("internal/launcher/updater/updater.go", updaterVersion);
+
+            const diagnosticsGo = fs.readFileSync("internal/launcher/diagnostics/diagnostics.go", "utf8");
+            const diagnosticsVersion = diagnosticsGo.match(/AppVersion:\s*"([^"]+)"/)?.[1] ?? null;
+            expectVersion("internal/launcher/diagnostics/diagnostics.go", diagnosticsVersion);
+
+            const chatGo = fs.readFileSync("internal/launcher/dashboard/chat.go", "utf8");
+            const chatVersion = chatGo.match(/userAgent\s*=\s*"astrbot-go\/([^"\s]+)/)?.[1] ?? null;
+            expectVersion("internal/launcher/dashboard/chat.go", chatVersion);
+
+            const netClientGo = fs.readFileSync("internal/launcher/net/client.go", "utf8");
+            const netClientVersion = netClientGo.match(/const UserAgent = "astrbot-go\/([^"\s]+)/)?.[1] ?? null;
+            expectVersion("internal/launcher/net/client.go", netClientVersion);
 
             if (mismatches.length > 0) {
               core.setFailed(`package.json (${version}) 与以下版本来源不一致：${mismatches.join("、")}`);
@@ -325,6 +365,7 @@ jobs:
       contents: read
     env:
       VERSION: ${{ needs.prepare.outputs.version }}
+      ASTRBOT_UPDATER_PUBLIC_KEY: ${{ secrets.WAILS_UPDATER_PUBLIC_KEY }}
     strategy:
       fail-fast: false
       matrix:
@@ -996,7 +1037,8 @@ jobs:
           published=false
           for attempt in 1 2 3; do
             if gh release edit "${tag}" --repo "${repo}" \
-              --notes-file release-notes.md --draft=false; then
+              --title "${tag}" --notes-file release-notes.md \
+              --latest=true --draft=false; then
               published=true
               break
             fi
@@ -1016,3 +1058,20 @@ jobs:
             exit 1
           fi
           publishing_finished=true
+
+          # Main releases stay on the standard GitHub Latest URL used by the
+          # launcher updater; legacy releases must never take this pointer.
+          # 主版本 Release 保持在启动器更新使用的标准 GitHub Latest 地址；legacy 版本不得占用该指针。
+          latest_ok=false
+          for attempt in 1 2 3; do
+            latest_tag=$(gh api "repos/${repo}/releases/latest" --jq '.tag_name' 2>/dev/null || true)
+            if [ "${latest_tag}" = "${tag}" ]; then
+              latest_ok=true
+              break
+            fi
+            sleep $((attempt * 5))
+          done
+          if [ "${latest_ok}" != "true" ]; then
+            echo "::error::发布后 GitHub Latest 未指向 ${tag}"
+            exit 1
+          fi

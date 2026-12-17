@@ -20,6 +20,15 @@ Reference links:
 - [Wails v3 documentation](https://v3.wails.io/)
 - [Vuetify documentation](https://vuetifyjs.com)
 
+## Branch Ownership and Version Flow
+
+- `main` owns the active Wails v3 (Go) release line starting at `v1.0.0` (`v1.x.y`). Main-line releases are titled `v<version>` (for example `v1.0.0`), are marked GitHub Latest, and serve the standard `releases/latest/download/latest.json` and `windows-installers.json` updater manifests.
+- `legacy` owns the archived Tauri 2 (Rust) maintenance line `v0.7.x`. The `origin/legacy` branch must be kept permanently: never delete, force-delete, prune, or rewrite it. Do not merge Wails changes into `legacy`, and do not release `v0.7.x` from `main`.
+- Version bumps are created through the manual `.github/workflows/bump-version.yml` workflow (`version` and `target` inputs). It validates semver and the selected channel (`main`: `1.x.y`, `legacy`: `0.7.x`), updates every embedded version for that branch, promotes `changelogs/unreleased.md` to `changelogs/v<version>.md`, recreates the empty draft, and opens a release branch/commit pull request against the selected branch instead of pushing directly to protected branches.
+- `main` version embeds: `package.json`, `build/config.yml`, `build/windows/info.json`, `build/windows/nsis/wails_tools.nsh`, `build/linux/nfpm/nfpm.yaml`, `build/darwin/Info.plist`, `build/windows/wails.exe.manifest`, `internal/launcher/updater/updater.go`, `internal/launcher/diagnostics/diagnostics.go`, `internal/launcher/dashboard/chat.go`, and `internal/launcher/net/client.go`.
+- `legacy` version embeds: `package.json`, `src-tauri/Cargo.toml`, `src-tauri/tauri.conf.json`, and the `astrbot-go` package entry in `src-tauri/Cargo.lock`. The legacy updater endpoint in `src-tauri/tauri.conf.json` must point at the legacy channel manifest `https://github.com/mantoujun12/AstrBot-Go/releases/download/legacy-updater/legacy-latest.json`.
+- Legacy releases use `.github/workflows/legacy-release.yml` (port it to the `legacy` branch and replace the old Tauri `auto-release.yml` there). They are titled `Legacy v<version>` (for example `Legacy v0.7.1`), publish `legacy-latest.json` to the version release and the rolling prerelease `legacy-updater` channel, never upload `latest.json`, and are never marked GitHub Latest so the main release remains at the standard latest URL.
+
 Repository documentation layout:
 
 - `README.md` (English) and `README_zh.md` (Simplified Chinese): keep both files synchronized when features, platform support, tech stack, commands, links, or licensing details change.
@@ -45,7 +54,7 @@ Repository documentation layout:
 - `internal/launcher/service/`: Wails service wrappers exposed to the frontend. Register new services in `main.go` and regenerate bindings when signatures change.
 - `build/`: Wails build configuration, platform Taskfiles, and packaging assets (Windows NSIS/MSI, Linux AppImage/deb, macOS app/DMG).
 - `build/config.yml`: Wails build metadata, dev-mode configuration, and application identity.
-- `scripts/`: Windows portable zip packaging script.
+- `scripts/`: Windows portable zip packaging script and version bump helper for the release workflow.
 
 When extending functionality, separate pages, components, services, and state logic by responsibility. Do not put downloads, process management, backup and restore logic, or complex frontend IPC calls into `App.vue`.
 
@@ -193,13 +202,14 @@ References:
 - `changelogs/unreleased.md` is a working draft. Leave its entries unannotated during development; pull request links are added only in the version update pull request. It is not used as release notes until it is renamed.
 - Versions follow [Semantic Versioning](https://semver.org/); changelog entries follow [Keep a Changelog](https://keepachangelog.com/).
 - After a release, continue development and keep adding entries to `changelogs/unreleased.md`; do not bump the version until you are ready to release.
-- When ready to release, create a version update pull request that bumps `package.json`, `build/config.yml`, `build/windows/info.json`, `build/windows/nsis/wails_tools.nsh`, `build/linux/nfpm/nfpm.yaml`, and `build/darwin/Info.plist` to the release version, renames `changelogs/unreleased.md` to `changelogs/v<version>.md`, and recreates an empty `changelogs/unreleased.md` for the next cycle. The release workflow enforces that all six files share the same version; also keep other embedded version strings (such as `build/windows/wails.exe.manifest` and the Go updater, diagnostic, and user-agent versions) synchronized manually.
+- When ready to release, dispatch `.github/workflows/bump-version.yml` with the release `version` and `target` (`main` or `legacy`), then review and merge the generated release pull request. The workflow validates semver and the channel (`main`: `1.x.y`, `legacy`: `0.7.x`), updates every embedded version listed under Branch Ownership and Version Flow, renames `changelogs/unreleased.md` to `changelogs/v<version>.md`, and recreates an empty `changelogs/unreleased.md` for the next cycle. The release workflows enforce that all embedded versions match the release version and that `changelogs/v<version>.md` exists with real entries.
 - In that release pull request, annotate every entry with its source pull request number as a full Markdown link: `([#12](https://github.com/mantoujun12/AstrBot-Go/pull/12))` in English sections and `（[#12](https://github.com/mantoujun12/AstrBot-Go/pull/12)）` in Chinese sections. Both language versions of an entry must link to the same pull request.
 - Do not backfill pull request links into historical version files such as `changelogs/v0.1.1.md`.
-- Before merging, rebase the version update pull request onto the latest `main` and move concurrent `unreleased.md` entries into the new draft so they stay in the next release cycle.
-- Merge the version update pull request into `main`. `.github/workflows/auto-release.yml` builds Windows x64/ARM64, Linux x64, and macOS Apple Silicon/Intel artifacts and publishes the GitHub Release with Wails-signed `latest.json` and `windows-installers.json` updater manifests.
+- Before merging, rebase the version update pull request onto the latest target branch (`main` or `legacy`) and move concurrent `unreleased.md` entries into the new draft so they stay in the next release cycle.
+- Merge the version update pull request into `main`. `.github/workflows/auto-release.yml` only publishes main-line Wails v3 (`v1.x.y`) releases. It builds Windows x64/ARM64, Linux x64, and macOS Apple Silicon/Intel artifacts and publishes the GitHub Release titled `v<version>` (marked GitHub Latest) with Wails-signed `latest.json` and `windows-installers.json` updater manifests.
 - Release signing requires repository secrets `WAILS_UPDATER_PRIVATE_KEY` and `WAILS_UPDATER_PUBLIC_KEY` (generate them with `wails3 updater genkey`; keep the private key out of the repository). The write-enabled publish job signs and verifies both manifests with `wails3 updater manifest` and `wails3 updater verify` before uploading them.
-- The workflow only publishes when the versions match, `changelogs/v<version>.md` exists with real entries, and no GitHub Release exists for the tag. An existing tag without a release also skips and requires manual handling.
+- The main workflow only publishes when the version is on the `v1.x.y` channel, all embedded versions match, `changelogs/v<version>.md` exists with real entries, and no GitHub Release exists for the tag. An existing tag without a release also skips and requires manual handling.
+- Legacy releases merge the version update pull request into `legacy`. The ported `.github/workflows/legacy-release.yml` on the `legacy` branch gates the `v0.7.x` channel and all legacy embedded versions, builds the Tauri artifacts, publishes the changelog plus generated notes, uploads `legacy-latest.json` (never `latest.json`), and updates the `legacy-updater` channel without marking the release GitHub Latest. The main `v1.x.y` release remains at the standard GitHub Latest URL.
 
 ## Commit Conventions
 
