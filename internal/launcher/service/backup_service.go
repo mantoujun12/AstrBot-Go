@@ -28,10 +28,10 @@ func (s *BackupService) CreateBackup(instanceID string, note *string) (string, e
 	if err != nil {
 		return "", err
 	}
+	defer guard.Release()
 	spec := instanceTaskSpec(tasks.KindBackup, "tasks.titles.createBackup", instanceID)
 	var path string
 	err = tasks.ExecuteBlocking(context.Background(), spec, func(taskCtx tasks.TaskContext) error {
-		defer guard.Release()
 		if err := taskCtx.Progress(new(uint8(0)), "backup", "progress.deploy.backingUpData", "正在备份数据…"); err != nil {
 			return err
 		}
@@ -143,9 +143,9 @@ func (s *BackupService) RestoreBackup(backupPath string) error {
 	if err != nil {
 		return err
 	}
+	defer guard.Release()
 	spec := instanceTaskSpec(tasks.KindBackup, "tasks.titles.restoreBackup", instanceID)
 	return tasks.ExecuteBlocking(context.Background(), spec, func(taskCtx tasks.TaskContext) error {
-		defer guard.Release()
 		if err := taskCtx.Progress(new(uint8(0)), "restore", "progress.deploy.restoringData", "正在还原数据…"); err != nil {
 			return err
 		}

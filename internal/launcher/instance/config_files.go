@@ -141,7 +141,7 @@ func WriteConfigFile(dataDir, name, content string) error {
 	if err := os.MkdirAll(filepath.Dir(dest), 0o755); err != nil {
 		return apperr.Io("Failed to create config directory: " + err.Error())
 	}
-	tempPath, file, err := fsops.CreateUniqueSiblingFile(dest, "part")
+	tempPath, file, err := fsops.CreatePrivateSiblingFile(dest, "part")
 	if err != nil {
 		return apperr.Io("Failed to write config file: " + err.Error())
 	}

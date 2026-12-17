@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 
@@ -138,8 +139,63 @@ func TestLoadCreatesTheDefaultRecord(t *testing.T) {
 	if _, present := onDisk["proxy_password_cleared"]; present {
 		t.Error("a false cleared marker must not be written")
 	}
-	if _, err := os.Stat(tempPathFor(path)); !os.IsNotExist(err) {
-		t.Error("the staging file must not remain after publishing")
+	entries, err := os.ReadDir(filepath.Dir(path))
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, entry := range entries {
+		if entry.Name() != filepath.Base(path) {
+			t.Errorf("staging file %q must not remain after publishing", entry.Name())
+		}
+	}
+}
+
+func TestAtomicRecordWritesUsePrivateTempFilesAndPreserveOwnerBits(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("Unix permission semantics")
+	}
+	resetBackend(t)
+	path := redirectStore(t)
+	if err := writeJSONAtomic(path, map[string]string{"value": "first"}); err != nil {
+		t.Fatal(err)
+	}
+	info, err := os.Stat(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if mode := info.Mode().Perm(); mode != 0o600 {
+		t.Errorf("new record mode = %o, want 600", mode)
+	}
+
+	if err := os.Chmod(path, 0o400); err != nil {
+		t.Fatal(err)
+	}
+	if err := writeJSONAtomic(path, map[string]string{"value": "second"}); err != nil {
+		t.Fatal(err)
+	}
+	info, err = os.Stat(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if mode := info.Mode().Perm(); mode != 0o400 {
+		t.Errorf("existing owner bits were not preserved: mode = %o, want 400", mode)
+	}
+	if text := readRecordFile(t, path); !strings.Contains(text, "second") {
+		t.Errorf("record was not updated: %s", text)
+	}
+
+	if err := os.Chmod(path, 0o666); err != nil {
+		t.Fatal(err)
+	}
+	if err := writeJSONAtomic(path, map[string]string{"value": "third"}); err != nil {
+		t.Fatal(err)
+	}
+	info, err = os.Stat(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if mode := info.Mode().Perm(); mode != 0o600 {
+		t.Errorf("broad existing mode was not restricted: mode = %o, want 600", mode)
 	}
 }
 

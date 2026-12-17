@@ -445,7 +445,7 @@ func DeleteSkill(dataDir, name string) error {
 	if err != nil {
 		return err
 	}
-	resolved, err := resolveDirWithin(skillsRoot(dataDir), dir)
+	resolved, err := resolveDirForRemoval(skillsRoot(dataDir), dir)
 	if err != nil {
 		return apperr.Io("Failed to delete skill: " + err.Error())
 	}

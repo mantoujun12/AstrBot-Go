@@ -401,13 +401,19 @@ func SetPluginEnabled(dataDir, dirName string, enabled bool) error {
 	return writeInactivatedDB(db, updated)
 }
 
-func resolveDirWithin(baseDir, target string) (string, error) {
+func isRealDir(path string) bool {
+	info, err := os.Lstat(path)
+	return err == nil && info.IsDir() && info.Mode()&os.ModeSymlink == 0
+}
+
+func resolveDirForRemoval(baseDir, target string) (string, error) {
 	base, err := filepath.Abs(baseDir)
 	if err != nil {
 		return "", apperr.Io(err.Error())
 	}
-	if resolvedBase, err := filepath.EvalSymlinks(base); err == nil {
-		base = resolvedBase
+	canonicalBase, err := filepath.EvalSymlinks(base)
+	if err != nil {
+		return "", apperr.Io(err.Error())
 	}
 	absTarget, err := filepath.Abs(target)
 	if err != nil {
@@ -417,9 +423,12 @@ func resolveDirWithin(baseDir, target string) (string, error) {
 	if err != nil {
 		return "", apperr.Io(err.Error())
 	}
-	rel, err := filepath.Rel(base, resolvedTarget)
+	rel, err := filepath.Rel(canonicalBase, resolvedTarget)
 	if err != nil || rel == ".." || strings.HasPrefix(rel, ".."+string(filepath.Separator)) || filepath.IsAbs(rel) {
 		return "", apperr.Io("Path escapes plugin directory")
+	}
+	if resolvedTarget == canonicalBase || !isRealDir(base) || !isRealDir(absTarget) {
+		return "", apperr.Io("Refusing to remove a collection root or directory alias")
 	}
 	return resolvedTarget, nil
 }
@@ -463,7 +472,7 @@ func UninstallPlugin(dataDir, dirName string, deleteConfig, deleteData bool) err
 	if err != nil {
 		return err
 	}
-	resolved, err := resolveDirWithin(filepath.Join(dataDir, "plugins"), dir)
+	resolved, err := resolveDirForRemoval(filepath.Join(dataDir, "plugins"), dir)
 	if err != nil {
 		return apperr.Io("Failed to delete plugin: " + err.Error())
 	}
@@ -490,7 +499,7 @@ func UninstallPlugin(dataDir, dirName string, deleteConfig, deleteData bool) err
 		root := filepath.Join(dataDir, "plugin_data")
 		dataDirPath := filepath.Join(root, dataName)
 		if info, err := os.Stat(dataDirPath); err == nil && info.IsDir() {
-			resolvedData, err := resolveDirWithin(root, dataDirPath)
+			resolvedData, err := resolveDirForRemoval(root, dataDirPath)
 			if err != nil {
 				return err
 			}

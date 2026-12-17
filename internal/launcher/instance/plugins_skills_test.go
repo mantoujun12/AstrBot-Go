@@ -74,6 +74,73 @@ func TestPluginDirNameValidationAndListing(t *testing.T) {
 	}
 }
 
+func TestResolveDirForRemovalRejectsRootAndAliases(t *testing.T) {
+	base := t.TempDir()
+	if _, err := resolveDirForRemoval(base, base); err == nil {
+		t.Fatal("collection root was accepted for removal")
+	}
+	real := filepath.Join(base, "real")
+	if err := os.MkdirAll(real, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	resolved, err := resolveDirForRemoval(base, real)
+	if err != nil {
+		t.Fatalf("real child directory rejected: %v", err)
+	}
+	canonicalReal, err := filepath.EvalSymlinks(real)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if resolved != canonicalReal {
+		t.Errorf("resolved = %q, want %q", resolved, canonicalReal)
+	}
+
+	alias := filepath.Join(base, "alias")
+	if err := os.Symlink(real, alias); err != nil {
+		t.Skipf("directory symlinks unavailable: %v", err)
+	}
+	if _, err := resolveDirForRemoval(base, alias); err == nil {
+		t.Fatal("directory symlink alias was accepted for removal")
+	}
+}
+
+func TestUninstallPluginRejectsSymlinkAliasBeforeRemoveAll(t *testing.T) {
+	dir := setupTestDataDir(t, preferencesSchema)
+	writePluginDir(t, dir, "real_plugin", "name: real_plugin\nauthor: anka\n", true)
+	alias := filepath.Join(dir, "plugins", "alias_plugin")
+	if err := os.Symlink(filepath.Join(dir, "plugins", "real_plugin"), alias); err != nil {
+		t.Skipf("directory symlinks unavailable: %v", err)
+	}
+	if err := UninstallPlugin(dir, "alias_plugin", false, false); err == nil {
+		t.Fatal("plugin symlink alias was accepted for removal")
+	}
+	if _, err := os.Stat(filepath.Join(dir, "plugins", "real_plugin", "main.py")); err != nil {
+		t.Fatalf("plugin behind symlink alias was removed: %v", err)
+	}
+}
+
+func TestDeleteSkillRejectsSymlinkAliasBeforeRemoveAll(t *testing.T) {
+	dir := t.TempDir()
+	realSkill := filepath.Join(dir, "skills", "real-skill")
+	if err := os.MkdirAll(realSkill, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	markdown := "---\ndescription: Real\n---\n# Body\n"
+	if err := os.WriteFile(filepath.Join(realSkill, "SKILL.md"), []byte(markdown), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	alias := filepath.Join(dir, "skills", "alias-skill")
+	if err := os.Symlink(realSkill, alias); err != nil {
+		t.Skipf("directory symlinks unavailable: %v", err)
+	}
+	if err := DeleteSkill(dir, "alias-skill"); err == nil {
+		t.Fatal("skill symlink alias was accepted for removal")
+	}
+	if _, err := os.Stat(filepath.Join(realSkill, "SKILL.md")); err != nil {
+		t.Fatalf("skill behind symlink alias was removed: %v", err)
+	}
+}
+
 func TestUninstallPluginRemovesOptionalData(t *testing.T) {
 	dir := setupTestDataDir(t, preferencesSchema)
 	writePluginDir(t, dir, "my_plugin", "name: my_plugin\nauthor: anka\n", true)

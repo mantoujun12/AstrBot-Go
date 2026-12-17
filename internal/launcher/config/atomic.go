@@ -6,7 +6,8 @@ import (
 	"log/slog"
 	"os"
 	"path/filepath"
-	"strings"
+
+	"github.com/mantoujun12/AstrBot-Go/internal/launcher/fsops"
 )
 
 // recordPathError redacts a record path down to its file name so
@@ -32,17 +33,10 @@ func readJSONText(path string) (string, bool, error) {
 	return string(content), true, nil
 }
 
-// tempPathFor returns the staging path for an atomic record write; it
-// mirrors the `.json.tmp` sibling used by the previous backend.
-func tempPathFor(path string) string {
-	trimmed := strings.TrimSuffix(path, filepath.Ext(path))
-	return trimmed + ".json.tmp"
-}
-
 // writeJSONAtomic serializes a record as pretty JSON and publishes it
-// atomically (temp file + rename). The temp file is restricted to
-// owner-only access on Unix before the rename publishes it, because
-// records may still hold plaintext secrets.
+// atomically (unique sibling temp file + rename). On Unix the temp file is
+// created with owner-only access from the start, preserving the owner bits
+// of an existing record, because records may still hold plaintext secrets.
 func writeJSONAtomic(path string, value any) error {
 	if err := ensureDataDirs(); err != nil {
 		return err
@@ -51,16 +45,27 @@ func writeJSONAtomic(path string, value any) error {
 	if err != nil {
 		return fmt.Errorf("serialize %s: %w", recordPathError(path), err)
 	}
-	temp := tempPathFor(path)
-	if err := os.WriteFile(temp, payload, 0o666); err != nil {
+	temp, file, err := fsops.CreatePrivateSiblingFile(path, "tmp")
+	if err != nil {
 		return fmt.Errorf("write %s: %w", recordPathError(path), err)
 	}
-	if err := restrictRecordPermissions(temp); err != nil {
-		return fmt.Errorf("chmod %s: %w", recordPathError(temp), err)
+	published := false
+	defer func() {
+		_ = file.Close()
+		if !published {
+			_ = os.Remove(temp)
+		}
+	}()
+	if _, err := file.Write(payload); err != nil {
+		return fmt.Errorf("write %s: %w", recordPathError(path), err)
+	}
+	if err := file.Close(); err != nil {
+		return fmt.Errorf("write %s: %w", recordPathError(path), err)
 	}
 	if err := os.Rename(temp, path); err != nil {
 		return fmt.Errorf("rename %s: %w", recordPathError(path), err)
 	}
+	published = true
 	return nil
 }
 

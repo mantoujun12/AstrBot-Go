@@ -4,7 +4,6 @@ package backup
 import (
 	"archive/tar"
 	"archive/zip"
-	"compress/gzip"
 	"errors"
 	"io"
 	"log/slog"
@@ -16,6 +15,7 @@ import (
 	"github.com/BurntSushi/toml"
 
 	"github.com/mantoujun12/AstrBot-Go/internal/launcher/apperr"
+	"github.com/mantoujun12/AstrBot-Go/internal/launcher/archive"
 	"github.com/mantoujun12/AstrBot-Go/internal/launcher/i18n"
 	"github.com/mantoujun12/AstrBot-Go/internal/launcher/paths"
 	"github.com/mantoujun12/AstrBot-Go/internal/launcher/redact"
@@ -65,51 +65,44 @@ func readBackupMetadata(backupPath string) (Metadata, error) {
 }
 
 func readTarGzMetadata(backupPath string) (Metadata, error) {
-	file, err := os.Open(backupPath)
-	if err != nil {
-		return Metadata{}, apperr.Backup(err.Error())
-	}
-	defer func() { _ = file.Close() }()
-	gz, err := gzip.NewReader(file)
-	if err != nil {
-		return Metadata{}, apperr.Backup(err.Error())
-	}
-	defer func() { _ = gz.Close() }()
-	reader := tar.NewReader(gz)
-	for {
-		header, err := reader.Next()
-		if errors.Is(err, io.EOF) {
-			break
-		}
-		if err != nil {
-			return Metadata{}, apperr.Backup(err.Error())
-		}
+	var meta Metadata
+	found := false
+	err := archive.VisitTarGz(backupPath, archive.DefaultLimits(), func(header *tar.Header, reader io.Reader) (bool, error) {
 		if header.Name != "backup.toml" {
-			if _, err := io.Copy(io.Discard, reader); err != nil {
-				return Metadata{}, apperr.Backup(err.Error())
-			}
-			continue
+			return false, nil
 		}
 		if header.Size > maxMetadataBytes {
-			return Metadata{}, apperr.Backup("backup.toml exceeds the metadata size limit")
+			return true, apperr.Backup("backup.toml exceeds the metadata size limit")
 		}
-		content, err := io.ReadAll(io.LimitReader(reader, maxMetadataBytes+1))
-		if err != nil {
-			return Metadata{}, apperr.Backup(err.Error())
+		content, readErr := io.ReadAll(io.LimitReader(reader, maxMetadataBytes+1))
+		if readErr != nil {
+			return true, apperr.Backup(readErr.Error())
 		}
 		if len(content) > maxMetadataBytes {
-			return Metadata{}, apperr.Backup("backup.toml exceeds the metadata size limit")
+			return true, apperr.Backup("backup.toml exceeds the metadata size limit")
 		}
 		if uint64(len(content)) != uint64(header.Size) {
-			return Metadata{}, apperr.Backup("archive text entry size mismatch")
+			return true, apperr.Backup("archive text entry size mismatch")
 		}
-		meta, err := parseMetadata(string(content))
-		if err != nil {
-			return Metadata{}, apperr.Backup("Failed to parse metadata: " + err.Error())
+		parsed, parseErr := parseMetadata(string(content))
+		if parseErr != nil {
+			return true, apperr.Backup("Failed to parse metadata: " + parseErr.Error())
 		}
-		return meta, nil
+		meta = parsed
+		found = true
+		return true, nil
+	})
+	if err != nil {
+		var appErr *apperr.Error
+		if errors.As(err, &appErr) {
+			return Metadata{}, apperr.Backup(appErr.Detail())
+		}
+		return Metadata{}, apperr.Backup(err.Error())
 	}
-	return Metadata{}, apperr.Backup("backup.toml not found in tar.gz backup")
+	if !found {
+		return Metadata{}, apperr.Backup("backup.toml not found in tar.gz backup")
+	}
+	return meta, nil
 }
 
 func readZipMetadata(backupPath string) (Metadata, error) {
