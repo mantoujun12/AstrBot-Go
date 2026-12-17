@@ -19,8 +19,12 @@ orbs:
 workflows:
   setup:
     when:
-      not:
-        equal: [legacy, << pipeline.git.branch >>]
+      and:
+        - not:
+            equal: [legacy, << pipeline.git.branch >>]
+        # Main uses its own Wails configuration.
+        - not:
+            equal: [main, << pipeline.git.branch >>]
     jobs:
       - path-filtering/filter:
           name: filter-paths
