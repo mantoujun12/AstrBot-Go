@@ -51,12 +51,23 @@ jobs:
           fetch-depth: 0
           persist-credentials: false
 
+      - name: Setup Rust for legacy validation
+        if: inputs.target == 'legacy'
+        uses: dtolnay/rust-toolchain@b725eda525362e7cf34af9a7243cac1e3f01a7ec # stable
+        with:
+          toolchain: stable
+
       - name: Validate inputs and bump version
         env:
           VERSION: ${{ inputs.version }}
           TARGET: ${{ inputs.target }}
           REPO_ROOT: target
         run: node automation/scripts/bump-version.mjs
+
+      - name: Verify legacy Rust lockfile
+        if: inputs.target == 'legacy'
+        working-directory: target/src-tauri
+        run: cargo check --locked
 
       - name: Create release pull request
         working-directory: target

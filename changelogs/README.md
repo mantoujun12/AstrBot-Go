@@ -20,7 +20,7 @@ Keep entries brief and describe only user-visible changes. Do not add empty sect
 
 When preparing a release, dispatch the manual **Bump Version** workflow with a semantic `version` and a `target` (`main` or `legacy`):
 
-1. The workflow validates the release channel, updates every embedded version listed in `AGENTS.md`, renames `unreleased.md` to `v<version>.md`, recreates an empty draft, and opens a release PR against the selected branch. Do not edit `pnpm-lock.yaml` or `Cargo.lock` manually; the bump helper updates only the legacy package's own Cargo.lock entry.
+1. The workflow validates the release channel, updates every embedded version listed in `AGENTS.md`, renames `unreleased.md` to `v<version>.md`, recreates an empty draft, and opens a release PR against the selected branch. For legacy, it also runs `cargo check --locked` under `src-tauri` to validate `Cargo.lock`. Do not edit `pnpm-lock.yaml` or `Cargo.lock` manually.
 2. Add the full Markdown link to the source PR to every entry in the version file. Use parentheses for English entries, for example `([#8](https://github.com/mantoujun12/AstrBot-Go/pull/8))`, and full-width parentheses for Chinese entries, for example `（[#8](https://github.com/mantoujun12/AstrBot-Go/pull/8)）`. The English and Chinese entries for the same logical change must link to the same PR.
 3. Before merging, rebase onto the latest target branch and move any concurrently added entries back to the new `unreleased.md`; `v<version>.md` should contain only changes included in this release.
 4. Merge into `main` for a Wails release titled `v<version>`, or into `legacy` for a Tauri release titled `Legacy v<version>`. The corresponding release workflow validates all version files and the changelog before building Windows x64/ARM64, Linux x64, and macOS Apple Silicon/Intel artifacts.
@@ -54,7 +54,7 @@ After releasing, continue development by adding changes to the new `unreleased.m
 
 准备发版时，手动运行 **Bump Version** 工作流并填写语义化 `version` 与 `target`（`main` 或 `legacy`）：
 
-1. 工作流会校验版本线，更新 `AGENTS.md` 列出的全部内嵌版本来源，将 `unreleased.md` 重命名为 `v<版本号>.md`，重建空草稿，并创建以目标分支为基线的版本更新 PR。不要手动编辑 `pnpm-lock.yaml` 或 `Cargo.lock`；bump 辅助脚本只更新 Legacy 自身包在 Cargo.lock 中的条目。
+1. 工作流会校验版本线，更新 `AGENTS.md` 列出的全部内嵌版本来源，将 `unreleased.md` 重命名为 `v<版本号>.md`，重建空草稿，并创建以目标分支为基线的版本更新 PR。Legacy 版本还会在 `src-tauri` 下运行 `cargo check --locked` 来验证 `Cargo.lock`。不要手动编辑 `pnpm-lock.yaml` 或 `Cargo.lock`。
 2. 为版本文件中的每条记录补上来源 PR 的完整 Markdown 链接：英文条目使用半角括号，例如 `([#8](https://github.com/mantoujun12/AstrBot-Go/pull/8))`；中文条目使用全角括号，例如 `（[#8](https://github.com/mantoujun12/AstrBot-Go/pull/8)）`。同一逻辑条目的英文和中文必须链接到同一个 PR。
 3. 合并前先变基到最新目标分支，确认 `unreleased.md` 中并发新增的条目已移回新的 `unreleased.md`；`v<版本号>.md` 只保留本次发布的内容。
 4. Wails 版本合入 `main`，Release 标题为 `v<版本号>`；Tauri Legacy 版本合入 `legacy`，标题为 `Legacy v<版本号>`。对应发布工作流会先校验全部版本来源与更新日志，再构建 Windows x64/ARM64、Linux x64 与 macOS Apple Silicon/Intel 产物。
