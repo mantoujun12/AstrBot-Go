@@ -5,13 +5,19 @@ import "testing"
 // mockBackend is an in-memory credential store with injectable failures,
 // so package behaviour is verified without touching the OS store.
 type mockBackend struct {
-	entries map[string]string
-	failAll bool
+	entries     map[string]string
+	failAll     bool
+	failGet     bool
+	ignoreSet   bool
+	overrideGet *string
 }
 
 func (m *mockBackend) Get(key string) (string, bool, error) {
-	if m.failAll {
+	if m.failAll || m.failGet {
 		return "", false, errMockUnavailable
+	}
+	if m.overrideGet != nil {
+		return *m.overrideGet, true, nil
 	}
 	value, found := m.entries[key]
 	return value, found, nil
@@ -20,6 +26,9 @@ func (m *mockBackend) Get(key string) (string, bool, error) {
 func (m *mockBackend) Set(key, value string) error {
 	if m.failAll {
 		return errMockUnavailable
+	}
+	if m.ignoreSet {
+		return nil
 	}
 	if m.entries == nil {
 		m.entries = map[string]string{}
@@ -100,5 +109,46 @@ func TestResolvePrefersPlaintext(t *testing.T) {
 func TestInstanceDashboardPasswordKey(t *testing.T) {
 	if got, want := InstanceDashboardPasswordKey("abc123"), "instance/abc123/dashboard_password"; got != want {
 		t.Errorf("InstanceDashboardPasswordKey = %q, want %q", got, want)
+	}
+}
+
+func TestStoreSecretRequiresReadBackEquality(t *testing.T) {
+	restore := useMock(&mockBackend{entries: map[string]string{}, ignoreSet: true})
+	defer restore()
+
+	if StoreSecret(ProxyPasswordKey, "hunter2") {
+		t.Fatal("StoreSecret must fail when the credential store drops the write")
+	}
+}
+
+func TestStoreSecretRejectsMismatchedReadBack(t *testing.T) {
+	mismatch := "something-else"
+	restore := useMock(&mockBackend{entries: map[string]string{}, overrideGet: &mismatch})
+	defer restore()
+
+	if StoreSecret(ProxyPasswordKey, "hunter2") {
+		t.Fatal("StoreSecret must fail when read-back differs from the stored value")
+	}
+}
+
+func TestStoreSecretFailsWhenReadBackErrors(t *testing.T) {
+	restore := useMock(&mockBackend{entries: map[string]string{}, failGet: true})
+	defer restore()
+
+	if StoreSecret(ProxyPasswordKey, "hunter2") {
+		t.Fatal("StoreSecret must fail when the read-back itself fails")
+	}
+}
+
+func TestStoreSecretRoundTripsNonBMPValue(t *testing.T) {
+	restore := useMock(&mockBackend{entries: map[string]string{}})
+	defer restore()
+
+	const value = "päss🔒𐐷"
+	if !StoreSecret(ProxyPasswordKey, value) {
+		t.Fatal("StoreSecret rejected a round-tripping non-BMP value")
+	}
+	if got := GetSecret(ProxyPasswordKey); got != value {
+		t.Errorf("GetSecret = %q, want %q", got, value)
 	}
 }

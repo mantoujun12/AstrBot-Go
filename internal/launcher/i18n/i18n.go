@@ -1030,6 +1030,167 @@ func (l Locale) ScheduleNoNextRun() string {
 	}
 }
 
+// === OS notifications ===
+
+// NotifyResourceAlertTitle is the title of the resource threshold alert.
+func (l Locale) NotifyResourceAlertTitle() string {
+	return l.trayText(
+		"资源使用告警", "Resource Alert", "Предупреждение о ресурсах", "リソース使用の警告")
+}
+
+// NotifyResourceMetric localizes the metric name used in alert notifications.
+func (l Locale) NotifyResourceMetric(metric string) string {
+	switch metric {
+	case "cpu":
+		return "CPU"
+	case "memory":
+		return l.trayText("内存", "Memory", "Память", "メモリ")
+	case "disk":
+		return l.trayText("磁盘", "Disk", "Диск", "ディスク")
+	default:
+		return l.trayText("资源", "Resource", "Ресурс", "リソース")
+	}
+}
+
+// NotifyResourceAlertBody formats the resource threshold alert body.
+func (l Locale) NotifyResourceAlertBody(instance, metric, value, threshold string) string {
+	switch l {
+	case ZhCn:
+		return fmt.Sprintf("%s：%s 当前 %s，阈值 %s", instance, metric, value, threshold)
+	case RuRu:
+		return fmt.Sprintf("%s: %s — %s (порог: %s)", instance, metric, value, threshold)
+	case JaJp:
+		return fmt.Sprintf("%s：%s が %s（しきい値 %s）", instance, metric, value, threshold)
+	default:
+		return fmt.Sprintf("%s: %s at %s (threshold %s)", instance, metric, value, threshold)
+	}
+}
+
+// NotifyInstanceExitTitle is the title of the unexpected instance exit alert.
+func (l Locale) NotifyInstanceExitTitle() string {
+	return l.trayText(
+		"实例已意外退出", "Instance Exited Unexpectedly", "Экземпляр неожиданно завершился", "インスタンスが予期せず終了しました")
+}
+
+// NotifyInstanceExitBody formats the unexpected exit alert body.
+func (l Locale) NotifyInstanceExitBody(instance, detail string) string {
+	switch l {
+	case ZhCn, JaJp:
+		return instance + "：" + detail
+	default:
+		return instance + ": " + detail
+	}
+}
+
+// NotifyInstanceExitRestarting describes an in-progress auto-restart.
+func (l Locale) NotifyInstanceExitRestarting(attempt, maxRetries uint32) string {
+	switch l {
+	case ZhCn:
+		return fmt.Sprintf("自动重启中（第 %d/%d 次）", attempt, maxRetries)
+	case RuRu:
+		return fmt.Sprintf("автоматический перезапуск (попытка %d из %d)", attempt, maxRetries)
+	case JaJp:
+		return fmt.Sprintf("自動再起動中（%d/%d 回目）", attempt, maxRetries)
+	default:
+		return fmt.Sprintf("auto-restarting (attempt %d of %d)", attempt, maxRetries)
+	}
+}
+
+// NotifyInstanceExitRetriesExhausted describes an exhausted auto-restart budget.
+func (l Locale) NotifyInstanceExitRetriesExhausted() string {
+	return l.trayText(
+		"自动重启次数已用完", "auto-restart retries exhausted", "попытки автоматического перезапуска исчерпаны", "自動再起動の上限に達しました")
+}
+
+// NotifyTaskFinishedTitle is the title of a finished task notification.
+func (l Locale) NotifyTaskFinishedTitle(kind string, succeeded bool) string {
+	switch kind {
+	case "download":
+		if succeeded {
+			return l.trayText("下载完成", "Download Completed", "Загрузка завершена", "ダウンロード完了")
+		}
+		return l.trayText("下载失败", "Download Failed", "Ошибка загрузки", "ダウンロード失敗")
+	case "deploy":
+		if succeeded {
+			return l.trayText("部署完成", "Deployment Completed", "Развёртывание завершено", "デプロイ完了")
+		}
+		return l.trayText("部署失败", "Deployment Failed", "Ошибка развёртывания", "デプロイ失敗")
+	case "backup":
+		if succeeded {
+			return l.trayText("备份完成", "Backup Completed", "Резервное копирование завершено", "バックアップ完了")
+		}
+		return l.trayText("备份失败", "Backup Failed", "Ошибка резервного копирования", "バックアップ失敗")
+	case "repair":
+		if succeeded {
+			return l.trayText("修复完成", "Repair Completed", "Восстановление завершено", "修復完了")
+		}
+		return l.trayText("修复失败", "Repair Failed", "Ошибка восстановления", "修復失敗")
+	default:
+		if succeeded {
+			return l.trayText("任务完成", "Task Completed", "Задача выполнена", "タスク完了")
+		}
+		return l.trayText("任务失败", "Task Failed", "Задача не выполнена", "タスク失敗")
+	}
+}
+
+// NotifyScheduledJobTitle is the title of a scheduled job outcome notification.
+func (l Locale) NotifyScheduledJobTitle(succeeded bool) string {
+	if succeeded {
+		return l.trayText(
+			"定时任务完成", "Scheduled Task Completed", "Запланированная задача выполнена", "スケジュールタスク完了")
+	}
+	return l.trayText(
+		"定时任务失败", "Scheduled Task Failed", "Запланированная задача не выполнена", "スケジュールタスク失敗")
+}
+
+// NotifyScheduledAction localizes a scheduled job action label.
+func (l Locale) NotifyScheduledAction(action string) string {
+	switch action {
+	case "start_instance":
+		return l.trayText("启动实例", "Start instance", "Запуск экземпляра", "インスタンスを起動")
+	case "stop_instance":
+		return l.trayText("停止实例", "Stop instance", "Остановка экземпляра", "インスタンスを停止")
+	case "backup":
+		return l.trayText("备份", "Backup", "Резервное копирование", "バックアップ")
+	case "hot_backup":
+		return l.trayText("备份并重启", "Back up and restart", "Резервное копирование с перезапуском", "バックアップして再起動")
+	case "clear_cache":
+		return l.trayText("清理缓存", "Clear cache", "Очистка кэша", "キャッシュをクリア")
+	default:
+		return action
+	}
+}
+
+// NotifyScheduledJobBody formats a scheduled job outcome notification body.
+func (l Locale) NotifyScheduledJobBody(name, action string) string {
+	switch l {
+	case ZhCn, JaJp:
+		return name + "（" + action + "）"
+	default:
+		return name + " (" + action + ")"
+	}
+}
+
+// NotifyUpdateAvailableTitle is the title of the launcher update notification.
+func (l Locale) NotifyUpdateAvailableTitle() string {
+	return l.trayText(
+		"发现新版本", "Update Available", "Доступно обновление", "新しいバージョンが利用可能です")
+}
+
+// NotifyUpdateAvailableBody formats the launcher update notification body.
+func (l Locale) NotifyUpdateAvailableBody(version string) string {
+	switch l {
+	case ZhCn:
+		return "AstrBot Go " + version + " 已可用"
+	case RuRu:
+		return "Доступна версия AstrBot Go " + version
+	case JaJp:
+		return "AstrBot Go " + version + " が利用可能です"
+	default:
+		return "AstrBot Go " + version + " is available"
+	}
+}
+
 // TrayShow is the tray menu label for showing the main window.
 func (l Locale) TrayShow() string {
 	return l.trayText(

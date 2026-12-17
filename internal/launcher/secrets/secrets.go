@@ -90,12 +90,23 @@ func warnUnavailableOnce(err error) {
 	}
 }
 
-// StoreSecret writes a secret to the credential store. Returns false when
-// the store is unusable, in which case the caller must keep the plaintext
-// fallback.
+// StoreSecret writes a secret to the credential store and verifies that a
+// read-back returns the same value. Returns false when the store is unusable
+// or the read-back does not match, in which case the caller must keep the
+// plaintext fallback.
 func StoreSecret(key, value string) bool {
-	if err := current().Set(key, value); err != nil {
+	backend := current()
+	if err := backend.Set(key, value); err != nil {
 		warnUnavailableOnce(err)
+		return false
+	}
+	stored, found, err := backend.Get(key)
+	if err != nil {
+		warnUnavailableOnce(err)
+		return false
+	}
+	if !found || stored != value {
+		slog.Warn("OS keychain read-back did not match for " + key + "; keeping the plaintext value")
 		return false
 	}
 	return true

@@ -8,11 +8,13 @@ import (
 	"runtime"
 	"strconv"
 	"strings"
+	"sync/atomic"
 	"unicode/utf16"
 
 	"github.com/wailsapp/wails/v3/pkg/application"
 
 	"github.com/mantoujun12/AstrBot-Go/internal/launcher/config"
+	"github.com/mantoujun12/AstrBot-Go/internal/launcher/i18n"
 	"github.com/mantoujun12/AstrBot-Go/internal/launcher/platform"
 	"github.com/mantoujun12/AstrBot-Go/internal/launcher/redact"
 )
@@ -70,6 +72,29 @@ func focusMainWindow() {
 		window.UnMinimise()
 		window.Focus()
 	}
+}
+
+var clickToFocus atomic.Pointer[func()]
+
+// SetClickToFocus installs the callback invoked when the user clicks a
+// notification. Passing nil restores the default main-window focus behavior.
+func SetClickToFocus(handler func()) {
+	if handler == nil {
+		clickToFocus.Store(nil)
+		return
+	}
+	clickToFocus.Store(&handler)
+}
+
+// HandleClick runs the installed click-to-focus callback, falling back to
+// focusing the main window when none is installed. Platform integrations call
+// it when a notification activation is reported.
+func HandleClick() {
+	if handler := clickToFocus.Load(); handler != nil {
+		(*handler)()
+		return
+	}
+	focusMainWindow()
 }
 
 // Send shows one OS notification when the gate allows it.
@@ -159,21 +184,9 @@ func formatFloat(value float64, decimals int) string {
 	return strconv.FormatFloat(value, 'f', decimals, 64)
 }
 
-func metricLabel(metric string) string {
-	switch metric {
-	case "cpu":
-		return "CPU"
-	case "memory":
-		return "Memory"
-	case "disk":
-		return "Disk"
-	default:
-		return metric
-	}
-}
-
 // NotifyResourceAlert reports a resource threshold breach (alerts ignore focus).
 func NotifyResourceAlert(instanceID, metric string, value, threshold float64) {
+	locale := i18n.Current()
 	name := instanceID
 	if manifest, err := config.LoadManifest(); err == nil {
 		if inst, ok := manifest.Instances[instanceID]; ok && inst.Name != "" {
@@ -188,44 +201,40 @@ func NotifyResourceAlert(instanceID, metric string, value, threshold float64) {
 		valueText = formatBytes(value)
 		thresholdText = formatBytes(threshold)
 	}
-	Send(Alert, "Resource Alert", name+": "+metricLabel(metric)+" is "+valueText+" (threshold "+thresholdText+")")
+	Send(Alert,
+		locale.NotifyResourceAlertTitle(),
+		locale.NotifyResourceAlertBody(name, locale.NotifyResourceMetric(metric), valueText, thresholdText))
 }
 
 // NotifyInstanceExit reports an unexpected exit, honoring the caller's notify switch.
 func NotifyInstanceExit(name, reason string, attempt, maxRetries uint32, willRetry bool) {
-	restart := "auto-restart retries exhausted"
+	locale := i18n.Current()
+	restart := locale.NotifyInstanceExitRetriesExhausted()
 	if willRetry {
-		restart = "auto-restarting (attempt " + strconv.FormatUint(uint64(attempt), 10) + " of " + strconv.FormatUint(uint64(maxRetries), 10) + ")"
+		restart = locale.NotifyInstanceExitRestarting(attempt, maxRetries)
 	}
 	detail := reason + " · " + restart
-	if strings.HasPrefix(reason, "launch failed") {
+	if strings.HasPrefix(reason, "launch failed:") {
 		detail = restart
 	}
-	Send(Alert, "Instance Exited Unexpectedly", name+": "+detail)
+	Send(Alert, locale.NotifyInstanceExitTitle(), locale.NotifyInstanceExitBody(name, detail))
 }
 
 // NotifyTaskFinished reports terminal task success/failure.
 func NotifyTaskFinished(kind string, succeeded bool, detail string) {
-	title := "Task completed"
-	if kind != "" {
-		title = strings.ToUpper(kind[:1]) + kind[1:] + " completed"
-	}
-	if !succeeded {
-		title = strings.TrimSuffix(title, "completed") + "failed"
-	}
-	Send(Completion, title, detail)
+	Send(Completion, i18n.Current().NotifyTaskFinishedTitle(kind, succeeded), detail)
 }
 
 // NotifyScheduledJob reports a scheduler action outcome.
 func NotifyScheduledJob(name, action string, succeeded bool) {
-	title := "Scheduled task completed"
-	if !succeeded {
-		title = "Scheduled task failed"
-	}
-	Send(Completion, title, name+" ("+action+")")
+	locale := i18n.Current()
+	Send(Completion,
+		locale.NotifyScheduledJobTitle(succeeded),
+		locale.NotifyScheduledJobBody(name, locale.NotifyScheduledAction(action)))
 }
 
 // NotifyUpdateAvailable reports a newer launcher version.
 func NotifyUpdateAvailable(version string) {
-	Send(Completion, "Update Available", "AstrBot Go "+version+" is available")
+	locale := i18n.Current()
+	Send(Completion, locale.NotifyUpdateAvailableTitle(), locale.NotifyUpdateAvailableBody(version))
 }
