@@ -4,11 +4,13 @@ package main
 import (
 	"embed"
 	"log"
+	"log/slog"
 
 	"github.com/wailsapp/wails/v3/pkg/application"
 
 	"github.com/mantoujun12/AstrBot-Go/internal/launcher/apperr"
 	"github.com/mantoujun12/AstrBot-Go/internal/launcher/lifecycle"
+	"github.com/mantoujun12/AstrBot-Go/internal/launcher/logbus"
 	"github.com/mantoujun12/AstrBot-Go/internal/launcher/process"
 	"github.com/mantoujun12/AstrBot-Go/internal/launcher/service"
 )
@@ -35,6 +37,12 @@ const (
 )
 
 func main() {
+	logger := slog.New(logbus.NewSlogHandler(application.DefaultLogger(slog.LevelInfo).Handler()))
+	slog.SetDefault(logger)
+	if err := logbus.ResetSession(); err != nil {
+		slog.Warn("Failed to clear persisted logs at startup: " + err.Error())
+	}
+
 	processManager := process.NewManager()
 	processManager.SetLauncher(lifecycle.LaunchInstance)
 	processManager.StartMonitor()
@@ -53,6 +61,7 @@ func main() {
 		},
 		Name:        "AstrBot Go",
 		Description: "Desktop launcher for AstrBot",
+		Logger:      logger,
 		// Bound-method failures surface as the {code, payload} envelope the
 		// frontend error translator already understands.
 		MarshalError: apperr.Marshal,

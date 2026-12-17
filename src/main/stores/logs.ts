@@ -40,11 +40,27 @@ function enqueue(entry: LogEntry): void {
   }
 }
 
+function resetLogState(): void {
+  if (flushTimer !== null) {
+    window.clearTimeout(flushTimer);
+    flushTimer = null;
+  }
+  pending = [];
+  backfillGeneration += 1;
+  error.value = null;
+  backfillLoading.value = false;
+  backfillError.value = null;
+  backfilledSources.clear();
+  backfillRequests.clear();
+  entries.value = [];
+}
+
 function initLogStore(): Promise<void> {
   if (initPromise) {
     return initPromise;
   }
 
+  resetLogState();
   initPromise = (async () => {
     await listenLogEntry(enqueue);
     error.value = null;

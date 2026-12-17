@@ -46,6 +46,9 @@ var (
 	writeMu  sync.Mutex
 	recentMu sync.RWMutex
 	recent   = map[string][]recentLine{}
+
+	// logsDirFn resolves the persisted log directory; tests override it.
+	logsDirFn = logsDir
 )
 
 // SanitizeSource validates a log source for use as a file name.
@@ -133,7 +136,7 @@ func appendToFile(entry LogEntry) {
 		slog.Warn("Log persistence skipped an invalid source")
 		return
 	}
-	dir, err := logsDir()
+	dir, err := logsDirFn()
 	if err != nil {
 		slog.Warn("Log persistence failed to resolve the logs directory: " + err.Error())
 		return
@@ -227,6 +230,38 @@ func RecentTail(source string, maxLines int) []string {
 	return tail
 }
 
+// ResetSession clears persisted log files and recent log tails so a new
+// application start only reads logs written by the current process.
+func ResetSession() error {
+	dir, err := logsDirFn()
+	if err != nil {
+		return err
+	}
+	writeMu.Lock()
+	defer writeMu.Unlock()
+
+	entries, err := os.ReadDir(dir)
+	if err != nil && !os.IsNotExist(err) {
+		return err
+	}
+	var removeErr error
+	for _, entry := range entries {
+		if entry.IsDir() || !strings.HasSuffix(strings.ToLower(entry.Name()), ".log") {
+			continue
+		}
+		path := filepath.Join(dir, entry.Name())
+		if err := os.Remove(path); err != nil && !os.IsNotExist(err) && removeErr == nil {
+			slog.Warn("Failed to clear persisted log " + redact.PathName(path) + ": " + err.Error())
+			removeErr = err
+		}
+	}
+
+	recentMu.Lock()
+	recent = map[string][]recentLine{}
+	recentMu.Unlock()
+	return removeErr
+}
+
 // ReadHistory returns the most recent persisted log entries for a source
 // across rotation generations, oldest first.
 func ReadHistory(source string, tailLines int) []LogEntry {
@@ -234,7 +269,7 @@ func ReadHistory(source string, tailLines int) []LogEntry {
 	if !ok {
 		return []LogEntry{}
 	}
-	dir, err := logsDir()
+	dir, err := logsDirFn()
 	if err != nil {
 		return []LogEntry{}
 	}

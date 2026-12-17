@@ -41,7 +41,7 @@ English | [简体中文](./README_zh.md)
 - Browse instance status and switch between the instance list and a compact overview from a tray panel, with an optional native tray menu
 - Open chat directly from the tray and show running-instance badges on the tray icon
 - Get configurable system notifications for resource alerts, unexpected instance exits, and background task completions
-- Persist instance and launcher logs, browse them after restarts, and export redacted diagnostics bundles
+- Keep instance and launcher logs for the current session and export redacted diagnostics bundles
 - Chat with an instance in a standalone window, including image and file attachments (Beta)
 - Manage instance personas, scheduled jobs, MCP servers, config files and knowledge bases
 - Manage plugins and Skills from the Extensions page (Beta)
