@@ -2,6 +2,7 @@ package updater
 
 import (
 	"bytes"
+	"crypto"
 	"crypto/ed25519"
 	"crypto/rand"
 	"crypto/sha256"
@@ -303,5 +304,157 @@ func TestPortableSwapScriptEscapesShellMetacharacters(t *testing.T) {
 	}
 	if !foundFile {
 		t.Fatalf("portable swap args = %q, want -File script path", cmd.Args)
+	}
+}
+
+func TestArtifactVerificationRequiresManifestSignature(t *testing.T) {
+	payload := []byte("signed update")
+	digest := sha512.Sum512(payload)
+	pub, priv, err := ed25519.GenerateKey(rand.Reader)
+	if err != nil {
+		t.Fatal(err)
+	}
+	sig, err := priv.Sign(nil, digest[:], &ed25519.Options{Hash: crypto.SHA512})
+	if err != nil {
+		t.Fatal(err)
+	}
+	art := artifact{
+		DigestAlgo:    "sha512",
+		Digest:        base64.StdEncoding.EncodeToString(digest[:]),
+		SignatureAlgo: "ed25519ph",
+		Signature:     base64.StdEncoding.EncodeToString(sig),
+	}
+	if err := verifyDownloadedArtifact(art, pub, digest[:], digest[:]); err != nil {
+		t.Fatalf("valid manifest artifact rejected: %v", err)
+	}
+	verification, err := artifactVerification(art)
+	if err != nil {
+		t.Fatalf("artifactVerification: %v", err)
+	}
+	if verification.DigestAlgo != "sha512" || verification.SignatureAlgo != "ed25519ph" {
+		t.Fatalf("verification algorithms = %+v", verification)
+	}
+	if !bytes.Equal(verification.Digest, digest[:]) || !bytes.Equal(verification.Signature, sig) {
+		t.Fatalf("verification payload was not decoded: %+v", verification)
+	}
+	unsigned := art
+	unsigned.Signature = ""
+	if _, err := artifactVerification(unsigned); err == nil {
+		t.Fatal("artifact without a signature was accepted")
+	}
+}
+
+func TestReleaseForArtifactPreservesMetadataAndRejectsUnsafeNames(t *testing.T) {
+	payload := []byte("signed update")
+	digest := sha512.Sum512(payload)
+	art := artifact{
+		URL:           "https://github.com/example/releases/download/v1.2.3/AstrBot-Go_1.2.3_linux_amd64.AppImage",
+		Filename:      "AstrBot-Go_1.2.3_linux_amd64.AppImage",
+		Filetype:      "AppImage",
+		Size:          int64(len(payload)),
+		DigestAlgo:    "sha512",
+		Digest:        base64.StdEncoding.EncodeToString(digest[:]),
+		SignatureAlgo: "ed25519ph",
+		Signature:     base64.StdEncoding.EncodeToString(bytes.Repeat([]byte{1}, ed25519.SignatureSize)),
+	}
+	m := &manifest{
+		Version:     "v1.2.3",
+		Channel:     "stable",
+		Name:        "AstrBot Go v1.2.3",
+		Notes:       "fixes",
+		PublishedAt: "2026-12-17T00:00:00Z",
+	}
+	rel, err := releaseForArtifact(m, art, "linux", "amd64")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if rel.Version != "1.2.3" || rel.Notes != "fixes" || rel.Artifact.Filename != "AstrBot-Go_1.2.3_linux_amd64.AppImage" {
+		t.Fatalf("release = %+v", rel)
+	}
+	if rel.Metadata[releaseArtifactURLKey] != art.URL || rel.Metadata[releasePublishedAtKey] != m.PublishedAt {
+		t.Fatalf("release metadata = %+v", rel.Metadata)
+	}
+	if rel.Verification == nil || len(rel.Verification.Signature) != ed25519.SignatureSize {
+		t.Fatalf("release verification = %+v", rel.Verification)
+	}
+	unsafe := art
+	unsafe.Filename = "../../evil.AppImage"
+	if _, err := releaseForArtifact(m, unsafe, "linux", "amd64"); err == nil {
+		t.Fatal("unsafe artifact filename was accepted")
+	}
+}
+
+func TestAppImageTargetRejectsPathsOutsideMount(t *testing.T) {
+	dir := t.TempDir()
+	image := filepath.Join(dir, "AstrBot.AppImage")
+	if err := os.WriteFile(image, []byte("appimage"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	mount := filepath.Join(dir, ".mount")
+	exe := filepath.Join(mount, "usr", "bin", "astrbot-go")
+	if got := appImagePathFor(exe, image, mount); got != image {
+		t.Fatalf("appImagePathFor = %q, want %q", got, image)
+	}
+	if got := appImagePathFor(filepath.Join(mount+"-evil", "astrbot-go"), image, mount); got != "" {
+		t.Fatalf("mount prefix confusion accepted: %q", got)
+	}
+	if got := appImagePathFor(exe, filepath.Join(dir, "missing.AppImage"), mount); got != "" {
+		t.Fatalf("missing AppImage accepted: %q", got)
+	}
+	if got := appImagePathFor(exe, mount, mount); got != "" {
+		t.Fatalf("directory AppImage accepted: %q", got)
+	}
+	if got := appImagePathFor(exe, image, ""); got != "" {
+		t.Fatalf("missing APPDIR accepted: %q", got)
+	}
+}
+
+func TestMacAppBundleFindsEnclosingBundleDirectory(t *testing.T) {
+	root := t.TempDir()
+	bundle := filepath.Join(root, "AstrBot Go.app")
+	macos := filepath.Join(bundle, "Contents", "MacOS")
+	if err := os.MkdirAll(macos, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	exe := filepath.Join(macos, "astrbot-go")
+	if err := os.WriteFile(exe, []byte("binary"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	got, ok := macAppBundle(exe)
+	if !ok || got != bundle {
+		t.Fatalf("macAppBundle = (%q, %v), want (%q, true)", got, ok, bundle)
+	}
+	if _, ok := macAppBundle(filepath.Join(root, "bin", "astrbot-go")); ok {
+		t.Fatal("unbundled executable reported as app bundle")
+	}
+	fileBundle := filepath.Join(root, "Fake.app")
+	if err := os.WriteFile(fileBundle, []byte("file"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if _, ok := macAppBundle(fileBundle); ok {
+		t.Fatal("regular file named .app reported as bundle")
+	}
+}
+
+func TestStreamArtifactEnforcesDeclaredAndHardLimits(t *testing.T) {
+	payload := bytes.Repeat([]byte("A"), 64)
+	var written bytes.Buffer
+	if err := streamArtifact(bytes.NewReader(payload), -1, int64(len(payload)), &written, nil); err != nil {
+		t.Fatalf("valid stream rejected: %v", err)
+	}
+	if !bytes.Equal(written.Bytes(), payload) {
+		t.Fatal("streamed bytes differ from source")
+	}
+	written.Reset()
+	if err := streamArtifact(bytes.NewReader(payload), -1, int64(len(payload)-1), &written, nil); err == nil {
+		t.Fatal("declared size mismatch accepted")
+	}
+	written.Reset()
+	oversize := bytes.Repeat([]byte("B"), 16)
+	if err := streamArtifact(bytes.NewReader(oversize), -1, 8, &written, nil); err == nil {
+		t.Fatalf("oversize stream accepted after %d bytes", written.Len())
+	}
+	if written.Len() > 9 {
+		t.Fatalf("writer saw %d bytes, want stop after limit+1", written.Len())
 	}
 }

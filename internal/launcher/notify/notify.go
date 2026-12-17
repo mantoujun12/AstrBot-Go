@@ -26,6 +26,11 @@ const (
 	Completion
 )
 
+const (
+	notificationFocusProtocol = "astrbot-go"
+	notificationFocusURL      = notificationFocusProtocol + "://focus"
+)
+
 type Gate struct{ master, alerts, completions bool }
 
 func gateFromConfig(cfg *config.AppConfig) Gate {
@@ -102,8 +107,19 @@ func Send(category Category, title, body string) {
 	if !currentGate().Allows(category, mainWindowActive()) {
 		return
 	}
-	if err := dispatch(title, body); err != nil {
-		slog.Warn("Failed to show OS notification: " + redact.Text(err.Error()))
+	go func() {
+		if err := dispatch(title, body); err != nil {
+			slog.Warn("Failed to show OS notification: " + redact.Text(err.Error()))
+		}
+	}()
+}
+
+func isDefaultNotificationAction(action string) bool {
+	switch action {
+	case "", "DEFAULT_ACTION", "com.apple.UNNotificationDefaultActionIdentifier":
+		return true
+	default:
+		return false
 	}
 }
 
@@ -121,17 +137,27 @@ func dispatch(title, body string) error {
 }
 
 func dispatchLinux(title, body string) error {
-	go func() {
-		cmd := exec.Command("notify-send", "--app-name=AstrBot Go", "--icon=astrbot-go", title, body)
-		platform.HideWindow(cmd)
-		if err := cmd.Run(); err != nil {
-			slog.Debug("notify-send unavailable: " + redact.Text(err.Error()))
-		}
-	}()
+	if err := dispatchNative(title, body); err == nil {
+		return nil
+	} else {
+		slog.Debug("Desktop notification service unavailable, falling back to notify-send: " + redact.Text(err.Error()))
+	}
+	// notify-send cannot report activation clicks; clicks only work through the
+	// D-Bus notification service above.
+	cmd := exec.Command("notify-send", "--app-name=AstrBot Go", "--icon=astrbot-go", title, body)
+	platform.HideWindow(cmd)
+	if err := cmd.Run(); err != nil {
+		slog.Debug("notify-send unavailable: " + redact.Text(err.Error()))
+	}
 	return nil
 }
 
 func dispatchDarwin(title, body string) error {
+	if err := dispatchNative(title, body); err == nil {
+		return nil
+	} else {
+		slog.Debug("Native notifications unavailable, falling back to osascript: " + redact.Text(err.Error()))
+	}
 	script := "display notification " + quoteApple(body) + " with title " + quoteApple(title)
 	cmd := exec.Command("osascript", "-e", script)
 	platform.HideWindow(cmd)
@@ -150,7 +176,7 @@ func psEscape(value string) string {
 
 // SendWindowsToastScript builds the base64 UTF-16LE encoded PowerShell command.
 func SendWindowsToastScript(title, body string) string {
-	script := `[Windows.UI.Notifications.ToastNotificationManager, Windows.UI.Notifications, ContentType=WindowsRuntime] > $null; [Windows.Data.Xml.Dom.XmlDocument, Windows.Data.Xml.Dom.XmlDocument, ContentType=WindowsRuntime] > $null; $xml = [Windows.Data.Xml.Dom.XmlDocument]::new(); $xml.LoadXml('<toast><visual><binding template="ToastText02"><text id="1">' + [System.Security.SecurityElement]::Escape('` + psEscape(title) + `') + '</text><text id="2">' + [System.Security.SecurityElement]::Escape('` + psEscape(body) + `') + '</text></binding></visual></toast>'); [Windows.UI.Notifications.ToastNotificationManager]::CreateToastNotifier('com.github.mantoujun12.astrbot-go').Show([Windows.UI.Notifications.ToastNotification]::new($xml));`
+	script := `[Windows.UI.Notifications.ToastNotificationManager, Windows.UI.Notifications, ContentType=WindowsRuntime] > $null; [Windows.Data.Xml.Dom.XmlDocument, Windows.Data.Xml.Dom.XmlDocument, ContentType=WindowsRuntime] > $null; $xml = [Windows.Data.Xml.Dom.XmlDocument]::new(); $xml.LoadXml('<toast activationType="protocol" launch="` + notificationFocusURL + `"><visual><binding template="ToastText02"><text id="1">' + [System.Security.SecurityElement]::Escape('` + psEscape(title) + `') + '</text><text id="2">' + [System.Security.SecurityElement]::Escape('` + psEscape(body) + `') + '</text></binding></visual></toast>'); [Windows.UI.Notifications.ToastNotificationManager]::CreateToastNotifier('com.github.mantoujun12.astrbot-go').Show([Windows.UI.Notifications.ToastNotification]::new($xml));`
 	units := utf16.Encode([]rune(script))
 	raw := make([]byte, len(units)*2)
 	for i, u := range units {
@@ -161,6 +187,7 @@ func SendWindowsToastScript(title, body string) string {
 }
 
 func dispatchWindows(title, body string) error {
+	registerFocusProtocol()
 	cmd := exec.Command("powershell.exe", "-NoProfile", "-NonInteractive", "-WindowStyle", "Hidden", "-EncodedCommand", SendWindowsToastScript(title, body))
 	platform.HideWindow(cmd)
 	return cmd.Start()

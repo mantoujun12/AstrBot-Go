@@ -109,6 +109,8 @@ type Service struct {
 	mu        sync.Mutex
 	operating bool
 	pending   *pendingUpdate
+	wailsOnce sync.Once
+	wailsErr  error
 }
 
 func NewService() *Service { return &Service{} }
@@ -136,7 +138,7 @@ func (s *Service) finish() {
 // Check checks the appropriate manifest (portable latest vs installed NSIS).
 func (s *Service) Check(ctx context.Context) (Info, error) {
 	if runtime.GOOS != "windows" {
-		return notAvailable(false), nil
+		return s.checkWails(ctx)
 	}
 	_, enabled, err := updateSigningKey()
 	if err != nil {
@@ -185,7 +187,7 @@ func (s *Service) Check(ctx context.Context) (Info, error) {
 // Download downloads and verifies the pending update with progress events.
 func (s *Service) Download(ctx context.Context) (Info, error) {
 	if runtime.GOOS != "windows" {
-		return notAvailable(false), nil
+		return s.downloadWails(ctx)
 	}
 	_, enabled, err := updateSigningKey()
 	if err != nil {
@@ -249,7 +251,7 @@ func (s *Service) Download(ctx context.Context) (Info, error) {
 // Install launches the downloaded installer or swaps the portable executable.
 func (s *Service) Install() error {
 	if runtime.GOOS != "windows" {
-		return apperr.LauncherUpdate()
+		return s.installWails()
 	}
 	s.mu.Lock()
 	pending := s.pending
@@ -391,6 +393,10 @@ func fetchManifestArtifact(ctx context.Context, cfg *config.AppConfig, installed
 	if installed {
 		url = installersManifestURL
 	}
+	return fetchManifestURL(ctx, cfg, url, runtime.GOOS, runtime.GOARCH)
+}
+
+func fetchManifestURL(ctx context.Context, cfg *config.AppConfig, url, platformName, arch string) (*manifest, artifact, error) {
 	if strings.TrimSpace(cfg.GitHubProxy) != "" {
 		url = wrapProxy(cfg.GitHubProxy, url)
 	}
@@ -410,7 +416,7 @@ func fetchManifestArtifact(ctx context.Context, cfg *config.AppConfig, installed
 	if err := json.NewDecoder(io.LimitReader(resp.Body, 4<<20)).Decode(&m); err != nil {
 		return nil, artifact{}, apperr.LauncherUpdate()
 	}
-	art, ok := pickArtifact(m.Artifacts, runtime.GOOS, runtime.GOARCH)
+	art, ok := pickArtifact(m.Artifacts, platformName, arch)
 	if !ok {
 		return nil, artifact{}, apperr.LauncherUpdate()
 	}

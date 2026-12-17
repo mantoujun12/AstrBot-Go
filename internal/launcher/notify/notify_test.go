@@ -1,7 +1,10 @@
 package notify
 
 import (
+	"encoding/base64"
+	"strings"
 	"testing"
+	"unicode/utf16"
 
 	"github.com/mantoujun12/AstrBot-Go/internal/launcher/i18n"
 )
@@ -170,5 +173,40 @@ func TestClickToFocusHookRunsInstalledCallback(t *testing.T) {
 	HandleClick()
 	if calls != 2 {
 		t.Fatalf("click hook calls = %d, want 2", calls)
+	}
+}
+
+func TestDefaultNotificationActionAcceptsClickIdentifiers(t *testing.T) {
+	for _, action := range []string{"", "DEFAULT_ACTION", "com.apple.UNNotificationDefaultActionIdentifier"} {
+		if !isDefaultNotificationAction(action) {
+			t.Errorf("isDefaultNotificationAction(%q) = false", action)
+		}
+	}
+	for _, action := range []string{"dismiss", "custom-action"} {
+		if isDefaultNotificationAction(action) {
+			t.Errorf("isDefaultNotificationAction(%q) = true", action)
+		}
+	}
+}
+
+func TestWindowsToastActivatesFocusProtocolAndEscapesText(t *testing.T) {
+	encoded := SendWindowsToastScript("O'Brien & <Title>", "body 'quoted'")
+	raw, err := base64.StdEncoding.DecodeString(encoded)
+	if err != nil {
+		t.Fatal(err)
+	}
+	units := make([]uint16, len(raw)/2)
+	for i := range units {
+		units[i] = uint16(raw[i*2]) | uint16(raw[i*2+1])<<8
+	}
+	script := string(utf16.Decode(units))
+	for _, needle := range []string{
+		`<toast activationType="protocol" launch="astrbot-go://focus">`,
+		`Escape('O''Brien & <Title>')`,
+		`Escape('body ''quoted''')`,
+	} {
+		if !strings.Contains(script, needle) {
+			t.Errorf("toast script missing %q:\n%s", needle, script)
+		}
 	}
 }

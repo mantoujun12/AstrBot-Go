@@ -7,10 +7,12 @@ import (
 	"log/slog"
 
 	"github.com/wailsapp/wails/v3/pkg/application"
+	wailsupdater "github.com/wailsapp/wails/v3/pkg/updater"
 
 	"github.com/mantoujun12/AstrBot-Go/internal/launcher/apperr"
 	"github.com/mantoujun12/AstrBot-Go/internal/launcher/lifecycle"
 	"github.com/mantoujun12/AstrBot-Go/internal/launcher/logbus"
+	"github.com/mantoujun12/AstrBot-Go/internal/launcher/notify"
 	"github.com/mantoujun12/AstrBot-Go/internal/launcher/process"
 	"github.com/mantoujun12/AstrBot-Go/internal/launcher/service"
 	"github.com/mantoujun12/AstrBot-Go/internal/launcher/windowstate"
@@ -63,6 +65,9 @@ func mainWindowOptions() service.MainWindowOptions {
 }
 
 func main() {
+	// A swap helper spawned by the Wails updater must exit before the normal
+	// application startup touches logs, processes, or the data directory.
+	wailsupdater.HandleHelperMode()
 	logger := slog.New(logbus.NewSlogHandler(application.DefaultLogger(slog.LevelInfo).Handler()))
 	slog.SetDefault(logger)
 	if err := logbus.ResetSession(); err != nil {
@@ -83,12 +88,18 @@ func main() {
 		Cleanup:    cleanup,
 		MainWindow: mainWindowOptions(),
 	})
+	notify.SetClickToFocus(func() {
+		if err := windowService.ShowMainWindow(); err != nil {
+			slog.Warn("Failed to show the main window from a notification: " + err.Error())
+		}
+	})
 	chatService := service.NewChatService(processManager)
 	trayService := service.NewTrayService(processManager, instanceService, windowService)
 	appService := service.NewAppService(processManager, trayService)
 	var app *application.App
 	app = application.New(application.Options{
 		OnShutdown: func() {
+			notify.Shutdown()
 			_ = windowService.ServiceShutdown()
 		},
 		Name:        "AstrBot Go",
