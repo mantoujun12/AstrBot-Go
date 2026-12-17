@@ -1,12 +1,8 @@
 package service
 
 import (
-	"bytes"
 	"context"
 	"fmt"
-	"image"
-	"image/color"
-	"image/png"
 	"log/slog"
 	"runtime"
 	"sync"
@@ -14,63 +10,15 @@ import (
 
 	"github.com/wailsapp/wails/v3/pkg/application"
 
+	buildassets "github.com/mantoujun12/AstrBot-Go/build"
 	"github.com/mantoujun12/AstrBot-Go/internal/launcher/config"
 	"github.com/mantoujun12/AstrBot-Go/internal/launcher/events"
+	"github.com/mantoujun12/AstrBot-Go/internal/launcher/i18n"
 	"github.com/mantoujun12/AstrBot-Go/internal/launcher/instance"
 	"github.com/mantoujun12/AstrBot-Go/internal/launcher/process"
 )
 
 const trayPanelWindowName = "tray-panel"
-
-type trayLabels struct {
-	show, settings, chat, quit, noInstances, instancesFmt, statusFmt string
-	state                                                            func(string) string
-	start, restart, openWebui, busy                                  string
-}
-
-func currentTrayLabels() trayLabels {
-	lang := config.LanguageSystem
-	if cfg, err := config.LoadConfig(); err == nil {
-		lang = cfg.LanguagePreference
-	}
-	zh := lang == config.LanguageZhCN
-	if zh {
-		return trayLabels{
-			show: "显示窗口", settings: "打开设置", chat: "打开聊天", quit: "退出",
-			noInstances: "暂无实例", instancesFmt: "实例（%d）", statusFmt: "%d 个运行中 · 共 %d 个实例",
-			state: func(s string) string {
-				switch s {
-				case "running":
-					return "运行中"
-				case "starting":
-					return "启动中"
-				case "stopping":
-					return "停止中"
-				default:
-					return "已停止"
-				}
-			},
-			start: "启动", restart: "重启", openWebui: "打开 WebUI", busy: "处理中",
-		}
-	}
-	return trayLabels{
-		show: "Show Window", settings: "Open Settings", chat: "Open Chat", quit: "Quit",
-		noInstances: "No instances", instancesFmt: "Instances (%d)", statusFmt: "%d running · %d total",
-		state: func(s string) string {
-			switch s {
-			case "running":
-				return "Running"
-			case "starting":
-				return "Starting"
-			case "stopping":
-				return "Stopping"
-			default:
-				return "Stopped"
-			}
-		},
-		start: "Start", restart: "Restart", openWebui: "Open WebUI", busy: "Busy",
-	}
-}
 
 // TrayService owns the native tray icon/menu and the tray panel window.
 type TrayService struct {
@@ -78,16 +26,20 @@ type TrayService struct {
 	instances *InstanceService
 	windows   *WindowService
 
-	mu            sync.Mutex
-	tray          *application.SystemTray
-	panel         application.Window
-	panelVisible  bool
-	panelReady    bool
-	pendingShow   bool
-	panelHeight   float64
-	instancesData []instance.InstanceStatus
-	style         config.TrayStyle
-	icons         map[int][]byte
+	mu               sync.Mutex
+	menuMu           sync.Mutex
+	tray             *application.SystemTray
+	panel            application.Window
+	panelVisible     bool
+	panelReady       bool
+	pendingShow      bool
+	panelHeight      float64
+	instancesData    []instance.InstanceStatus
+	style            config.TrayStyle
+	panelStyleActive bool
+	menuAttached     bool
+	locale           i18n.Locale
+	icons            map[int][]byte
 }
 
 func NewTrayService(pm *process.ProcessManager, instances *InstanceService, windows *WindowService) *TrayService {
@@ -96,6 +48,7 @@ func NewTrayService(pm *process.ProcessManager, instances *InstanceService, wind
 		instances:   instances,
 		windows:     windows,
 		panelHeight: 360,
+		locale:      i18n.Current(),
 		icons:       make(map[int][]byte),
 	}
 }
@@ -107,16 +60,18 @@ func (s *TrayService) ServiceStartup(ctx context.Context, options application.Se
 	}
 	s.mu.Lock()
 	s.style = s.loadStyleLocked()
+	s.locale = i18n.Current()
 	tray := app.SystemTray.New()
 	s.tray = tray
 	s.mu.Unlock()
 
-	tray.OnClick(func() { s.togglePanelOrShow() })
-	tray.OnRightClick(func() {
-		if tray != nil {
-			tray.ShowMenu()
-		}
-	})
+	tray.OnClick(func() { s.showMain() })
+	tray.OnRightClick(func() { s.handleRightClick() })
+	if app.Event != nil {
+		app.Event.On(PreferencesChangedEventName, func(*application.CustomEvent) {
+			s.refreshLocalization()
+		})
+	}
 	s.SyncFromInstances(s.loadInstances())
 	go func() {
 		ticker := time.NewTicker(60 * time.Second)
@@ -148,16 +103,39 @@ func (s *TrayService) loadInstances() []instance.InstanceStatus {
 }
 
 func (s *TrayService) SyncFromInstances(instances []instance.InstanceStatus) {
+	locale := i18n.Current()
 	s.mu.Lock()
 	s.instancesData = append([]instance.InstanceStatus(nil), instances...)
 	style := s.loadStyleLocked()
 	s.style = style
+	s.locale = locale
+	previousPanelStyle := s.panelStyleActive
+	panelStyle := s.effectivePanelStyle(style)
+	s.panelStyleActive = panelStyle
 	tray := s.tray
 	s.mu.Unlock()
 	if tray == nil {
 		return
 	}
-	s.rebuildMenu(tray, instances)
+
+	s.menuMu.Lock()
+	if panelStyle {
+		if s.menuAttached {
+			tray.SetMenu(nil)
+			s.menuAttached = false
+		}
+	} else {
+		s.rebuildMenu(tray, instances, locale)
+		s.menuAttached = true
+	}
+	s.menuMu.Unlock()
+
+	if previousPanelStyle && !panelStyle {
+		if s.HidePanelOnly() {
+			events.Emit("tray-panel-hidden", nil)
+		}
+	}
+
 	running := 0
 	for _, item := range instances {
 		if item.State == "running" {
@@ -165,54 +143,96 @@ func (s *TrayService) SyncFromInstances(instances []instance.InstanceStatus) {
 		}
 	}
 	tray.SetIcon(s.iconFor(running))
-	labels := currentTrayLabels()
 	total := len(instances)
-	tray.SetTooltip(fmt.Sprintf("AstrBot Go · "+labels.statusFmt, running, total))
+	tray.SetTooltip("AstrBot Go · " + locale.TrayStatus(running, total))
 }
 
-func (s *TrayService) rebuildMenu(tray *application.SystemTray, instances []instance.InstanceStatus) {
-	labels := currentTrayLabels()
+func (s *TrayService) refreshLocalization() {
+	locale := i18n.Current()
+	s.mu.Lock()
+	previous := s.locale
+	tray := s.tray
+	s.mu.Unlock()
+	if tray == nil || locale == previous {
+		return
+	}
+	s.SyncTray()
+}
+
+func formatTrayDuration(locale i18n.Locale, startedAtMs *int64) string {
+	if startedAtMs == nil {
+		return ""
+	}
+	elapsed := time.Now().UnixMilli() - *startedAtMs
+	if elapsed < 0 {
+		elapsed = 0
+	}
+	minutes := elapsed / 60_000
+	if minutes < 1 {
+		return locale.TrayDurationLessMinute()
+	}
+	hours := minutes / 60
+	if hours == 0 {
+		return locale.TrayDurationMinutes(int(minutes))
+	}
+	if minutes%60 == 0 {
+		return locale.TrayDurationHours(int(hours))
+	}
+	return locale.TrayDurationHoursMinutes(int(hours), int(minutes%60))
+}
+
+func trayInstanceTitle(locale i18n.Locale, item instance.InstanceStatus) string {
+	title := fmt.Sprintf("%s · %s · :%d", item.Name, locale.InstanceState(item.State), item.Port)
+	if duration := formatTrayDuration(locale, item.StartedAtMs); duration != "" {
+		title += " · " + duration
+	}
+	return title
+}
+
+func (s *TrayService) rebuildMenu(tray *application.SystemTray, instances []instance.InstanceStatus, locale i18n.Locale) {
 	menu := application.NewMenu()
-	show := menu.Add(labels.show)
+	show := menu.Add(locale.TrayShow())
 	show.OnClick(func(*application.Context) { s.showMain() })
-	settings := menu.Add(labels.settings)
+	settings := menu.Add(locale.TraySettings())
 	settings.OnClick(func(*application.Context) { s.openMainAction(map[string]any{"kind": "settings"}) })
-	chat := menu.Add(labels.chat)
+	chat := menu.Add(locale.TrayChat())
 	chat.OnClick(func(*application.Context) { s.openChat("") })
 	menu.AddSeparator()
-	instancesMenu := menu.AddSubmenu(fmt.Sprintf(labels.instancesFmt, len(instances)))
+	instancesMenu := menu.AddSubmenu(locale.TrayInstances(len(instances)))
 	if len(instances) == 0 {
-		none := instancesMenu.Add(labels.noInstances)
+		none := instancesMenu.Add(locale.TrayNoInstances())
 		none.SetEnabled(false)
 	} else {
 		for _, item := range instances {
-			title := fmt.Sprintf("%s · %s · :%d", item.Name, labels.state(item.State), item.Port)
-			sub := instancesMenu.AddSubmenu(title)
+			sub := instancesMenu.AddSubmenu(trayInstanceTitle(locale, item))
 			id := item.ID
-			chatItem := sub.Add(labels.chat)
+			chatItem := sub.Add(locale.TrayChat())
 			chatItem.OnClick(func(*application.Context) { s.openChat(id) })
 			switch item.State {
 			case "running":
-				openItem := sub.Add(labels.openWebui)
+				openItem := sub.Add(locale.TrayOpenWebUI())
 				openItem.OnClick(func(*application.Context) { s.openMainAction(map[string]any{"kind": "instance", "instanceId": id}) })
-				restartItem := sub.Add(labels.restart)
+				restartItem := sub.Add(locale.TrayRestart())
 				restartItem.OnClick(func(*application.Context) { go s.runAction(id, true) })
 			case "stopped":
-				startItem := sub.Add(labels.start)
+				startItem := sub.Add(locale.TrayStart())
 				startItem.OnClick(func(*application.Context) { go s.runAction(id, false) })
 			default:
-				busy := sub.Add(labels.busy)
+				busy := sub.Add(locale.InstanceState(item.State))
 				busy.SetEnabled(false)
 			}
 		}
 	}
 	menu.AddSeparator()
-	quit := menu.Add(labels.quit)
+	quit := menu.Add(locale.TrayQuit())
 	quit.OnClick(func(*application.Context) { s.quit() })
 	tray.SetMenu(menu)
 }
 
 func (s *TrayService) showMain() {
+	if visible := s.HidePanelOnly(); visible {
+		events.Emit("tray-panel-hidden", nil)
+	}
 	if s.windows != nil {
 		_ = s.windows.ShowMainWindow()
 	}
@@ -262,13 +282,26 @@ func (s *TrayService) runAction(instanceID string, restart bool) {
 	}
 }
 
-func (s *TrayService) togglePanelOrShow() {
+func (s *TrayService) handleRightClick() {
+	s.mu.Lock()
+	style := s.style
+	tray := s.tray
+	s.mu.Unlock()
+	if s.effectivePanelStyle(style) {
+		s.togglePanel()
+		return
+	}
+	if tray != nil {
+		tray.ShowMenu()
+	}
+}
+
+func (s *TrayService) togglePanel() {
 	s.mu.Lock()
 	style := s.style
 	visible := s.panelVisible
 	s.mu.Unlock()
 	if !s.effectivePanelStyle(style) {
-		s.showMain()
 		return
 	}
 	if visible {
@@ -399,91 +432,20 @@ func (s *TrayService) SyncTray() {
 }
 
 func (s *TrayService) iconFor(running int) []byte {
+	key := normalizeTrayRunning(running)
 	s.mu.Lock()
-	if data, ok := s.icons[running]; ok {
+	if data, ok := s.icons[key]; ok {
 		s.mu.Unlock()
 		return data
 	}
 	s.mu.Unlock()
-	data := composeTrayIcon(running)
+	data, err := composeTrayIcon(buildassets.AppIconPNG, key)
+	if err != nil {
+		slog.Warn("Failed to compose tray icon: " + err.Error())
+		data = buildassets.AppIconPNG
+	}
 	s.mu.Lock()
-	s.icons[running] = data
+	s.icons[key] = data
 	s.mu.Unlock()
 	return data
-}
-
-var tinyGlyphs = map[rune][5]string{
-	'0': {"111", "101", "101", "101", "111"},
-	'1': {"010", "110", "010", "010", "111"},
-	'2': {"111", "001", "111", "100", "111"},
-	'3': {"111", "001", "111", "001", "111"},
-	'4': {"101", "101", "111", "001", "001"},
-	'5': {"111", "100", "111", "001", "111"},
-	'6': {"111", "100", "111", "101", "111"},
-	'7': {"111", "001", "010", "010", "010"},
-	'8': {"111", "101", "111", "101", "111"},
-	'9': {"111", "101", "111", "001", "111"},
-	'+': {"000", "010", "111", "010", "000"},
-}
-
-func composeTrayIcon(running int) []byte {
-	const size = 32
-	img := image.NewRGBA(image.Rect(0, 0, size, size))
-	base := color.RGBA{A: 255, R: 0x2f, G: 0x6f, B: 0xed}
-	badge := color.RGBA{A: 255, R: 0x00, G: 0xa8, B: 0x50}
-	white := color.RGBA{A: 255, R: 255, G: 255, B: 255}
-	for y := 0; y < size; y++ {
-		for x := 0; x < size; x++ {
-			dx, dy := x-16, y-16
-			if dx*dx+dy*dy <= 15*15 {
-				img.SetRGBA(x, y, base)
-			}
-		}
-	}
-	if running > 0 {
-		for y := 16; y < 32; y++ {
-			for x := 16; x < 32; x++ {
-				dx, dy := x-24, y-24
-				if dx*dx+dy*dy <= 8*8 {
-					img.SetRGBA(x, y, badge)
-				}
-			}
-		}
-		label := "9"
-		if running > 9 {
-			label = "+"
-		} else {
-			label = string(rune('0' + running))
-		}
-		glyph := tinyGlyphs[rune(label[0])]
-		for row, line := range glyph {
-			for col, bit := range line {
-				if bit == '1' {
-					px := 24 - 4 + col*2
-					py := 24 - 4 + row*2
-					img.SetRGBA(px, py, white)
-					img.SetRGBA(px+1, py, white)
-					img.SetRGBA(px, py+1, white)
-					img.SetRGBA(px+1, py+1, white)
-				}
-			}
-		}
-	} else {
-		for y := 9; y <= 23; y++ {
-			for x := 9; x <= 23; x++ {
-				img.SetRGBA(x, y, white)
-			}
-		}
-		for y := 12; y <= 20; y++ {
-			for x := 12; x <= 20; x++ {
-				img.SetRGBA(x, y, base)
-			}
-		}
-	}
-	var buf bytes.Buffer
-	if err := png.Encode(&buf, img); err != nil {
-		slog.Warn("Failed to encode tray icon: " + err.Error())
-		return nil
-	}
-	return buf.Bytes()
 }

@@ -1030,6 +1030,157 @@ func (l Locale) ScheduleNoNextRun() string {
 	}
 }
 
+// TrayShow is the tray menu label for showing the main window.
+func (l Locale) TrayShow() string {
+	return l.trayText(
+		"显示窗口", "Show Window", "Показать окно", "ウィンドウを表示")
+}
+
+// TrayQuit is the tray menu label for quitting the application.
+func (l Locale) TrayQuit() string {
+	return l.trayText(
+		"退出", "Quit", "Выход", "終了")
+}
+
+// TraySettings is the tray menu label for opening settings.
+func (l Locale) TraySettings() string {
+	return l.trayText(
+		"打开设置", "Open Settings", "Открыть настройки", "設定を開く")
+}
+
+// TrayChat is the tray menu label for opening chat.
+func (l Locale) TrayChat() string {
+	return l.trayText(
+		"打开聊天", "Open Chat", "Открыть чат", "チャットを開く")
+}
+
+// TrayOpenWebUI is the tray menu label for opening an instance WebUI.
+func (l Locale) TrayOpenWebUI() string {
+	return l.trayText(
+		"打开 WebUI", "Open WebUI", "Открыть WebUI", "WebUI を開く")
+}
+
+// TrayStart is the tray menu label for starting an instance.
+func (l Locale) TrayStart() string {
+	return l.trayText(
+		"启动", "Start", "Запустить", "起動")
+}
+
+// TrayRestart is the tray menu label for restarting an instance.
+func (l Locale) TrayRestart() string {
+	return l.trayText(
+		"重启", "Restart", "Перезапустить", "再起動")
+}
+
+// TrayNoInstances is the tray menu label when no instances exist.
+func (l Locale) TrayNoInstances() string {
+	return l.trayText(
+		"暂无实例", "No instances", "Нет экземпляров", "インスタンスなし")
+}
+
+// TrayInstances is the tray submenu label for the instance count.
+func (l Locale) TrayInstances(total int) string {
+	switch l {
+	case ZhCn:
+		return fmt.Sprintf("实例（%d）", total)
+	case RuRu:
+		return fmt.Sprintf("Экземпляры (%d)", total)
+	case JaJp:
+		return fmt.Sprintf("インスタンス（%d）", total)
+	default:
+		return fmt.Sprintf("Instances (%d)", total)
+	}
+}
+
+// TrayStatus is the tray tooltip status for running and total instances.
+func (l Locale) TrayStatus(running, total int) string {
+	switch l {
+	case ZhCn:
+		return fmt.Sprintf("%d 个运行中 · 共 %d 个实例", running, total)
+	case RuRu:
+		return fmt.Sprintf("Работает: %d · всего: %d", running, total)
+	case JaJp:
+		return fmt.Sprintf("%d 個実行中 · 全 %d 個", running, total)
+	default:
+		return fmt.Sprintf("%d running · %d total", running, total)
+	}
+}
+
+// InstanceState labels an instance state in the tray menu.
+func (l Locale) InstanceState(state string) string {
+	switch state {
+	case "running":
+		return l.trayText("运行中", "Running", "Работает", "実行中")
+	case "starting":
+		return l.trayText("启动中", "Starting", "Запуск", "起動中")
+	case "stopping":
+		return l.trayText("停止中", "Stopping", "Остановка", "停止中")
+	default:
+		return l.trayText("已停止", "Stopped", "Остановлен", "停止済み")
+	}
+}
+
+// TrayDurationLessMinute labels a run duration under one minute.
+func (l Locale) TrayDurationLessMinute() string {
+	return l.trayText(
+		"< 1 分", "< 1 min", "< 1 мин", "1 分未満")
+}
+
+// TrayDurationMinutes labels a run duration in minutes.
+func (l Locale) TrayDurationMinutes(minutes int) string {
+	switch l {
+	case ZhCn:
+		return fmt.Sprintf("%d 分", minutes)
+	case RuRu:
+		return fmt.Sprintf("%d мин", minutes)
+	case JaJp:
+		return fmt.Sprintf("%d 分", minutes)
+	default:
+		return fmt.Sprintf("%d min", minutes)
+	}
+}
+
+// TrayDurationHours labels a run duration in whole hours.
+func (l Locale) TrayDurationHours(hours int) string {
+	switch l {
+	case ZhCn:
+		return fmt.Sprintf("%d 小时", hours)
+	case RuRu:
+		return fmt.Sprintf("%d ч", hours)
+	case JaJp:
+		return fmt.Sprintf("%d 時間", hours)
+	default:
+		return fmt.Sprintf("%d h", hours)
+	}
+}
+
+// TrayDurationHoursMinutes labels a run duration with hours and minutes.
+func (l Locale) TrayDurationHoursMinutes(hours, minutes int) string {
+	switch l {
+	case ZhCn:
+		return fmt.Sprintf("%d 小时 %d 分", hours, minutes)
+	case RuRu:
+		return fmt.Sprintf("%d ч %d мин", hours, minutes)
+	case JaJp:
+		return fmt.Sprintf("%d 時間 %d 分", hours, minutes)
+	default:
+		return fmt.Sprintf("%d h %d min", hours, minutes)
+	}
+}
+
+func (l Locale) trayText(zh, en, ru, ja string) string {
+	switch l {
+	case ZhCn:
+		return zh
+	case RuRu:
+		return ru
+	case JaJp:
+		return ja
+	default:
+		return en
+	}
+}
+
 // localeFromTag maps an OS locale tag onto a supported locale.
 func localeFromTag(tag string) Locale {
 	normalized := strings.ToLower(strings.TrimSpace(tag))
