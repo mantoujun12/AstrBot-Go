@@ -27,6 +27,8 @@ English | [简体中文](./README_zh.md)
 
 > [!NOTE]
 > The v0.7.x series is the final release line built on the Tauri (Rust) backend. After v0.7.x, the app migrates to a Go backend using the Wails framework.
+>
+> Existing v0.7.0 installations cannot update automatically across the Wails manifest change. Manually install the [current Wails release](https://github.com/mantoujun12/AstrBot-Go/releases/latest) or [Legacy v0.7.1](https://github.com/mantoujun12/AstrBot-Go/releases/tag/v0.7.1).
 
 ## Features
 

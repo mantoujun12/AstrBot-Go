@@ -39,6 +39,12 @@ const enUS = {
     remindLater: "Remind me later",
     ignore: "Ignore this version",
     noNotes: "No release notes for this version",
+    migration: {
+      message:
+        "v0.7.0 cannot update automatically across the Wails manifest change. Manually install the current main (Wails) line or Legacy v0.7.1:",
+      main: "Current main (Wails)",
+      legacy: "Legacy v0.7.1",
+    },
   },
   trayPanel: {
     title: "AstrBot Go",

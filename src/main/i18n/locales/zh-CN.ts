@@ -36,7 +36,12 @@ const zhCN = {
     "update": "立即更新",
     "remindLater": "稍后提醒",
     "ignore": "忽略本次版本",
-    "noNotes": "此版本暂无更新说明"
+    "noNotes": "此版本暂无更新说明",
+    "migration": {
+      "message": "v0.7.0 无法跨 Wails 清单变更自动更新，请手动安装当前主线（Wails）或 Legacy v0.7.1：",
+      "main": "当前主线（Wails）",
+      "legacy": "Legacy v0.7.1"
+    }
   },
   "trayPanel": {
     "title": "AstrBot Go",

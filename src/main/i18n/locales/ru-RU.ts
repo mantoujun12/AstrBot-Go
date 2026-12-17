@@ -39,6 +39,12 @@ const ruRU = {
     remindLater: "Напомнить позже",
     ignore: "Игнорировать эту версию",
     noNotes: "Примечания к выпуску отсутствуют",
+    migration: {
+      message:
+        "v0.7.0 не может автоматически обновиться из-за смены манифеста Wails. Установите вручную текущую основную ветку (Wails) или Legacy v0.7.1:",
+      main: "Текущая основная ветка (Wails)",
+      legacy: "Legacy v0.7.1",
+    },
   },
   trayPanel: {
     title: "AstrBot Go",

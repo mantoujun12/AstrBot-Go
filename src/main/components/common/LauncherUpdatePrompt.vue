@@ -2,6 +2,7 @@
 import { computed, onBeforeUnmount, onMounted, ref } from "vue";
 import { useI18n } from "vue-i18n";
 import type { UnlistenFn } from "@tauri-apps/api/event";
+import LauncherUpdateMigrationNotice from "./LauncherUpdateMigrationNotice.vue";
 import MarkdownContent from "./MarkdownContent.vue";
 import { saveIgnoredLauncherVersion } from "../../services/config";
 import { toUserMessage } from "../../services/errors";
@@ -206,6 +207,10 @@ onBeforeUnmount(() => {
           {{ t("launcherUpdate.noNotes") }}
         </p>
 
+        <LauncherUpdateMigrationNotice
+          class="launcher-update-prompt__migration"
+        />
+
         <div
           v-if="stage === 'downloading' && progress"
           class="launcher-update-prompt__progress"
@@ -269,6 +274,12 @@ onBeforeUnmount(() => {
   margin: 0;
   color: rgba(var(--v-theme-on-surface), 0.56);
   font-size: 0.875rem;
+}
+
+.launcher-update-prompt__migration {
+  margin-top: 12px;
+  padding-top: 12px;
+  border-top: 1px solid rgba(var(--v-theme-on-surface), 0.08);
 }
 
 .launcher-update-prompt__progress {
