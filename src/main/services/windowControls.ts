@@ -1,5 +1,8 @@
 import { Window } from "@wailsio/runtime";
-import { ShowMainWindow } from "../../bindings/github.com/mantoujun12/AstrBot-Go/internal/launcher/service/windowservice.js";
+import {
+  NotifyMainWindowReady,
+  ShowMainWindow,
+} from "../../bindings/github.com/mantoujun12/AstrBot-Go/internal/launcher/service/windowservice.js";
 
 export function minimizeWindow(): Promise<void> {
   return Window.Minimise();
@@ -15,6 +18,10 @@ export function closeWindow(): Promise<void> {
 
 export function showMainWindow(): Promise<void> {
   return ShowMainWindow();
+}
+
+export function notifyMainWindowReady(): Promise<void> {
+  return NotifyMainWindowReady();
 }
 
 export function isWindowMaximized(): Promise<boolean> {

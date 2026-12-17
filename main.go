@@ -13,6 +13,7 @@ import (
 	"github.com/mantoujun12/AstrBot-Go/internal/launcher/logbus"
 	"github.com/mantoujun12/AstrBot-Go/internal/launcher/process"
 	"github.com/mantoujun12/AstrBot-Go/internal/launcher/service"
+	"github.com/mantoujun12/AstrBot-Go/internal/launcher/windowstate"
 )
 
 func init() {
@@ -36,6 +37,31 @@ const (
 	mainWindow    = "main"
 )
 
+func mainWindowOptions() service.MainWindowOptions {
+	return service.MainWindowOptions{
+		Title: "AstrBot Go",
+		// Window geometry defaults from the previous Wails/Tauri window settings.
+		Width:     1280,
+		Height:    720,
+		MinWidth:  640,
+		MinHeight: 480,
+		// The web content draws its own title bar.
+		Frameless:      true,
+		BackgroundType: application.BackgroundTypeTranslucent,
+		Windows: application.WindowsWindow{
+			// Auto selects the best translucent backdrop for the running
+			// Windows build and degrades on older releases.
+			BackdropType: application.Auto,
+			// Composition hosting lets Wails map the custom caption buttons
+			// to native HTMAXBUTTON hit testing, so Windows shows its native
+			// Snap Layouts flyout on hover instead of Win+Z's numbered menu.
+			WebView2CompositionHosting: true,
+			NonClientRegionSupport:     true,
+		},
+		URL: "/",
+	}
+}
+
 func main() {
 	logger := slog.New(logbus.NewSlogHandler(application.DefaultLogger(slog.LevelInfo).Handler()))
 	slog.SetDefault(logger)
@@ -48,7 +74,16 @@ func main() {
 	processManager.StartMonitor()
 	instanceService := service.NewInstanceService(processManager)
 	backupService := service.NewBackupService(processManager)
-	windowService := service.NewWindowService(processManager)
+	cleanup := func() {
+		lifecycle.PersistActiveInstances(processManager)
+		processManager.Shutdown()
+		instanceService.ShutdownWebuiProxy()
+	}
+	windowService := service.NewWindowService(processManager, service.WindowServiceOptions{
+		Store:      windowstate.NewStore(),
+		Cleanup:    cleanup,
+		MainWindow: mainWindowOptions(),
+	})
 	chatService := service.NewChatService(processManager)
 	trayService := service.NewTrayService(processManager, instanceService, windowService)
 	appService := service.NewAppService(processManager)
@@ -56,8 +91,7 @@ func main() {
 	var app *application.App
 	app = application.New(application.Options{
 		OnShutdown: func() {
-			processManager.Shutdown()
-			instanceService.ShutdownWebuiProxy()
+			_ = windowService.ServiceShutdown()
 		},
 		Name:        "AstrBot Go",
 		Description: "Desktop launcher for AstrBot",
@@ -94,39 +128,14 @@ func main() {
 			OnSecondInstanceLaunch: func(application.SecondInstanceData) {
 				// Matches the previous single-instance behaviour: activating
 				// a second launch presents the existing main window.
-				if window, ok := app.Window.GetByName(mainWindow); ok {
-					window.Show()
-					window.UnMinimise()
-					window.Focus()
+				if err := windowService.ShowMainWindow(); err != nil {
+					slog.Warn("Failed to show the main window for a second launch: " + err.Error())
 				}
 			},
 		},
 	})
 
-	app.Window.NewWithOptions(application.WebviewWindowOptions{
-		Name:  mainWindow,
-		Title: "AstrBot Go",
-		// Window geometry from the previous Wails/Tauri window settings.
-		Width:     1280,
-		Height:    720,
-		MinWidth:  640,
-		MinHeight: 480,
-		// The web content draws its own title bar.
-		Frameless:      true,
-		BackgroundType: application.BackgroundTypeTranslucent,
-		Windows: application.WindowsWindow{
-			// Auto selects the best translucent backdrop for the running
-			// Windows build and degrades on older releases.
-			BackdropType: application.Auto,
-			// Composition hosting lets Wails map the custom caption buttons
-			// to native HTMAXBUTTON hit testing, so Windows shows its native
-			// Snap Layouts flyout on hover instead of Win+Z's numbered menu.
-			WebView2CompositionHosting: true,
-			NonClientRegionSupport:     true,
-		},
-		URL: "/",
-	})
-
+	lifecycle.RestoreInstances(app.Context(), processManager)
 	if err := app.Run(); err != nil {
 		log.Fatal(err)
 	}

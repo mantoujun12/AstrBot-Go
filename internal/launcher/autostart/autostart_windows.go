@@ -34,7 +34,7 @@ func windowsSet(exe string) error {
 		return apperr.Io(err.Error())
 	}
 	defer key.Close()
-	if err := key.SetStringValue(appName, `"`+exe+`"`); err != nil {
+	if err := key.SetStringValue(appName, `"`+exe+`" `+autostartArg); err != nil {
 		return apperr.Io(err.Error())
 	}
 	return nil

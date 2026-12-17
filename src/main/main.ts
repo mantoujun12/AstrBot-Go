@@ -17,22 +17,15 @@ import { PurpleThemeDark } from "./theme/DarkTheme";
 import { router } from "./router";
 import { applyThemeColors, readStoredThemeColors } from "./theme/customColors";
 import { readCachedTheme } from "./utils/themeCache";
-import { showMainWindow } from "./services/windowControls";
-
-type DesktopPlatform = "macos" | "windows" | "web";
-
-// Outside the Tauri webview there is no native window material, so the page
-// keeps its opaque styling. Inside Tauri the UA picks the native platform.
-function detectPlatform(): DesktopPlatform {
-  if (!("__TAURI_INTERNALS__" in window)) return "web";
-  if (/Macintosh|Mac OS X/.test(navigator.userAgent)) return "macos";
-  if (/Windows/.test(navigator.userAgent)) return "windows";
-  return "web";
-}
+import { notifyMainWindowReady } from "./services/windowControls";
+import {
+  applyDesktopPlatformAttributes,
+  detectDesktopPlatform,
+} from "./services/platform";
 
 // Set synchronously before createApp so the first paint already has the
-// platform effects applied.
-document.documentElement.dataset.platform = detectPlatform();
+// platform effects and desktop platform attributes applied.
+applyDesktopPlatformAttributes(detectDesktopPlatform());
 
 document.documentElement.lang = initialLocale;
 
@@ -94,8 +87,8 @@ async function revealMainWindowAfterFirstPaint(): Promise<void> {
   });
 
   try {
-    await showMainWindow();
+    await notifyMainWindowReady();
   } catch (error: unknown) {
-    console.error("显示主窗口失败：", error);
+    console.error("通知主窗口就绪失败：", error);
   }
 }

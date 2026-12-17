@@ -10,7 +10,13 @@ import (
 	"github.com/mantoujun12/AstrBot-Go/internal/launcher/apperr"
 )
 
-const appName = "AstrBot Go"
+const (
+	appName      = "AstrBot Go"
+	autostartArg = "--autostart"
+	linuxDesktop = "astrbot-go.desktop"
+	darwinPlist  = "com.github.mantoujun12.astrbot-go.plist"
+	launchdLabel = "com.github.mantoujun12.astrbot-go"
+)
 
 func executablePath() (string, error) {
 	exe, err := os.Executable()
@@ -66,7 +72,7 @@ func linuxDesktopPath() string {
 		home, _ := os.UserHomeDir()
 		dir = filepath.Join(home, ".config")
 	}
-	return filepath.Join(dir, "autostart", "astrbot-go.desktop")
+	return filepath.Join(dir, "autostart", linuxDesktop)
 }
 
 func linuxEnabled() (bool, error) {
@@ -85,7 +91,8 @@ func linuxSet(exe string) error {
 	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
 		return apperr.Io(err.Error())
 	}
-	content := "[Desktop Entry]\nType=Application\nName=" + appName + "\nExec=\"" + strings.ReplaceAll(exe, "\"", "\\\"") + "\"\nX-GNOME-Autostart-enabled=true\n"
+	quoted := strings.NewReplacer("\\", "\\\\", "\"", "\\\"").Replace(exe)
+	content := "[Desktop Entry]\nType=Application\nName=" + appName + "\nExec=\"" + quoted + "\" " + autostartArg + "\nX-GNOME-Autostart-enabled=true\n"
 	if err := os.WriteFile(path, []byte(content), 0o644); err != nil {
 		return apperr.Io(err.Error())
 	}
@@ -104,7 +111,7 @@ func darwinPlistPath() string {
 	if err != nil {
 		return filepath.Join(os.TempDir(), "astrbot-go.plist")
 	}
-	return filepath.Join(home, "Library", "LaunchAgents", "com.github.mantoujun12.astrbot-go.plist")
+	return filepath.Join(home, "Library", "LaunchAgents", darwinPlist)
 }
 
 func darwinEnabled() (bool, error) {
@@ -123,11 +130,12 @@ func darwinSet(exe string) error {
 	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
 		return apperr.Io(err.Error())
 	}
+	escaped := strings.NewReplacer("&", "&amp;", "<", "&lt;", ">", "&gt;").Replace(exe)
 	plist := `<?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0"><dict>
-<key>Label</key><string>com.github.mantoujun12.astrbot-go</string>
-<key>ProgramArguments</key><array><string>` + exe + `</string></array>
+<key>Label</key><string>` + launchdLabel + `</string>
+<key>ProgramArguments</key><array><string>` + escaped + `</string><string>` + autostartArg + `</string></array>
 <key>RunAtLoad</key><true/>
 </dict></plist>
 `
