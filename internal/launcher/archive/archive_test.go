@@ -294,13 +294,12 @@ func TestValidateZipRejectsTruncatedArchive(t *testing.T) {
 	}
 }
 
-func TestSafeJoinRejectsDotSegmentsAndPrefixCollisions(t *testing.T) {
-	root := filepath.Join(t.TempDir(), "dest")
-	if _, err := safeJoin(root, "data/file.txt"); err != nil {
+func TestValidateArchiveRelPathRejectsDotSegments(t *testing.T) {
+	if _, err := validateArchiveRelPath("data/file.txt"); err != nil {
 		t.Fatalf("safe path rejected: %v", err)
 	}
 	for _, rel := range []string{"../escape.txt", "data/../escape.txt", "data/./file", "./data/file", "data//file"} {
-		if _, err := safeJoin(root, rel); err == nil {
+		if _, err := validateArchiveRelPath(rel); err == nil {
 			t.Errorf("unsafe relative path accepted: %q", rel)
 		}
 	}

@@ -29,6 +29,8 @@ import (
 	"github.com/mantoujun12/AstrBot-Go/internal/launcher/config"
 	"github.com/mantoujun12/AstrBot-Go/internal/launcher/desktop"
 	"github.com/mantoujun12/AstrBot-Go/internal/launcher/instance"
+	launcherNet "github.com/mantoujun12/AstrBot-Go/internal/launcher/net"
+	"github.com/mantoujun12/AstrBot-Go/internal/launcher/network"
 	"github.com/mantoujun12/AstrBot-Go/internal/launcher/process"
 	"github.com/mantoujun12/AstrBot-Go/internal/launcher/secrets"
 )
@@ -203,25 +205,44 @@ func endpointFor(manager *process.ProcessManager, instanceID string) (instanceEn
 	}, nil
 }
 
-func buildClient(host string) *http.Client {
-	transport := &http.Transport{}
-	if isLoopbackHost(host) {
-		transport.Proxy = nil
-		transport.DialContext = (&net.Dialer{Timeout: listTimeout}).DialContext
-	} else {
-		transport.Proxy = http.ProxyFromEnvironment
-		transport.DialContext = (&net.Dialer{Timeout: listTimeout}).DialContext
+func dashboardRedirectPolicy(req *http.Request, via []*http.Request) error {
+	if len(via) > maxRedirects {
+		return http.ErrUseLastResponse
 	}
-	return &http.Client{Transport: transport, CheckRedirect: func(req *http.Request, via []*http.Request) error {
-		if len(via) > maxRedirects {
-			return http.ErrUseLastResponse
+	origin := via[0].URL
+	if req.URL.Scheme != origin.Scheme || req.URL.Host != origin.Host {
+		return http.ErrUseLastResponse
+	}
+	return nil
+}
+
+func newDashboardClient(host string, cfg *config.AppConfig) (*http.Client, error) {
+	var built *launcherNet.Client
+	var err error
+	if isLoopbackHost(host) {
+		built, err = launcherNet.BuildDownloadClientWithProxy(nil)
+	} else {
+		if cfg == nil {
+			return nil, networkError("Dashboard request failed")
 		}
-		origin := via[0].URL
-		if req.URL.Scheme != origin.Scheme || req.URL.Host != origin.Host {
-			return http.ErrUseLastResponse
-		}
-		return nil
-	}}
+		built, err = network.BuildDownloadClientFromConfig(cfg)
+	}
+	if err != nil {
+		return nil, err
+	}
+	built.HTTP.CheckRedirect = dashboardRedirectPolicy
+	return built.HTTP, nil
+}
+
+func buildClient(host string) (*http.Client, error) {
+	if isLoopbackHost(host) {
+		return newDashboardClient(host, nil)
+	}
+	cfg, err := config.LoadConfig()
+	if err != nil {
+		return nil, err
+	}
+	return newDashboardClient(host, &cfg)
 }
 
 func (a *AuthState) resolve(manager *process.ProcessManager, instanceID string) (instanceEndpoint, *dashboardSession, error) {
@@ -331,7 +352,11 @@ func credentialPost(endpoint instanceEndpoint, path string, secret *string, body
 	if secret != nil {
 		req.Header.Set(desktop.DesktopSessionHeader, *secret)
 	}
-	resp, err := buildClient(endpoint.host).Do(req)
+	client, err := buildClient(endpoint.host)
+	if err != nil {
+		return 0, nil, networkError("Dashboard request failed")
+	}
+	resp, err := client.Do(req)
 	if err != nil {
 		return 0, nil, networkError("AstrBot dashboard is unreachable")
 	}
@@ -420,7 +445,11 @@ func authorizedDo(session *dashboardSession, endpoint instanceEndpoint, build fu
 	if err != nil {
 		return nil, networkError("Dashboard request failed")
 	}
-	resp, err := buildClient(endpoint.host).Do(req)
+	client, err := buildClient(endpoint.host)
+	if err != nil {
+		return nil, networkError("Dashboard request failed")
+	}
+	resp, err := client.Do(req)
 	if err != nil {
 		return nil, networkError("AstrBot dashboard is unreachable")
 	}
@@ -438,7 +467,11 @@ func authorizedDo(session *dashboardSession, endpoint instanceEndpoint, build fu
 	if err != nil {
 		return nil, networkError("Dashboard request failed")
 	}
-	resp, err = buildClient(endpoint.host).Do(req)
+	client, err = buildClient(endpoint.host)
+	if err != nil {
+		return nil, networkError("Dashboard request failed")
+	}
+	resp, err = client.Do(req)
 	if err != nil {
 		return nil, networkError("AstrBot dashboard is unreachable")
 	}

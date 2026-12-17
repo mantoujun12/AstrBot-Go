@@ -1,11 +1,15 @@
 package dashboard
 
 import (
+	"errors"
 	"io"
 	"mime"
 	"mime/multipart"
+	"net/http"
 	"strings"
 	"testing"
+
+	"github.com/mantoujun12/AstrBot-Go/internal/launcher/config"
 )
 
 func TestProxyTargetValidation(t *testing.T) {
@@ -82,6 +86,73 @@ func TestNormalizeHostAndLoopback(t *testing.T) {
 	}
 	if !isLoopbackHost("127.0.0.1") || !isLoopbackHost("::1") || isLoopbackHost("192.168.1.2") {
 		t.Error("loopback detection mismatch")
+	}
+}
+
+func TestDashboardClientUsesConfigProxyForRemoteAndDirectForLoopback(t *testing.T) {
+	cfg := config.DefaultAppConfig()
+	cfg.ProxyURL = "http://proxy.example:8080"
+
+	remote, err := newDashboardClient("dashboard.example.com", &cfg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	remoteReq, err := http.NewRequest(http.MethodGet, "https://dashboard.example.com:6185/api/v1/chat", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	remoteTransport, ok := remote.Transport.(*http.Transport)
+	if !ok {
+		t.Fatalf("remote transport = %T, want *http.Transport", remote.Transport)
+	}
+	proxyURL, err := remoteTransport.Proxy(remoteReq)
+	if err != nil || proxyURL == nil || proxyURL.String() != "http://proxy.example:8080" {
+		t.Fatalf("remote proxy = %v, err = %v; want configured proxy", proxyURL, err)
+	}
+
+	loopback, err := newDashboardClient("127.0.0.1", &cfg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	loopbackReq, err := http.NewRequest(http.MethodGet, "http://127.0.0.1:6185/api/v1/chat", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	loopbackTransport, ok := loopback.Transport.(*http.Transport)
+	if !ok {
+		t.Fatalf("loopback transport = %T, want *http.Transport", loopback.Transport)
+	}
+	proxyURL, err = loopbackTransport.Proxy(loopbackReq)
+	if err != nil || proxyURL != nil {
+		t.Fatalf("loopback proxy = %v, err = %v; want direct", proxyURL, err)
+	}
+}
+
+func TestDashboardRedirectPolicyStaysOnSameOrigin(t *testing.T) {
+	origin, err := http.NewRequest(http.MethodGet, "https://dashboard.example:6185/api/v1/chat", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	sameOrigin, err := http.NewRequest(http.MethodGet, "https://dashboard.example:6185/api/v1/chat/next", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := dashboardRedirectPolicy(sameOrigin, []*http.Request{origin}); err != nil {
+		t.Errorf("same-origin redirect rejected: %v", err)
+	}
+	crossOrigin, err := http.NewRequest(http.MethodGet, "https://evil.example/api/v1/chat", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := dashboardRedirectPolicy(crossOrigin, []*http.Request{origin}); !errors.Is(err, http.ErrUseLastResponse) {
+		t.Errorf("cross-origin redirect = %v, want ErrUseLastResponse", err)
+	}
+	via := make([]*http.Request, maxRedirects+1)
+	for index := range via {
+		via[index] = origin
+	}
+	if err := dashboardRedirectPolicy(sameOrigin, via); !errors.Is(err, http.ErrUseLastResponse) {
+		t.Errorf("over-budget redirect = %v, want ErrUseLastResponse", err)
 	}
 }
 

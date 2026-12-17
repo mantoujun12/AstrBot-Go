@@ -709,9 +709,14 @@ func (s *InstanceService) GetWebuiProxyUrl(instanceID string) (string, error) {
 	return s.webuiProxy.Ensure(instanceID, host, port)
 }
 
-// ShutdownWebuiProxy stops all embedded WebUI proxies during app shutdown.
-func (s *InstanceService) ShutdownWebuiProxy() {
+func (s *InstanceService) shutdownWebuiProxy() {
 	if s.webuiProxy != nil {
 		s.webuiProxy.Shutdown()
 	}
+}
+
+// ServiceShutdown stops all embedded WebUI proxies during app shutdown.
+func (s *InstanceService) ServiceShutdown() error {
+	s.shutdownWebuiProxy()
+	return nil
 }

@@ -39,13 +39,16 @@ type AppService struct {
 }
 
 // NewAppService creates the app service backed by the shared process
-// manager.
-func NewAppService(manager *process.ProcessManager) *AppService {
-	return &AppService{process: manager}
+// manager. When a tray service is supplied it receives runtime snapshots.
+func NewAppService(manager *process.ProcessManager, tray ...*TrayService) *AppService {
+	service := &AppService{process: manager}
+	if len(tray) > 0 && tray[0] != nil {
+		service.setSnapshotListener(tray[0].syncFromInstances)
+	}
+	return service
 }
 
-// SetSnapshotListener registers a callback invoked for every runtime snapshot.
-func (s *AppService) SetSnapshotListener(listener func([]instance.InstanceStatus)) {
+func (s *AppService) setSnapshotListener(listener func([]instance.InstanceStatus)) {
 	s.snapshotListener = listener
 }
 

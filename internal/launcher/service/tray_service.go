@@ -4,11 +4,13 @@ import (
 	"context"
 	"fmt"
 	"log/slog"
+	"math"
 	"runtime"
 	"sync"
 	"time"
 
 	"github.com/wailsapp/wails/v3/pkg/application"
+	wailsevents "github.com/wailsapp/wails/v3/pkg/events"
 
 	buildassets "github.com/mantoujun12/AstrBot-Go/build"
 	"github.com/mantoujun12/AstrBot-Go/internal/launcher/config"
@@ -18,7 +20,146 @@ import (
 	"github.com/mantoujun12/AstrBot-Go/internal/launcher/process"
 )
 
-const trayPanelWindowName = "tray-panel"
+const (
+	trayPanelWindowName = "tray-panel"
+	// trayPanelWidth includes the transparent frame padding around the card.
+	trayPanelWidth         = 372
+	trayPanelMinHeight     = 160
+	trayPanelMaxHeight     = 600
+	trayPanelDefaultHeight = 320
+	trayPanelGap           = 8
+	trayPanelMargin        = 8
+	trayPanelReopenGuard   = 300 * time.Millisecond
+)
+
+// Test seams for the tray panel height record.
+var (
+	loadTrayConfig        = config.LoadConfig
+	saveTrayPanelHeightFn = persistTrayPanelHeightConfig
+)
+
+func persistTrayPanelHeightConfig(height float64) error {
+	return config.WithConfigMut(func(cfg *config.AppConfig) error {
+		value := height
+		cfg.TrayPanelHeight = &value
+		return nil
+	})
+}
+
+func normalizeTrayPanelHeight(height float64) (int, bool) {
+	if math.IsNaN(height) || math.IsInf(height, 0) {
+		return 0, false
+	}
+	clamped := math.Min(math.Max(height, trayPanelMinHeight), trayPanelMaxHeight)
+	return int(math.Round(clamped)), true
+}
+
+func trayPanelHeightOrDefault(height float64) int {
+	rounded, ok := normalizeTrayPanelHeight(height)
+	if !ok {
+		return trayPanelDefaultHeight
+	}
+	return rounded
+}
+
+type trayPanelEdge int
+
+const (
+	trayPanelEdgeTop trayPanelEdge = iota
+	trayPanelEdgeBottom
+	trayPanelEdgeLeft
+	trayPanelEdgeRight
+)
+
+// traySessionAnchor freezes the panel placement captured when the panel opens,
+// so a later height report cannot follow a tray icon or work area that moved
+// during the same visible session.
+type traySessionAnchor struct {
+	edge   trayPanelEdge
+	x      int
+	y      int
+	width  int
+	height int
+	work   application.Rect
+}
+
+func newTraySessionAnchor(x, y, width, height int, work application.Rect) traySessionAnchor {
+	top := y - work.Y
+	bottom := work.Y + work.Height - (y + height)
+	left := x - work.X
+	right := work.X + work.Width - (x + width)
+	edge := trayPanelEdgeTop
+	nearest := top
+	if bottom < nearest {
+		nearest = bottom
+		edge = trayPanelEdgeBottom
+	}
+	if left < nearest {
+		nearest = left
+		edge = trayPanelEdgeLeft
+	}
+	if right < nearest {
+		edge = trayPanelEdgeRight
+	}
+	return traySessionAnchor{
+		edge:   edge,
+		x:      x,
+		y:      y,
+		width:  width,
+		height: height,
+		work:   work,
+	}
+}
+
+func (a traySessionAnchor) positionForHeight(height int) (int, int) {
+	x := a.x
+	y := a.y
+	switch a.edge {
+	case trayPanelEdgeBottom:
+		y = a.y + a.height - height
+	case trayPanelEdgeLeft, trayPanelEdgeRight:
+		y = a.y + (a.height-height)/2
+	}
+	if a.work.Width > 0 && a.work.Height > 0 {
+		margin := trayPanelMargin
+		minX := a.work.X + margin
+		maxX := a.work.X + a.work.Width - a.width - margin
+		if maxX < minX {
+			maxX = minX
+		}
+		if x < minX {
+			x = minX
+		}
+		if x > maxX {
+			x = maxX
+		}
+		minY := a.work.Y + margin
+		maxY := a.work.Y + a.work.Height - height - margin
+		if maxY < minY {
+			maxY = minY
+		}
+		if y < minY {
+			y = minY
+		}
+		if y > maxY {
+			y = maxY
+		}
+	}
+	return x, y
+}
+
+func captureTraySessionAnchor(panel application.Window, height int) *traySessionAnchor {
+	if panel == nil {
+		return nil
+	}
+	x, y := panel.Position()
+	screen, err := panel.GetScreen()
+	if err != nil || screen == nil {
+		return nil
+	}
+	anchor := newTraySessionAnchor(x, y, trayPanelWidth, height, screen.WorkArea)
+	return &anchor
+}
 
 // TrayService owns the native tray icon/menu and the tray panel window.
 type TrayService struct {
@@ -26,20 +167,22 @@ type TrayService struct {
 	instances *InstanceService
 	windows   *WindowService
 
-	mu               sync.Mutex
-	menuMu           sync.Mutex
-	tray             *application.SystemTray
-	panel            application.Window
-	panelVisible     bool
-	panelReady       bool
-	pendingShow      bool
-	panelHeight      float64
-	instancesData    []instance.InstanceStatus
-	style            config.TrayStyle
-	panelStyleActive bool
-	menuAttached     bool
-	locale           i18n.Locale
-	icons            map[int][]byte
+	mu                sync.Mutex
+	menuMu            sync.Mutex
+	tray              *application.SystemTray
+	panel             application.Window
+	panelVisible      bool
+	panelReady        bool
+	pendingShow       bool
+	panelHeight       int
+	panelHeightLoaded bool
+	sessionAnchor     *traySessionAnchor
+	lastBlurHide      time.Time
+	style             config.TrayStyle
+	panelStyleActive  bool
+	menuAttached      bool
+	locale            i18n.Locale
+	icons             map[int][]byte
 }
 
 func NewTrayService(pm *process.ProcessManager, instances *InstanceService, windows *WindowService) *TrayService {
@@ -47,7 +190,7 @@ func NewTrayService(pm *process.ProcessManager, instances *InstanceService, wind
 		process:     pm,
 		instances:   instances,
 		windows:     windows,
-		panelHeight: 360,
+		panelHeight: trayPanelDefaultHeight,
 		locale:      i18n.Current(),
 		icons:       make(map[int][]byte),
 	}
@@ -60,6 +203,8 @@ func (s *TrayService) ServiceStartup(ctx context.Context, options application.Se
 	}
 	s.mu.Lock()
 	s.style = s.loadStyleLocked()
+	s.restorePanelHeightLocked()
+	s.panelHeightLoaded = true
 	s.locale = i18n.Current()
 	tray := app.SystemTray.New()
 	s.tray = tray
@@ -72,15 +217,26 @@ func (s *TrayService) ServiceStartup(ctx context.Context, options application.Se
 			s.refreshLocalization()
 		})
 	}
-	s.SyncFromInstances(s.loadInstances())
+	s.syncFromInstances(s.loadInstances())
 	go func() {
 		ticker := time.NewTicker(60 * time.Second)
 		defer ticker.Stop()
 		for range ticker.C {
-			s.SyncFromInstances(s.loadInstances())
+			s.syncFromInstances(s.loadInstances())
 		}
 	}()
 	return nil
+}
+
+func (s *TrayService) restorePanelHeightLocked() {
+	if s.panelHeightLoaded {
+		return
+	}
+	cfg, err := loadTrayConfig()
+	if err != nil || cfg.TrayPanelHeight == nil {
+		return
+	}
+	s.panelHeight = trayPanelHeightOrDefault(*cfg.TrayPanelHeight)
 }
 
 func (s *TrayService) loadStyleLocked() config.TrayStyle {
@@ -102,10 +258,9 @@ func (s *TrayService) loadInstances() []instance.InstanceStatus {
 	return instance.ListInstances(s.process, &manifest)
 }
 
-func (s *TrayService) SyncFromInstances(instances []instance.InstanceStatus) {
+func (s *TrayService) syncFromInstances(instances []instance.InstanceStatus) {
 	locale := i18n.Current()
 	s.mu.Lock()
-	s.instancesData = append([]instance.InstanceStatus(nil), instances...)
 	style := s.loadStyleLocked()
 	s.style = style
 	s.locale = locale
@@ -131,7 +286,7 @@ func (s *TrayService) SyncFromInstances(instances []instance.InstanceStatus) {
 	s.menuMu.Unlock()
 
 	if previousPanelStyle && !panelStyle {
-		if s.HidePanelOnly() {
+		if s.hidePanelOnly() {
 			events.Emit("tray-panel-hidden", nil)
 		}
 	}
@@ -230,7 +385,7 @@ func (s *TrayService) rebuildMenu(tray *application.SystemTray, instances []inst
 }
 
 func (s *TrayService) showMain() {
-	if visible := s.HidePanelOnly(); visible {
+	if visible := s.hidePanelOnly(); visible {
 		events.Emit("tray-panel-hidden", nil)
 	}
 	if s.windows != nil {
@@ -253,7 +408,7 @@ func (s *TrayService) openMainAction(action map[string]any) {
 			window.Focus()
 		}
 	}
-	if panelVisible := s.HidePanelOnly(); panelVisible {
+	if panelVisible := s.hidePanelOnly(); panelVisible {
 		events.Emit("tray-panel-hidden", nil)
 	}
 }
@@ -267,7 +422,7 @@ func (s *TrayService) openChat(instanceID string) {
 		}
 		_ = s.windows.OpenChatWindow(target)
 	}
-	s.HidePanelOnly()
+	s.hidePanelOnly()
 }
 
 func (s *TrayService) runAction(instanceID string, restart bool) {
@@ -300,14 +455,23 @@ func (s *TrayService) togglePanel() {
 	s.mu.Lock()
 	style := s.style
 	visible := s.panelVisible
-	s.mu.Unlock()
 	if !s.effectivePanelStyle(style) {
+		s.mu.Unlock()
 		return
 	}
 	if visible {
-		s.HidePanelOnly()
+		s.mu.Unlock()
+		s.hidePanelOnly()
 		return
 	}
+	// A tray click blurs and hides the panel before the tray event arrives.
+	// Ignore the toggle right after that blur so the click cannot reopen it.
+	if !s.lastBlurHide.IsZero() && time.Since(s.lastBlurHide) < trayPanelReopenGuard {
+		s.lastBlurHide = time.Time{}
+		s.mu.Unlock()
+		return
+	}
+	s.mu.Unlock()
 	s.showPanel()
 }
 
@@ -319,60 +483,93 @@ func (s *TrayService) ensurePanelLocked() {
 	if app == nil {
 		return
 	}
-	height := int(s.panelHeight)
+	s.restorePanelHeightLocked()
+	s.panelHeightLoaded = true
+	height := s.panelHeight
 	window := app.Window.NewWithOptions(application.WebviewWindowOptions{
 		Name:            trayPanelWindowName,
 		Title:           "AstrBot",
-		Width:           360,
+		Width:           trayPanelWidth,
 		Height:          height,
-		MinWidth:        300,
-		MinHeight:       180,
-		MaxWidth:        420,
-		MaxHeight:       900,
+		MinWidth:        trayPanelWidth,
+		MaxWidth:        trayPanelWidth,
+		MinHeight:       trayPanelMinHeight,
+		MaxHeight:       trayPanelMaxHeight,
+		DisableResize:   true,
 		Frameless:       true,
 		AlwaysOnTop:     true,
 		Hidden:          true,
 		HideOnFocusLost: true,
 		InitialPosition: application.WindowCentered,
-		URL:             "/#/tray-panel",
+		URL:             "/tray-panel.html",
+	})
+	window.OnWindowEvent(wailsevents.Common.WindowLostFocus, func(*application.WindowEvent) {
+		s.handlePanelBlur()
 	})
 	s.panel = window
 }
 
+func (s *TrayService) handlePanelBlur() {
+	s.mu.Lock()
+	if !s.panelVisible {
+		s.mu.Unlock()
+		return
+	}
+	panel := s.panel
+	s.panelVisible = false
+	s.sessionAnchor = nil
+	s.pendingShow = false
+	s.lastBlurHide = time.Now()
+	s.mu.Unlock()
+	if panel != nil {
+		panel.Hide()
+	}
+}
+
 func (s *TrayService) showPanel() {
 	s.mu.Lock()
+	if !s.effectivePanelStyle(s.style) {
+		s.mu.Unlock()
+		return
+	}
 	s.ensurePanelLocked()
 	panel := s.panel
 	tray := s.tray
 	ready := s.panelReady
+	if panel == nil {
+		s.mu.Unlock()
+		return
+	}
 	if !ready {
 		s.pendingShow = true
 		s.mu.Unlock()
 		return
 	}
-	height := int(s.panelHeight)
+	height := s.panelHeight
 	s.mu.Unlock()
-	if panel == nil {
-		return
-	}
-	panel.SetSize(360, height)
+	panel.SetSize(trayPanelWidth, height)
 	if tray != nil {
-		if err := tray.PositionWindow(panel, 8); err != nil {
+		if err := tray.PositionWindow(panel, trayPanelGap); err != nil {
 			slog.Warn("Failed to position tray panel: " + err.Error())
 		}
 	}
-	panel.Show()
-	panel.Focus()
+	anchor := captureTraySessionAnchor(panel, height)
 	s.mu.Lock()
 	s.panelVisible = true
+	s.sessionAnchor = anchor
 	s.mu.Unlock()
+	panel.Show()
+	panel.Focus()
+	events.Emit("tray-panel-shown", nil)
 }
 
-func (s *TrayService) HidePanelOnly() bool {
+func (s *TrayService) hidePanelOnly() bool {
 	s.mu.Lock()
 	panel := s.panel
 	wasVisible := s.panelVisible
 	s.panelVisible = false
+	s.sessionAnchor = nil
+	s.pendingShow = false
 	s.mu.Unlock()
 	if panel != nil {
 		panel.Hide()
@@ -380,31 +577,41 @@ func (s *TrayService) HidePanelOnly() bool {
 	return wasVisible
 }
 
+func persistTrayPanelHeight(height float64) {
+	if err := saveTrayPanelHeightFn(height); err != nil {
+		slog.Warn("Failed to persist the tray panel height: " + err.Error())
+	}
+}
+
 // SetTrayPanelHeight resizes the tray panel and repositions it beside the tray.
 func (s *TrayService) SetTrayPanelHeight(height float64) {
-	if height < 120 {
-		height = 120
-	}
-	if height > 1200 {
-		height = 1200
+	rounded, ok := normalizeTrayPanelHeight(height)
+	if !ok {
+		return
 	}
 	s.mu.Lock()
-	s.panelHeight = height
+	previous := s.panelHeight
+	s.panelHeight = rounded
 	panel := s.panel
 	visible := s.panelVisible
-	tray := s.tray
+	anchor := s.sessionAnchor
 	s.mu.Unlock()
-	if panel != nil {
-		panel.SetSize(360, int(height))
-		if visible && tray != nil {
-			_ = tray.PositionWindow(panel, 8)
-		}
+	if rounded != previous {
+		persistTrayPanelHeight(float64(rounded))
+	}
+	if panel == nil || !visible {
+		return
+	}
+	panel.SetSize(trayPanelWidth, rounded)
+	if anchor != nil {
+		x, y := anchor.positionForHeight(rounded)
+		panel.SetPosition(x, y)
 	}
 }
 
 // HideTrayPanel hides the tray panel without showing the main window.
 func (s *TrayService) HideTrayPanel() {
-	s.HidePanelOnly()
+	s.hidePanelOnly()
 }
 
 // NotifyTrayPanelReady marks the panel page ready and replays a queued toggle.
@@ -413,10 +620,15 @@ func (s *TrayService) NotifyTrayPanelReady() {
 	s.panelReady = true
 	pending := s.pendingShow
 	s.pendingShow = false
+	panel := s.panel
+	visible := s.panelVisible
+	if pending {
+		s.lastBlurHide = time.Time{}
+	}
 	s.mu.Unlock()
 	if pending {
 		s.showPanel()
-	} else if panel := s.panel; panel != nil && s.panelVisible {
+	} else if panel != nil && visible {
 		events.Emit("tray-panel-shown", nil)
 	}
 }
@@ -428,7 +640,7 @@ func (s *TrayService) SendTrayPanelAction(action map[string]any) {
 
 // SyncTray refreshes tray icon/menu/tooltip from current config and instances.
 func (s *TrayService) SyncTray() {
-	s.SyncFromInstances(s.loadInstances())
+	s.syncFromInstances(s.loadInstances())
 }
 
 func (s *TrayService) iconFor(running int) []byte {

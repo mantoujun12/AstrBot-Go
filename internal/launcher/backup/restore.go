@@ -185,7 +185,7 @@ func RestoreBackup(backupPath string) error {
 // recorded instance, rolling back the swap if the manifest update fails.
 func RestoreBackupWithInput(backupPath string, metadata Metadata) error {
 	instanceID := metadata.InstanceID
-	if err := validateInstanceIDLocal(instanceID); err != nil {
+	if err := paths.ValidateInstanceID(instanceID); err != nil {
 		return err
 	}
 	manifest, err := config.LoadManifest()
@@ -261,7 +261,7 @@ func RestoreBackupWithInput(backupPath string, metadata Metadata) error {
 // RestoreDataToInstance replaces the data directory of an instance from a
 // backup without changing its recorded version.
 func RestoreDataToInstance(backupPath, instanceID string) error {
-	if err := validateInstanceIDLocal(instanceID); err != nil {
+	if err := paths.ValidateInstanceID(instanceID); err != nil {
 		return err
 	}
 	resolved, err := ResolveBackupPath(backupPath, true)

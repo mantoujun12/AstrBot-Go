@@ -72,8 +72,6 @@ async function revealMainWindowAfterFirstPaint(): Promise<void> {
   const hash = window.location.hash;
   if (hash.startsWith("#/chat")) {
     label = "chat";
-  } else if (hash.startsWith("#/tray-panel")) {
-    label = "tray-panel";
   }
   if (label !== "main") {
     return;

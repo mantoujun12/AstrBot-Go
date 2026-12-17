@@ -9,7 +9,6 @@
 *.json text
 *.jsx text
 *.md text
-*.rs text
 *.scss text
 *.toml text
 *.ts text
@@ -27,7 +26,6 @@
 # Generated and local directories
 dist/** export-ignore
 node_modules/** export-ignore
-src-tauri/target/** export-ignore
 
 # Binary files
 *.ico binary

@@ -77,7 +77,6 @@ func main() {
 	cleanup := func() {
 		lifecycle.PersistActiveInstances(processManager)
 		processManager.Shutdown()
-		instanceService.ShutdownWebuiProxy()
 	}
 	windowService := service.NewWindowService(processManager, service.WindowServiceOptions{
 		Store:      windowstate.NewStore(),
@@ -86,8 +85,7 @@ func main() {
 	})
 	chatService := service.NewChatService(processManager)
 	trayService := service.NewTrayService(processManager, instanceService, windowService)
-	appService := service.NewAppService(processManager)
-	appService.SetSnapshotListener(trayService.SyncFromInstances)
+	appService := service.NewAppService(processManager, trayService)
 	var app *application.App
 	app = application.New(application.Options{
 		OnShutdown: func() {

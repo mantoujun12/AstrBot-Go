@@ -166,22 +166,9 @@ func validateArchiveRelPath(rel string) (string, error) {
 	return native, nil
 }
 
-func safeJoin(dest, rel string) (string, error) {
-	clean, err := validateArchiveRelPath(rel)
-	if err != nil {
-		return "", err
-	}
-	base, err := filepath.Abs(dest)
-	if err != nil {
-		return "", archiveError(err)
-	}
-	return filepath.Join(base, clean), nil
-}
-
 type pendingLink struct {
-	path     string
-	target   string
-	relative string
+	path   string
+	target string
 }
 
 func validateLinkTarget(target string) error {
