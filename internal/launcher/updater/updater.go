@@ -45,7 +45,7 @@ import (
 )
 
 // Version is the launcher version compared against update manifests.
-var Version = "0.7.0"
+var Version = "1.0.0"
 
 // EmbeddedPublicKey may be set via -ldflags to an ed25519 public key (raw
 // base64 or PEM). ASTRBOT_UPDATER_PUBLIC_KEY and <data>/updater.pub override it.

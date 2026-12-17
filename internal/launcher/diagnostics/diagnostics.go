@@ -76,7 +76,7 @@ func infoJSON() ([]byte, error) {
 		Generated  string                       `json:"generated_at"`
 		Components component.ComponentsSnapshot `json:"components"`
 	}{
-		AppVersion: "0.7.0",
+		AppVersion: "1.0.0",
 		OS:         runtime.GOOS,
 		Arch:       runtime.GOARCH,
 		Generated:  time.Now().Format(time.RFC3339),
