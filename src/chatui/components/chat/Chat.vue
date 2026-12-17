@@ -1985,6 +1985,7 @@ async function stopCurrentSession() {
   flex: 1 1 auto;
   align-self: stretch;
   min-width: 0;
+  --wails-non-client-region: caption;
 }
 
 .chat-sidebar-brand-title {
@@ -1996,6 +1997,7 @@ async function stopCurrentSession() {
   gap: 6px;
   color: rgb(var(--v-theme-on-surface));
   line-height: 1.05;
+  --wails-non-client-region: caption;
 }
 
 .chat-sidebar-brand-logo {

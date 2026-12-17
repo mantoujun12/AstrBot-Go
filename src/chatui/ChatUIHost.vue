@@ -64,8 +64,6 @@ const {
   minimize,
   toggleMaximize,
   close,
-  cancelSnapOverlay,
-  scheduleSnapOverlay,
   runWindowAction,
 } = useWindowControls();
 
@@ -246,7 +244,11 @@ registerLocaleSwitch((preference) => {
   <div class="chatui-host" :class="{ 'is-dark': theme.global.current.value.dark }">
     <!-- Native title-bar drag surface. No decorum script is registered for this
          window, so this is the only drag region in the page. -->
-    <div class="chatui-titlebar-drag" style="--wails-draggable: drag" aria-hidden="true" />
+    <div
+      class="chatui-titlebar-drag"
+      :style="{ '--wails-draggable': 'drag', left: `max(${sidebarWidth}px, 48px)` }"
+      aria-hidden="true"
+    />
     <div
       v-if="chatHeader.title"
       class="chatui-titlebar-title"
@@ -280,7 +282,7 @@ registerLocaleSwitch((preference) => {
       >
         <button
           id="decorum-tb-minimize"
-          class="chatui-window-controls__btn"
+          class="chatui-window-controls__btn chatui-window-controls__btn--minimize"
           type="button"
           :aria-label="t('shell.titleBar.minimize')"
           @click="minimize"
@@ -291,7 +293,7 @@ registerLocaleSwitch((preference) => {
         </button>
         <button
           id="decorum-tb-maximize"
-          class="chatui-window-controls__btn"
+          class="chatui-window-controls__btn chatui-window-controls__btn--maximize"
           type="button"
           :aria-label="
             isMaximized
@@ -299,8 +301,6 @@ registerLocaleSwitch((preference) => {
               : t('shell.titleBar.maximize')
           "
           @click="toggleMaximize"
-          @mouseenter="scheduleSnapOverlay"
-          @mouseleave="cancelSnapOverlay"
         >
           <span class="chatui-window-controls__glyph" aria-hidden="true">{{
             isMaximized ? "\uE923" : "\uE922"
@@ -376,10 +376,12 @@ registerLocaleSwitch((preference) => {
    the dialog scrim, so it never competes with their interactive regions. */
 .chatui-titlebar-drag {
   position: absolute;
-  inset: 0 0 auto;
+  top: 0;
+  right: 138px;
   height: var(--astrbot-toolbar-height);
   z-index: 0;
   background: transparent;
+  --wails-non-client-region: caption;
 }
 
 /* Session title in the native title-bar band: centered over the chat pane,
@@ -486,6 +488,18 @@ registerLocaleSwitch((preference) => {
 
 .chatui-window-controls__btn:active {
   background: rgba(var(--v-theme-on-surface), 0.12);
+}
+
+.chatui-window-controls__btn--minimize {
+  --wails-non-client-region: minimize;
+}
+
+.chatui-window-controls__btn--maximize {
+  --wails-non-client-region: maximize;
+}
+
+.chatui-window-controls__btn--close {
+  --wails-non-client-region: close;
 }
 
 .chatui-window-controls__btn--close:hover,

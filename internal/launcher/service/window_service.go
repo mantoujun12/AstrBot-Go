@@ -91,6 +91,10 @@ func (s *WindowService) OpenChatWindow(instanceID *string) error {
 			URL:             "/#/chat",
 			Frameless:       frameless,
 			InitialPosition: application.WindowCentered,
+			Windows: application.WindowsWindow{
+				WebView2CompositionHosting: runtime.GOOS == "windows",
+				NonClientRegionSupport:     runtime.GOOS == "windows",
+			},
 		})
 	} else {
 		window.Show()

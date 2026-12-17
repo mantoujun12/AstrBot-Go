@@ -13,7 +13,6 @@ import {
   isWindowMaximized,
   minimizeWindow,
   onWindowResize,
-  showSnapOverlay,
   toggleMaximizeWindow,
 } from "../services/windowControls";
 
@@ -21,7 +20,6 @@ export function useWindowControls() {
   const isMac = navigator.userAgent.includes("Mac");
 
   const isMaximized = ref(false);
-  let snapOverlayTimer: ReturnType<typeof setTimeout> | undefined;
   let unlistenResize: (() => void) | undefined;
   let isMounted = true;
 
@@ -42,12 +40,10 @@ export function useWindowControls() {
   }
 
   function minimize() {
-    cancelSnapOverlay();
     void runWindowAction(minimizeWindow);
   }
 
   function toggleMaximize() {
-    cancelSnapOverlay();
     void runWindowAction(async () => {
       await toggleMaximizeWindow();
       await updateMaximizedState();
@@ -55,23 +51,7 @@ export function useWindowControls() {
   }
 
   function close() {
-    cancelSnapOverlay();
     void runWindowAction(closeWindow);
-  }
-
-  function cancelSnapOverlay() {
-    if (snapOverlayTimer !== undefined) {
-      clearTimeout(snapOverlayTimer);
-      snapOverlayTimer = undefined;
-    }
-  }
-
-  function scheduleSnapOverlay() {
-    cancelSnapOverlay();
-    snapOverlayTimer = setTimeout(() => {
-      snapOverlayTimer = undefined;
-      void runWindowAction(showSnapOverlay);
-    }, 620);
   }
 
   onMounted(async () => {
@@ -97,7 +77,6 @@ export function useWindowControls() {
 
   onBeforeUnmount(() => {
     isMounted = false;
-    cancelSnapOverlay();
     unlistenResize?.();
   });
 
@@ -107,8 +86,6 @@ export function useWindowControls() {
     minimize,
     toggleMaximize,
     close,
-    cancelSnapOverlay,
-    scheduleSnapOverlay,
     runWindowAction,
   };
 }

@@ -109,6 +109,11 @@ func main() {
 			// Auto selects the best translucent backdrop for the running
 			// Windows build and degrades on older releases.
 			BackdropType: application.Auto,
+			// Composition hosting lets Wails map the custom caption buttons
+			// to native HTMAXBUTTON hit testing, so Windows shows its native
+			// Snap Layouts flyout on hover instead of Win+Z's numbered menu.
+			WebView2CompositionHosting: true,
+			NonClientRegionSupport:     true,
 		},
 		URL: "/",
 	})

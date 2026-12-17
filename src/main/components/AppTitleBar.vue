@@ -13,8 +13,6 @@ const {
   minimize,
   toggleMaximize,
   close,
-  cancelSnapOverlay,
-  scheduleSnapOverlay,
 } = useWindowControls();
 </script>
 
@@ -39,7 +37,7 @@ const {
       <div v-if="!isMac" class="app-titlebar__controls">
         <button
           id="decorum-tb-minimize"
-          class="decorum-tb-btn app-titlebar__control"
+          class="decorum-tb-btn app-titlebar__control app-titlebar__control--minimize"
           type="button"
           :aria-label="t('shell.titleBar.minimize')"
           @click="minimize"
@@ -48,7 +46,7 @@ const {
         </button>
         <button
           id="decorum-tb-maximize"
-          class="decorum-tb-btn app-titlebar__control"
+          class="decorum-tb-btn app-titlebar__control app-titlebar__control--maximize"
           type="button"
           :aria-label="
             isMaximized
@@ -56,8 +54,6 @@ const {
               : t('shell.titleBar.maximize')
           "
           @click="toggleMaximize"
-          @mouseenter="scheduleSnapOverlay"
-          @mouseleave="cancelSnapOverlay"
         >
           <span class="app-titlebar__glyph" aria-hidden="true">
             {{ isMaximized ? "\uE923" : "\uE922" }}
@@ -106,6 +102,19 @@ const {
 .app-titlebar__drag {
   flex: 1 1 48px;
   min-width: 48px;
+  --wails-non-client-region: caption;
+}
+
+.app-titlebar__control--minimize {
+  --wails-non-client-region: minimize;
+}
+
+.app-titlebar__control--maximize {
+  --wails-non-client-region: maximize;
+}
+
+.app-titlebar__control--close {
+  --wails-non-client-region: close;
 }
 
 .app-titlebar__controls {

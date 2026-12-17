@@ -30,7 +30,3 @@ export function onWindowResize(handler: () => void): Promise<() => void> {
   window.addEventListener("resize", listener);
   return Promise.resolve(() => window.removeEventListener("resize", listener));
 }
-
-export function showSnapOverlay(): Promise<void> {
-  return Window.SnapAssist();
-}
