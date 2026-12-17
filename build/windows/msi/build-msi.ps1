@@ -41,7 +41,15 @@ if (-not $WixDir) {
         New-Item -ItemType Directory -Force -Path $wixCacheDir | Out-Null
         $zip = Join-Path $wixCacheDir "wix314-binaries.zip"
         Invoke-WebRequest -Uri $wixUrl -OutFile $zip
-        $actual = (Get-FileHash -Algorithm SHA256 -Path $zip).Hash
+        $stream = [System.IO.File]::OpenRead($zip)
+        $sha256 = [System.Security.Cryptography.SHA256]::Create()
+        try {
+            $actual = [System.BitConverter]::ToString($sha256.ComputeHash($stream)).Replace("-", "")
+        }
+        finally {
+            $sha256.Dispose()
+            $stream.Dispose()
+        }
         if ($actual -ne $wixSha256) {
             Remove-Item $zip -Force -ErrorAction SilentlyContinue
             throw "WiX archive SHA256 mismatch: got $actual."
