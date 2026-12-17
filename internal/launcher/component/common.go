@@ -20,16 +20,17 @@ import (
 // DownloadProgressEmitter receives download progress events.
 type DownloadProgressEmitter func(download.Progress)
 
-// RuntimeClient builds the HTTPS-only client used for component downloads.
+// RuntimeClient builds an HTTPS-only client for runtime downloads. Downloads
+// must not inherit the API client's 30-second total timeout.
 func RuntimeClient(cfg *config.AppConfig) (*net.Client, error) {
 	if cfg == nil {
-		return net.BuildRuntimeHTTPClientWithProxy(nil)
+		return net.BuildHTTPSDownloadClientWithProxy(nil)
 	}
 	settings, err := network.ProxySettings(cfg)
 	if err != nil {
 		return nil, err
 	}
-	return net.BuildRuntimeHTTPClientWithProxy(settings)
+	return net.BuildHTTPSDownloadClientWithProxy(settings)
 }
 
 // ComponentArchive describes where a component archive comes from and how
