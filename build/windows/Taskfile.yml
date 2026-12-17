@@ -14,11 +14,14 @@ tasks:
             ref: .BUILD_FLAGS
           DEV:
             ref: .DEV
+    vars:
+      # Release builds embed the updater public key supplied by CI.
+      UPDATER_PUBLIC_KEY: '{{.ASTRBOT_UPDATER_PUBLIC_KEY | default .WAILS_UPDATER_PUBLIC_KEY}}'
     cmds:
       - task: generate:syso
         vars:
           ARCH: '{{.ARCH}}'
-      - '{{if eq .DEV "true"}}go build -buildvcs=false -gcflags=all="-l"{{else}}go build -tags production -trimpath -buildvcs=false -ldflags="-w -s -H windowsgui"{{end}} -o "{{.BIN_DIR}}/{{.APP_NAME}}.exe"'
+      - '{{if eq .DEV "true"}}go build -buildvcs=false -gcflags=all="-l"{{else}}go build -tags production -trimpath -buildvcs=false -ldflags="-w -s -H windowsgui{{if .UPDATER_PUBLIC_KEY}} -X ''github.com/mantoujun12/AstrBot-Go/internal/launcher/updater.EmbeddedPublicKey={{.UPDATER_PUBLIC_KEY}}''{{end}}"{{end}} -o "{{.BIN_DIR}}/{{.APP_NAME}}.exe"'
       - cmd: powershell Remove-item *.syso
         platforms: [windows]
       - cmd: rm -f *.syso

@@ -18,8 +18,10 @@ import (
 	"fmt"
 	"io"
 	"log/slog"
+	"net/url"
 	"os"
 	"os/exec"
+	"path"
 	"path/filepath"
 	"runtime"
 	"strconv"
@@ -50,9 +52,10 @@ var Version = "0.7.0"
 var EmbeddedPublicKey = ""
 
 const (
-	latestManifestURL     = "https://github.com/mantoujun12/AstrBot-Go/releases/latest/download/latest.json"
-	installersManifestURL = "https://github.com/mantoujun12/AstrBot-Go/releases/latest/download/windows-installers.json"
-	progressEventName     = "launcher-update-progress"
+	latestManifestURL           = "https://github.com/mantoujun12/AstrBot-Go/releases/latest/download/latest.json"
+	installersManifestURL       = "https://github.com/mantoujun12/AstrBot-Go/releases/latest/download/windows-installers.json"
+	progressEventName           = "launcher-update-progress"
+	maxArtifactSize       int64 = 1 << 30
 )
 
 type Info struct {
@@ -135,6 +138,13 @@ func (s *Service) Check(ctx context.Context) (Info, error) {
 	if runtime.GOOS != "windows" {
 		return notAvailable(false), nil
 	}
+	_, enabled, err := updateSigningKey()
+	if err != nil {
+		return Info{}, apperr.LauncherUpdate()
+	}
+	if !enabled {
+		return notAvailable(false), nil
+	}
 	cfg, err := config.LoadConfig()
 	if err != nil {
 		return Info{}, err
@@ -177,6 +187,13 @@ func (s *Service) Download(ctx context.Context) (Info, error) {
 	if runtime.GOOS != "windows" {
 		return notAvailable(false), nil
 	}
+	_, enabled, err := updateSigningKey()
+	if err != nil {
+		return Info{}, apperr.LauncherUpdate()
+	}
+	if !enabled {
+		return notAvailable(false), nil
+	}
 	if !s.begin() {
 		return Info{}, apperr.LauncherUpdate()
 	}
@@ -214,11 +231,10 @@ func (s *Service) Download(ctx context.Context) (Info, error) {
 	if err := os.MkdirAll(updatesDir, 0o755); err != nil {
 		return Info{}, apperr.Io(err.Error())
 	}
-	fileName := art.Filename
-	if fileName == "" {
-		fileName = filepath.Base(strings.Split(art.URL, "?")[0])
+	filePath, err := resolveUpdateDestination(updatesDir, art)
+	if err != nil {
+		return Info{}, apperr.LauncherUpdate()
 	}
-	filePath := filepath.Join(updatesDir, fileName)
 	if err := downloadAndVerify(ctx, &cfg, art, filePath); err != nil {
 		_ = os.Remove(filePath)
 		slog.Warn("Launcher update download failed: " + redact.Text(err.Error()))
@@ -249,22 +265,34 @@ func (s *Service) Install() error {
 	return launchPortableSwap(pending.filePath)
 }
 
-func launchInstaller(path string) error {
+func installerCommand(path string) (*exec.Cmd, error) {
 	if _, err := os.Stat(path); err != nil {
-		return apperr.LauncherUpdate()
+		return nil, apperr.LauncherUpdate()
 	}
-	cmd := exec.Command("cmd.exe", "/C", "start", "", `"`+path+`"`, "/S")
+	cmd := exec.Command(path, "/S")
 	platform.HideWindow(cmd)
+	return cmd, nil
+}
+
+func launchInstaller(path string) error {
+	cmd, err := installerCommand(path)
+	if err != nil {
+		return err
+	}
 	if err := cmd.Start(); err != nil {
 		return apperr.LauncherUpdate()
 	}
-	if app := applicationQuit(); app != nil {
+	quitAfterStart()
+	return nil
+}
+
+func quitAfterStart() {
+	if quit := applicationQuit(); quit != nil {
 		go func() {
 			time.Sleep(300 * time.Millisecond)
-			app()
+			quit()
 		}()
 	}
-	return nil
 }
 
 func applicationQuit() func() {
@@ -273,6 +301,37 @@ func applicationQuit() func() {
 		return nil
 	}
 	return app.Quit
+}
+
+func psSingleQuote(value string) string {
+	return "'" + strings.ReplaceAll(value, "'", "''") + "'"
+}
+
+func portableSwapScript(newExe, currentExe, scriptPath string, pid int) string {
+	return fmt.Sprintf(`$ErrorActionPreference = 'Stop'
+try { Wait-Process -Id %d -Timeout 30 -ErrorAction SilentlyContinue } catch {}
+Start-Sleep -Milliseconds 300
+$moved = $false
+for ($i = 0; $i -lt 40; $i++) {
+  try {
+    Move-Item -LiteralPath %s -Destination %s -Force
+    $moved = $true
+    break
+  } catch {
+    Start-Sleep -Milliseconds 250
+  }
+}
+if ($moved) {
+  Start-Process -FilePath %s
+}
+Remove-Item -LiteralPath %s -Force -ErrorAction SilentlyContinue
+`, pid, psSingleQuote(newExe), psSingleQuote(currentExe), psSingleQuote(currentExe), psSingleQuote(scriptPath))
+}
+
+func portableSwapCommand(scriptPath string) *exec.Cmd {
+	cmd := exec.Command("powershell.exe", "-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-WindowStyle", "Hidden", "-File", scriptPath)
+	platform.HideWindow(cmd)
+	return cmd
 }
 
 func launchPortableSwap(newExe string) error {
@@ -286,18 +345,27 @@ func launchPortableSwap(newExe string) error {
 	if _, err := os.Stat(newExe); err != nil {
 		return apperr.LauncherUpdate()
 	}
-	script := fmt.Sprintf(`ping 127.0.0.1 -n 3 >nul & move /Y "%s" "%s" >nul & start "" "%s"`, newExe, current, current)
-	cmd := exec.Command("cmd.exe", "/C", script)
-	platform.HideWindow(cmd)
-	if err := cmd.Start(); err != nil {
+	scriptFile, err := os.CreateTemp(filepath.Dir(newExe), "portable-swap-*.ps1")
+	if err != nil {
 		return apperr.LauncherUpdate()
 	}
-	if quit := applicationQuit(); quit != nil {
-		go func() {
-			time.Sleep(300 * time.Millisecond)
-			quit()
-		}()
+	scriptPath := scriptFile.Name()
+	script := portableSwapScript(newExe, current, scriptPath, os.Getpid())
+	if _, err := scriptFile.WriteString(script); err != nil {
+		_ = scriptFile.Close()
+		_ = os.Remove(scriptPath)
+		return apperr.LauncherUpdate()
 	}
+	if err := scriptFile.Close(); err != nil {
+		_ = os.Remove(scriptPath)
+		return apperr.LauncherUpdate()
+	}
+	cmd := portableSwapCommand(scriptPath)
+	if err := cmd.Start(); err != nil {
+		_ = os.Remove(scriptPath)
+		return apperr.LauncherUpdate()
+	}
+	quitAfterStart()
 	return nil
 }
 
@@ -359,6 +427,12 @@ func fetchManifestArtifact(ctx context.Context, cfg *config.AppConfig, installed
 	if strings.TrimSpace(cfg.GitHubProxy) != "" {
 		art.URL = wrapProxy(cfg.GitHubProxy, art.URL)
 	}
+	if _, err := safeArtifactFilename(art); err != nil {
+		return nil, artifact{}, apperr.LauncherUpdate()
+	}
+	if err := validateArtifactMetadata(art); err != nil {
+		return nil, artifact{}, apperr.LauncherUpdate()
+	}
 	return &m, art, nil
 }
 
@@ -389,6 +463,13 @@ func wrapProxy(githubProxy, rawURL string) string {
 }
 
 func downloadAndVerify(ctx context.Context, cfg *config.AppConfig, art artifact, dest string) error {
+	pub, err := loadPublicKey()
+	if err != nil || len(pub) != ed25519.PublicKeySize {
+		return apperr.LauncherUpdate()
+	}
+	if err := validateArtifactMetadata(art); err != nil {
+		return apperr.LauncherUpdate()
+	}
 	client, err := network.BuildDownloadClientFromConfig(cfg)
 	if err != nil {
 		return err
@@ -401,6 +482,29 @@ func downloadAndVerify(ctx context.Context, cfg *config.AppConfig, art artifact,
 	if err := launcherNet.EnsureSuccessStatus(req, func(string) error { return apperr.LauncherUpdate() }); err != nil {
 		return err
 	}
+	return saveAndVerifyArtifact(req.Body, req.ContentLength, art, dest, pub, maxArtifactSize)
+}
+
+func saveAndVerifyArtifact(body io.Reader, contentLength int64, art artifact, dest string, pub ed25519.PublicKey, hardLimit int64) error {
+	if len(pub) != ed25519.PublicKeySize {
+		return apperr.LauncherUpdate()
+	}
+	if err := validateArtifactMetadata(art); err != nil {
+		return apperr.LauncherUpdate()
+	}
+	if hardLimit <= 0 {
+		hardLimit = maxArtifactSize
+	}
+	if art.Size < 0 || art.Size > hardLimit {
+		return apperr.LauncherUpdate()
+	}
+	limit := uint64(hardLimit)
+	if art.Size > 0 && uint64(art.Size) < limit {
+		limit = uint64(art.Size)
+	}
+	if contentLength > 0 && uint64(contentLength) > limit {
+		return apperr.LauncherUpdate()
+	}
 	tempPath, file, err := createSiblingFile(dest)
 	if err != nil {
 		return err
@@ -411,22 +515,27 @@ func downloadAndVerify(ctx context.Context, cfg *config.AppConfig, art artifact,
 	}()
 	sha256Hash := sha256.New()
 	sha512Hash := sha512.New()
-	total := req.ContentLength
 	var totalPtr *uint64
-	if total > 0 {
-		t := uint64(total)
+	if contentLength > 0 {
+		t := uint64(contentLength)
 		totalPtr = &t
 	}
 	var downloaded uint64
 	start := time.Now()
 	lastEmit := time.Time{}
 	buffer := make([]byte, 32*1024)
-	failed := false
 	for {
-		n, readErr := req.Body.Read(buffer)
+		remaining := limit - downloaded
+		readSize := len(buffer)
+		if remaining < uint64(readSize) {
+			readSize = int(remaining) + 1
+		}
+		n, readErr := body.Read(buffer[:readSize])
 		if n > 0 {
+			if uint64(n) > remaining {
+				return apperr.LauncherUpdate()
+			}
 			if _, err := file.Write(buffer[:n]); err != nil {
-				failed = true
 				return apperr.Io(err.Error())
 			}
 			_, _ = sha256Hash.Write(buffer[:n])
@@ -442,12 +551,8 @@ func downloadAndVerify(ctx context.Context, cfg *config.AppConfig, art artifact,
 			if errors.Is(readErr, io.EOF) {
 				break
 			}
-			failed = true
 			return apperr.LauncherUpdate()
 		}
-	}
-	if failed {
-		return apperr.LauncherUpdate()
 	}
 	emitProgress(downloaded, totalPtr, true, start)
 	if err := file.Sync(); err != nil {
@@ -459,48 +564,8 @@ func downloadAndVerify(ctx context.Context, cfg *config.AppConfig, art artifact,
 	if art.Size > 0 && int64(downloaded) != art.Size {
 		return apperr.LauncherUpdate()
 	}
-	pub, err := loadPublicKey()
-	if err != nil || len(pub) == 0 {
-		if art.Signature != "" {
-			return apperr.LauncherUpdate()
-		}
-	} else if art.Signature == "" {
+	if err := verifyDownloadedArtifact(art, pub, sha256Hash.Sum(nil), sha512Hash.Sum(nil)); err != nil {
 		return apperr.LauncherUpdate()
-	}
-	if art.Digest != "" {
-		expected, err := decodeB64(art.Digest)
-		if err != nil {
-			return apperr.LauncherUpdate()
-		}
-		algo := strings.ToLower(art.DigestAlgo)
-		actual := sha256Hash.Sum(nil)
-		if algo == "sha512" {
-			actual = sha512Hash.Sum(nil)
-		} else if algo != "" && algo != "sha256" {
-			return apperr.LauncherUpdate()
-		}
-		if subtle.ConstantTimeCompare(actual, expected) != 1 {
-			return apperr.LauncherUpdate()
-		}
-	}
-	if art.Signature != "" {
-		sig, err := decodeB64(art.Signature)
-		if err != nil || len(pub) == 0 {
-			return apperr.LauncherUpdate()
-		}
-		switch strings.ToLower(art.SignatureAlgo) {
-		case "ed25519ph":
-			digest := sha512Hash.Sum(nil)
-			if err := ed25519.VerifyWithOptions(pub, digest, sig, &ed25519.Options{Hash: crypto.SHA512}); err != nil {
-				return apperr.LauncherUpdate()
-			}
-		case "ed25519":
-			if !ed25519.Verify(pub, sha256Hash.Sum(nil), sig) {
-				return apperr.LauncherUpdate()
-			}
-		default:
-			return apperr.LauncherUpdate()
-		}
 	}
 	_ = os.Remove(dest)
 	if err := os.Rename(tempPath, dest); err != nil {
@@ -508,6 +573,145 @@ func downloadAndVerify(ctx context.Context, cfg *config.AppConfig, art artifact,
 	}
 	_ = os.Remove(tempPath)
 	return nil
+}
+
+func validateArtifactMetadata(art artifact) error {
+	if strings.TrimSpace(art.Digest) == "" {
+		return errors.New("update artifact digest is missing")
+	}
+	switch strings.ToLower(strings.TrimSpace(art.DigestAlgo)) {
+	case "", "sha256", "sha512":
+	default:
+		return errors.New("unsupported update artifact digest algorithm")
+	}
+	if strings.TrimSpace(art.Signature) == "" {
+		return errors.New("update artifact signature is missing")
+	}
+	switch strings.ToLower(strings.TrimSpace(art.SignatureAlgo)) {
+	case "ed25519", "ed25519ph":
+	default:
+		return errors.New("unsupported update artifact signature algorithm")
+	}
+	return nil
+}
+
+func verifyDownloadedArtifact(art artifact, pub ed25519.PublicKey, sha256Sum, sha512Sum []byte) error {
+	if len(pub) != ed25519.PublicKeySize {
+		return errors.New("updater public key is missing")
+	}
+	if err := validateArtifactMetadata(art); err != nil {
+		return err
+	}
+	expected, err := decodeB64(strings.TrimSpace(art.Digest))
+	if err != nil {
+		return err
+	}
+	actual := sha256Sum
+	switch strings.ToLower(strings.TrimSpace(art.DigestAlgo)) {
+	case "sha512":
+		actual = sha512Sum
+	case "", "sha256":
+	default:
+		return errors.New("unsupported update artifact digest algorithm")
+	}
+	if subtle.ConstantTimeCompare(actual, expected) != 1 {
+		return errors.New("update artifact digest mismatch")
+	}
+	sig, err := decodeB64(strings.TrimSpace(art.Signature))
+	if err != nil || len(sig) != ed25519.SignatureSize {
+		return errors.New("invalid update artifact signature encoding")
+	}
+	switch strings.ToLower(strings.TrimSpace(art.SignatureAlgo)) {
+	case "ed25519ph":
+		digest := sha512Sum
+		if err := ed25519.VerifyWithOptions(pub, digest, sig, &ed25519.Options{Hash: crypto.SHA512}); err != nil {
+			return errors.New("update artifact signature mismatch")
+		}
+	case "ed25519":
+		if !ed25519.Verify(pub, sha256Sum, sig) {
+			return errors.New("update artifact signature mismatch")
+		}
+	default:
+		return errors.New("unsupported update artifact signature algorithm")
+	}
+	return nil
+}
+
+func safeArtifactFilename(art artifact) (string, error) {
+	name := art.Filename
+	if name == "" {
+		parsed, err := url.Parse(strings.TrimSpace(art.URL))
+		if err != nil || parsed.Path == "" {
+			return "", errors.New("update artifact URL has no filename")
+		}
+		base := path.Base(parsed.EscapedPath())
+		if base == "" || base == "." || base == "/" {
+			return "", errors.New("update artifact URL has no filename")
+		}
+		unescaped, err := url.PathUnescape(base)
+		if err != nil {
+			return "", errors.New("update artifact URL filename is invalid")
+		}
+		name = unescaped
+	}
+	if err := validateArtifactFilename(name); err != nil {
+		return "", err
+	}
+	return name, nil
+}
+
+func validateArtifactFilename(name string) error {
+	if name == "" || name == "." || name == ".." {
+		return errors.New("update artifact filename is invalid")
+	}
+	if strings.ContainsAny(name, `/\`) || strings.ContainsRune(name, 0) {
+		return errors.New("update artifact filename must be a single basename")
+	}
+	for _, r := range name {
+		if r < 0x20 || strings.ContainsRune(`<>:"|?*`, r) {
+			return errors.New("update artifact filename contains invalid characters")
+		}
+	}
+	if strings.HasSuffix(name, ".") || strings.HasSuffix(name, " ") {
+		return errors.New("update artifact filename has a trailing dot or space")
+	}
+	if isWindowsReservedName(name) {
+		return errors.New("update artifact filename is a reserved device name")
+	}
+	if filepath.IsAbs(name) || filepath.VolumeName(name) != "" || filepath.Base(name) != name {
+		return errors.New("update artifact filename must be a single basename")
+	}
+	return nil
+}
+
+func isWindowsReservedName(name string) bool {
+	base := name
+	if idx := strings.IndexByte(base, '.'); idx >= 0 {
+		base = base[:idx]
+	}
+	base = strings.ToUpper(base)
+	switch base {
+	case "CON", "PRN", "AUX", "NUL":
+		return true
+	}
+	if len(base) == 4 && (strings.HasPrefix(base, "COM") || strings.HasPrefix(base, "LPT")) {
+		return base[3] >= '1' && base[3] <= '9'
+	}
+	return false
+}
+
+func resolveUpdateDestination(updatesDir string, art artifact) (string, error) {
+	name, err := safeArtifactFilename(art)
+	if err != nil {
+		return "", err
+	}
+	cleanDir := filepath.Clean(updatesDir)
+	dest := filepath.Join(cleanDir, name)
+	rel, err := filepath.Rel(cleanDir, dest)
+	if err != nil || filepath.IsAbs(rel) || rel == "." || rel == ".." || strings.HasPrefix(rel, ".."+string(filepath.Separator)) {
+		return "", errors.New("update destination escapes updates directory")
+	}
+	return dest, nil
 }
 
 func createSiblingFile(dest string) (string, *os.File, error) {
@@ -544,6 +748,51 @@ func emitProgress(downloaded uint64, total *uint64, complete bool, start time.Ti
 	events.Emit(progressEventName, Progress{Downloaded: downloaded, Total: total, Progress: progress, Speed: &speed})
 }
 
+func updateSigningKey() (ed25519.PublicKey, bool, error) {
+	pub, err := loadPublicKey()
+	if err != nil {
+		return nil, false, err
+	}
+	if len(pub) != ed25519.PublicKeySize {
+		return nil, false, nil
+	}
+	return pub, true, nil
+}
+
+func parsePublicKey(raw string) (ed25519.PublicKey, error) {
+	trimmed := strings.TrimSpace(raw)
+	if trimmed == "" {
+		return nil, nil
+	}
+	if decoded, err := decodeB64(trimmed); err == nil {
+		if len(decoded) == ed25519.PublicKeySize {
+			return ed25519.PublicKey(decoded), nil
+		}
+		if pubAny, err := x509.ParsePKIXPublicKey(decoded); err == nil {
+			pub, ok := pubAny.(ed25519.PublicKey)
+			if !ok {
+				return nil, fmt.Errorf("updater public key has wrong type")
+			}
+			return pub, nil
+		}
+	}
+	if block, _ := pem.Decode([]byte(trimmed)); block != nil {
+		if len(block.Bytes) == ed25519.PublicKeySize {
+			return ed25519.PublicKey(block.Bytes), nil
+		}
+		pubAny, err := x509.ParsePKIXPublicKey(block.Bytes)
+		if err != nil {
+			return nil, err
+		}
+		pub, ok := pubAny.(ed25519.PublicKey)
+		if !ok {
+			return nil, fmt.Errorf("updater public key has wrong type")
+		}
+		return pub, nil
+	}
+	return nil, errors.New("invalid updater public key")
+}
+
 func loadPublicKey() (ed25519.PublicKey, error) {
 	raw := strings.TrimSpace(os.Getenv("ASTRBOT_UPDATER_PUBLIC_KEY"))
 	if raw == "" {
@@ -556,31 +805,7 @@ func loadPublicKey() (ed25519.PublicKey, error) {
 			}
 		}
 	}
-	if raw == "" {
-		return nil, nil
-	}
-	decoded, err := decodeB64(raw)
-	if err != nil {
-		decoded = []byte(raw)
-	}
-	if len(decoded) == ed25519.PublicKeySize {
-		return ed25519.PublicKey(decoded), nil
-	}
-	if block, _ := pem.Decode(decoded); block != nil {
-		decoded = block.Bytes
-	}
-	pubAny, err := x509.ParsePKIXPublicKey(decoded)
-	if err != nil {
-		pubAny, err = x509.ParsePKIXPublicKey([]byte(raw))
-		if err != nil {
-			return nil, err
-		}
-	}
-	pub, ok := pubAny.(ed25519.PublicKey)
-	if !ok {
-		return nil, fmt.Errorf("updater public key has wrong type")
-	}
-	return pub, nil
+	return parsePublicKey(raw)
 }
 
 func decodeB64(value string) ([]byte, error) {

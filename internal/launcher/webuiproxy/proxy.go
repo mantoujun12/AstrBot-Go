@@ -19,12 +19,17 @@ import (
 
 const maxInjectableHTMLBytes = 16 << 20
 
-// LauncherOrigins are the parent origins allowed to send session messages.
-var LauncherOrigins = []string{
-	"wails://wails",
-	"http://wails.localhost",
-	"https://wails.localhost",
-	"http://localhost:1420",
+type replayReadCloser struct {
+	reader io.Reader
+	closer io.Closer
+}
+
+func (r *replayReadCloser) Read(p []byte) (int, error) {
+	return r.reader.Read(p)
+}
+
+func (r *replayReadCloser) Close() error {
+	return r.closer.Close()
 }
 
 const sessionBridgeTemplate = `(function () {
@@ -136,15 +141,19 @@ func (m *Manager) Ensure(instanceID, host string, port uint16) (string, error) {
 		if resp.ContentLength > maxInjectableHTMLBytes {
 			return nil
 		}
-		body, err := io.ReadAll(io.LimitReader(resp.Body, maxInjectableHTMLBytes+1))
+		original := resp.Body
+		body, err := io.ReadAll(io.LimitReader(original, maxInjectableHTMLBytes+1))
 		if err != nil {
 			return err
 		}
-		_ = resp.Body.Close()
 		if len(body) > maxInjectableHTMLBytes {
-			resp.Body = io.NopCloser(bytes.NewReader(body))
+			resp.Body = &replayReadCloser{
+				reader: io.MultiReader(bytes.NewReader(body), original),
+				closer: original,
+			}
 			return nil
 		}
+		_ = original.Close()
 		text := string(body)
 		lower := strings.ToLower(text)
 		inject := bridge

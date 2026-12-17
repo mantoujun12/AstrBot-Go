@@ -1,6 +1,19 @@
 package updater
 
-import "testing"
+import (
+	"bytes"
+	"crypto/ed25519"
+	"crypto/rand"
+	"crypto/sha256"
+	"crypto/sha512"
+	"crypto/x509"
+	"encoding/base64"
+	"encoding/pem"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+)
 
 func TestPickArtifactMatchesPlatformAndArch(t *testing.T) {
 	arts := []artifact{
@@ -23,5 +36,272 @@ func TestWrapProxyHandlesTrailingSlash(t *testing.T) {
 	want := "https://gh-proxy.example/https://github.com/a/latest.json"
 	if got := wrapProxy("https://gh-proxy.example/", "https://github.com/a/latest.json"); got != want {
 		t.Fatalf("wrapped url = %q, want %q", got, want)
+	}
+}
+
+func TestParsePublicKeyRejectsMissingAndInvalidKeys(t *testing.T) {
+	pub, err := parsePublicKey("")
+	if err != nil || pub != nil {
+		t.Fatalf("empty key = (%v, %v), want (nil, nil)", pub, err)
+	}
+	for _, raw := range []string{"not-a-key", "AAAA", base64.StdEncoding.EncodeToString([]byte("short"))} {
+		if _, err := parsePublicKey(raw); err == nil {
+			t.Errorf("parsePublicKey(%q) unexpectedly succeeded", raw)
+		}
+	}
+	generated, _, err := ed25519.GenerateKey(rand.Reader)
+	if err != nil {
+		t.Fatal(err)
+	}
+	rawKey := base64.RawStdEncoding.EncodeToString(generated)
+	parsed, err := parsePublicKey(rawKey)
+	if err != nil || !parsed.Equal(generated) {
+		t.Fatalf("parsePublicKey(raw base64) = (%v, %v)", parsed, err)
+	}
+	der, err := x509.MarshalPKIXPublicKey(generated)
+	if err != nil {
+		t.Fatal(err)
+	}
+	pemKey := string(pem.EncodeToMemory(&pem.Block{Type: "PUBLIC KEY", Bytes: der}))
+	parsed, err = parsePublicKey(pemKey)
+	if err != nil || !parsed.Equal(generated) {
+		t.Fatalf("parsePublicKey(PEM) = (%v, %v)", parsed, err)
+	}
+}
+
+func TestVerifyDownloadedArtifactFailsClosed(t *testing.T) {
+	payload := []byte("signed update payload")
+	sha256Sum := sha256.Sum256(payload)
+	sha512Sum := sha512.Sum512(payload)
+	pub, priv, err := ed25519.GenerateKey(rand.Reader)
+	if err != nil {
+		t.Fatal(err)
+	}
+	sig := ed25519.Sign(priv, sha256Sum[:])
+	valid := artifact{
+		Size:          int64(len(payload)),
+		DigestAlgo:    "sha256",
+		Digest:        base64.StdEncoding.EncodeToString(sha256Sum[:]),
+		SignatureAlgo: "ed25519",
+		Signature:     base64.StdEncoding.EncodeToString(sig),
+	}
+	if err := verifyDownloadedArtifact(valid, pub, sha256Sum[:], sha512Sum[:]); err != nil {
+		t.Fatalf("valid artifact rejected: %v", err)
+	}
+	otherPub, _, err := ed25519.GenerateKey(rand.Reader)
+	if err != nil {
+		t.Fatal(err)
+	}
+	tests := map[string]struct {
+		art artifact
+		pub ed25519.PublicKey
+	}{
+		"missing key":         {art: valid, pub: nil},
+		"missing signature":   {art: func() artifact { a := valid; a.Signature = ""; return a }(), pub: pub},
+		"invalid signature":   {art: func() artifact { a := valid; a.Signature = "!!!"; return a }(), pub: pub},
+		"wrong key":           {art: valid, pub: otherPub},
+		"missing digest":      {art: func() artifact { a := valid; a.Digest = ""; return a }(), pub: pub},
+		"invalid digest":      {art: func() artifact { a := valid; a.Digest = "!!!"; return a }(), pub: pub},
+		"wrong digest":        {art: func() artifact { a := valid; a.Digest = base64.StdEncoding.EncodeToString(sha512Sum[:]); return a }(), pub: pub},
+		"unknown digest algo": {art: func() artifact { a := valid; a.DigestAlgo = "md5"; return a }(), pub: pub},
+	}
+	for name, tc := range tests {
+		t.Run(name, func(t *testing.T) {
+			if err := verifyDownloadedArtifact(tc.art, tc.pub, sha256Sum[:], sha512Sum[:]); err == nil {
+				t.Fatal("expected verification failure")
+			}
+		})
+	}
+}
+
+type countingReader struct {
+	r    *bytes.Reader
+	read int64
+}
+
+func (c *countingReader) Read(p []byte) (int, error) {
+	n, err := c.r.Read(p)
+	c.read += int64(n)
+	return n, err
+}
+
+func TestSaveAndVerifyArtifactRejectsOversizeStreamDuringWrite(t *testing.T) {
+	pub, _, err := ed25519.GenerateKey(rand.Reader)
+	if err != nil {
+		t.Fatal(err)
+	}
+	dir := t.TempDir()
+	dest := filepath.Join(dir, "update.exe")
+	payload := bytes.Repeat([]byte("A"), 1<<20)
+	reader := &countingReader{r: bytes.NewReader(payload)}
+	art := artifact{Filename: "update.exe", Size: 1024, DigestAlgo: "sha256", Digest: strings.Repeat("A", 44), SignatureAlgo: "ed25519", Signature: "sig"}
+	err = saveAndVerifyArtifact(reader, -1, art, dest, pub, 1<<20)
+	if err == nil {
+		t.Fatal("oversize body unexpectedly accepted")
+	}
+	if reader.read > int64(art.Size)+1 {
+		t.Fatalf("read %d bytes, want stop after limit+1 (%d)", reader.read, art.Size+1)
+	}
+	if _, statErr := os.Stat(dest); !os.IsNotExist(statErr) {
+		t.Fatalf("destination exists after failed oversize download: %v", statErr)
+	}
+	entries, err := os.ReadDir(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(entries) != 0 {
+		t.Fatalf("temporary files left behind: %v", entries)
+	}
+}
+
+func TestSaveAndVerifyArtifactRejectsOversizeUnknownLength(t *testing.T) {
+	pub, _, err := ed25519.GenerateKey(rand.Reader)
+	if err != nil {
+		t.Fatal(err)
+	}
+	dir := t.TempDir()
+	dest := filepath.Join(dir, "update.exe")
+	const hardLimit = 4096
+	reader := &countingReader{r: bytes.NewReader(bytes.Repeat([]byte("B"), hardLimit*4))}
+	art := artifact{Filename: "update.exe", DigestAlgo: "sha256", Digest: "x", SignatureAlgo: "ed25519", Signature: "x"}
+	if err := saveAndVerifyArtifact(reader, -1, art, dest, pub, hardLimit); err == nil {
+		t.Fatal("body over hard limit unexpectedly accepted")
+	}
+	if reader.read > hardLimit+1 {
+		t.Fatalf("read %d bytes, want at most %d", reader.read, hardLimit+1)
+	}
+	if _, statErr := os.Stat(dest); !os.IsNotExist(statErr) {
+		t.Fatalf("destination exists after failed download: %v", statErr)
+	}
+}
+
+func TestSaveAndVerifyArtifactRejectsDeclaredContentLengthOverLimit(t *testing.T) {
+	pub, _, err := ed25519.GenerateKey(rand.Reader)
+	if err != nil {
+		t.Fatal(err)
+	}
+	dir := t.TempDir()
+	reader := &countingReader{r: bytes.NewReader(bytes.Repeat([]byte("C"), 8192))}
+	art := artifact{Filename: "update.exe", Size: 1024, DigestAlgo: "sha256", Digest: "x", SignatureAlgo: "ed25519", Signature: "x"}
+	if err := saveAndVerifyArtifact(reader, 8192, art, filepath.Join(dir, "update.exe"), pub, 1<<20); err == nil {
+		t.Fatal("oversized content length unexpectedly accepted")
+	}
+	if reader.read != 0 {
+		t.Fatalf("read %d bytes before rejecting content length", reader.read)
+	}
+}
+
+func TestSaveAndVerifyArtifactRequiresSignature(t *testing.T) {
+	pub, _, err := ed25519.GenerateKey(rand.Reader)
+	if err != nil {
+		t.Fatal(err)
+	}
+	payload := []byte("payload")
+	sum := sha256.Sum256(payload)
+	art := artifact{
+		Filename:   "update.exe",
+		Size:       int64(len(payload)),
+		DigestAlgo: "sha256",
+		Digest:     base64.StdEncoding.EncodeToString(sum[:]),
+	}
+	dir := t.TempDir()
+	if err := saveAndVerifyArtifact(bytes.NewReader(payload), -1, art, filepath.Join(dir, "update.exe"), pub, 1<<20); err == nil {
+		t.Fatal("unsigned artifact unexpectedly installed")
+	}
+	if _, statErr := os.Stat(filepath.Join(dir, "update.exe")); !os.IsNotExist(statErr) {
+		t.Fatalf("unsigned destination exists: %v", statErr)
+	}
+}
+
+func TestResolveUpdateDestinationRejectsUnsafeFilenames(t *testing.T) {
+	dir := t.TempDir()
+	bad := []artifact{
+		{Filename: "../../evil.exe"},
+		{Filename: `..\evil.exe`},
+		{Filename: "sub/evil.exe"},
+		{Filename: `sub\evil.exe`},
+		{Filename: `C:\evil.exe`},
+		{Filename: ".."},
+		{Filename: "."},
+		{Filename: ".. "},
+		{Filename: "evil."},
+		{Filename: "NUL"},
+		{Filename: "CON.exe"},
+		{Filename: ""},
+		{Filename: "", URL: "https://example.com/"},
+		{Filename: "", URL: "https://example.com/a%2Fb.exe"},
+	}
+	for _, art := range bad {
+		if got, err := resolveUpdateDestination(dir, art); err == nil {
+			t.Errorf("unsafe artifact %+v resolved to %q", art, got)
+		}
+	}
+	valid := artifact{Filename: "AstrBot-Setup.exe"}
+	got, err := resolveUpdateDestination(dir, valid)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got != filepath.Join(dir, "AstrBot-Setup.exe") {
+		t.Fatalf("destination = %q", got)
+	}
+	fromURL, err := resolveUpdateDestination(dir, artifact{URL: "https://example.com/files/portable.exe?sig=1"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if fromURL != filepath.Join(dir, "portable.exe") {
+		t.Fatalf("URL destination = %q", fromURL)
+	}
+}
+
+func TestInstallerCommandExecutesDirectlyWithoutShell(t *testing.T) {
+	installer := filepath.Join(t.TempDir(), `AstrBot & (Setup).exe`)
+	if err := os.WriteFile(installer, []byte("stub"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	cmd, err := installerCommand(installer)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if strings.Contains(strings.ToLower(cmd.Path), "cmd.exe") {
+		t.Fatalf("installer command uses cmd.exe: %q", cmd.Path)
+	}
+	if cmd.Path != installer {
+		t.Fatalf("command path = %q, want %q", cmd.Path, installer)
+	}
+	if len(cmd.Args) != 2 || cmd.Args[0] != installer || cmd.Args[1] != "/S" {
+		t.Fatalf("command args = %q", cmd.Args)
+	}
+}
+
+func TestPortableSwapScriptEscapesShellMetacharacters(t *testing.T) {
+	newExe := `C:\Updates\AstrBot's & $(calc) ` + "`x`" + `.exe`
+	current := `C:\Program Files\AstrBot's; rm -rf.exe`
+	script := portableSwapScript(newExe, current, `C:\Updates\swap's.ps1`, 4242)
+	escapedNew := strings.ReplaceAll(newExe, "'", "''")
+	escapedCurrent := strings.ReplaceAll(current, "'", "''")
+	escapedScript := `C:\Updates\swap''s.ps1`
+	for _, needle := range []string{
+		"Move-Item -LiteralPath '" + escapedNew + "'",
+		"Destination '" + escapedCurrent + "'",
+		"Start-Process -FilePath '" + escapedCurrent + "'",
+		"Wait-Process -Id 4242",
+		"Remove-Item -LiteralPath '" + escapedScript + "'",
+	} {
+		if !strings.Contains(script, needle) {
+			t.Errorf("script missing %q:\n%s", needle, script)
+		}
+	}
+	cmd := portableSwapCommand(`C:\Updates\swap.ps1`)
+	if strings.Contains(strings.ToLower(cmd.Path), "cmd.exe") {
+		t.Fatalf("portable swap uses cmd.exe: %q", cmd.Path)
+	}
+	foundFile := false
+	for i, arg := range cmd.Args {
+		if arg == "-File" && i+1 < len(cmd.Args) && cmd.Args[i+1] == `C:\Updates\swap.ps1` {
+			foundFile = true
+		}
+	}
+	if !foundFile {
+		t.Fatalf("portable swap args = %q, want -File script path", cmd.Args)
 	}
 }
