@@ -206,6 +206,10 @@ func ReinstallComponent(ctx context.Context, client *net.Client, id ComponentID,
 
 // UninstallComponent removes a component's directory.
 func UninstallComponent(id ComponentID) (ComponentActionResult, error) {
+	// Directory removal must not overlap snapshot probes (Windows locks
+	// in-use executables).
+	componentLock.Lock()
+	defer componentLock.Unlock()
 	var result ComponentActionResult
 	var err error
 	switch id {

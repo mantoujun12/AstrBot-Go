@@ -289,7 +289,23 @@ func truncateRunes(value string, limit int) string {
 	return string(runes[:limit])
 }
 
+func validAction(action string) bool {
+	switch action {
+	case "start_instance", "stop_instance", "backup", "hot_backup", "clear_cache":
+		return true
+	default:
+		return false
+	}
+}
+
+func notifiesDirectly(action string) bool {
+	return action == "stop_instance" || action == "clear_cache"
+}
+
 func normalize(job Job) (Job, error) {
+	if !validAction(job.Action) {
+		return Job{}, apperr.Other("Unknown scheduled action: " + job.Action)
+	}
 	job.Name = truncateRunes(strings.TrimSpace(job.Name), maxNameChars)
 	job.Time = trimmed(job.Time)
 	job.RunAt = trimmed(job.RunAt)
@@ -542,6 +558,9 @@ func errorText(err error) string {
 }
 
 func (e *Engine) executeJob(job Job) error {
+	if !validAction(job.Action) {
+		return apperr.Other("Unknown scheduled action: " + job.Action)
+	}
 	e.mu.Lock()
 	executor := e.executor
 	e.mu.Unlock()
@@ -596,7 +615,11 @@ func (e *Engine) recordOutcome(id string, outcomeErr error) {
 	result := cloneJobs(e.jobs)
 	e.mu.Unlock()
 	emitJobs(result)
-	notify.NotifyScheduledJob(jobName, jobAction, success)
+	// Backup and instance-start runs already surface their outcome through
+	// the task center; notifying here as well would report them twice.
+	if notifiesDirectly(jobAction) {
+		notify.NotifyScheduledJob(jobName, jobAction, success)
+	}
 }
 
 // RunNow executes a job immediately and records its outcome.

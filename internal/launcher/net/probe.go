@@ -8,6 +8,7 @@ import (
 	"net"
 	"net/http"
 	"net/url"
+	"os"
 	"strings"
 	"time"
 
@@ -279,21 +280,19 @@ func ProbeEndpoint(ctx context.Context, client *Client, rawURL string, stage Pro
 	}
 
 	deadline := speedStarted.Add(probeSpeedBudget)
+	closeTimer := time.AfterFunc(time.Until(deadline), func() { _ = resp.Body.Close() })
+	defer closeTimer.Stop()
 	for bytes < probeMaxBytes {
-		remaining := time.Until(deadline)
-		if remaining <= 0 {
+		if time.Until(deadline) <= 0 {
 			break
 		}
-		readCtx, cancelRead := context.WithTimeout(ctx, remaining)
-		_ = readCtx
-		cancelRead()
 		read, readErr := reader.Read(buffer)
 		bytes += uint64(read)
 		if readErr != nil {
 			if errors.Is(readErr, io.EOF) {
 				break
 			}
-			if isDeadlineExceeded(readErr) && time.Now().After(deadline) {
+			if !time.Now().Before(deadline) {
 				break
 			}
 			return ProbeResult{}, apperr.NetworkWithURL(rawURL, readErr.Error())
@@ -463,5 +462,9 @@ func isDeadlineExceeded(err error) bool {
 	if err == nil {
 		return false
 	}
-	return errors.Is(err, context.DeadlineExceeded) || strings.Contains(err.Error(), "i/o timeout")
+	var netErr net.Error
+	if errors.As(err, &netErr) && netErr.Timeout() {
+		return true
+	}
+	return errors.Is(err, context.DeadlineExceeded) || errors.Is(err, os.ErrDeadlineExceeded) || strings.Contains(err.Error(), "i/o timeout")
 }

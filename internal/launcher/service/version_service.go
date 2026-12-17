@@ -176,10 +176,43 @@ func (s *VersionService) UninstallVersion(version string) error {
 	return nil
 }
 
-func normalizedSemver(value string) (string, bool) {
-	trimmed := strings.TrimPrefix(strings.TrimSpace(value), "v")
+func parseSemverVersion(value string) (string, bool) {
+	trimmed := strings.TrimSpace(value)
+	if strings.HasPrefix(trimmed, "v") || strings.HasPrefix(trimmed, "V") {
+		trimmed = trimmed[1:]
+	}
+	core := trimmed
+	if index := strings.IndexAny(core, "-+"); index >= 0 {
+		core = core[:index]
+	}
+	if strings.Count(core, ".") != 2 {
+		return "", false
+	}
 	candidate := "v" + trimmed
-	return candidate, semver.IsValid(candidate)
+	if !semver.IsValid(candidate) {
+		return "", false
+	}
+	return candidate, true
+}
+
+func latestStableRelease(releases []network.GitHubRelease) *network.GitHubRelease {
+	var latest *network.GitHubRelease
+	latestVersion := ""
+	for i := range releases {
+		if releases[i].Prerelease {
+			continue
+		}
+		version, ok := parseSemverVersion(releases[i].TagName)
+		if !ok || semver.Prerelease(version) != "" {
+			continue
+		}
+		if latest == nil || semver.Compare(version, latestVersion) > 0 {
+			release := releases[i]
+			latest = &release
+			latestVersion = version
+		}
+	}
+	return latest
 }
 
 func (s *VersionService) CheckInstanceUpdates(forceRefresh bool) (InstanceUpdateCheckResult, error) {
@@ -198,13 +231,7 @@ func (s *VersionService) CheckInstanceUpdates(forceRefresh bool) (InstanceUpdate
 		if err != nil {
 			return InstanceUpdateCheckResult{}, err
 		}
-		for i := range releases {
-			if !releases[i].Prerelease {
-				release := releases[i]
-				latest = &release
-				break
-			}
-		}
+		latest = latestStableRelease(releases)
 	}
 	ids := make([]string, 0, len(manifest.Instances))
 	for id := range manifest.Instances {
@@ -216,20 +243,22 @@ func (s *VersionService) CheckInstanceUpdates(forceRefresh bool) (InstanceUpdate
 	var latestSemver string
 	if latest != nil {
 		latestVersion = latest.TagName
-		latestSemver, _ = normalizedSemver(latest.TagName)
+		latestSemver, _ = parseSemverVersion(latest.TagName)
 	}
 	for _, id := range ids {
 		inst := manifest.Instances[id]
 		checkEnabled := enabled && inst.CheckUpdateEnabled
 		info := InstanceUpdateInfo{InstanceID: id, CurrentVersion: inst.Version, CheckEnabled: checkEnabled}
+		if latest != nil {
+			latestCopy := latestVersion
+			info.LatestVersion = &latestCopy
+		}
 		if !checkEnabled {
 			info.State = "disabled"
 		} else if latest == nil || latestVersion == "" {
 			info.State = "unknown"
 		} else {
-			latestCopy := latestVersion
-			info.LatestVersion = &latestCopy
-			currentSemver, okCurrent := normalizedSemver(inst.Version)
+			currentSemver, okCurrent := parseSemverVersion(inst.Version)
 			if latestSemver == "" || !okCurrent {
 				info.State = "unknown"
 			} else if semver.Compare(latestSemver, currentSemver) > 0 {

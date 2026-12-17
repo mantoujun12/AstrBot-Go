@@ -72,6 +72,28 @@ func TestNextRunModes(t *testing.T) {
 	}
 }
 
+func TestScheduledActionValidationAndNotificationPolicy(t *testing.T) {
+	for _, action := range []string{"start_instance", "stop_instance", "backup", "hot_backup", "clear_cache"} {
+		if !validAction(action) {
+			t.Errorf("validAction(%q) = false", action)
+		}
+	}
+	for _, action := range []string{"", "shell", "START_INSTANCE"} {
+		if validAction(action) {
+			t.Errorf("validAction(%q) = true", action)
+		}
+	}
+	if _, err := normalize(Job{Name: "bad", Action: "shell", InstanceID: "instance", Mode: "interval"}); err == nil {
+		t.Fatal("normalize accepted an unknown action")
+	}
+	for _, action := range []string{"start_instance", "stop_instance", "backup", "hot_backup", "clear_cache"} {
+		want := action == "stop_instance" || action == "clear_cache"
+		if notifiesDirectly(action) != want {
+			t.Errorf("notifiesDirectly(%q) = %v, want %v", action, !want, want)
+		}
+	}
+}
+
 func TestWriteAndLoadJobsRoundTrip(t *testing.T) {
 	dir := t.TempDir()
 	note := "nightly"

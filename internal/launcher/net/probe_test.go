@@ -2,12 +2,14 @@ package net
 
 import (
 	"bufio"
+	"bytes"
 	"context"
 	"errors"
 	"io"
 	"net"
 	"net/http"
 	"net/url"
+	"sync"
 	"testing"
 	"time"
 
@@ -41,6 +43,67 @@ func TestExtractWheelURLPicksFirstWheelAsFallback(t *testing.T) {
 	}
 	if _, found := extractWheelURL("<a href='/simple/pip/'>none</a>"); found {
 		t.Error("a page without wheels must not yield a URL")
+	}
+}
+
+type blockingProbeBody struct {
+	data   []byte
+	closed chan struct{}
+	once   sync.Once
+}
+
+func (b *blockingProbeBody) Read(p []byte) (int, error) {
+	if len(b.data) > 0 {
+		n := copy(p, b.data)
+		b.data = b.data[n:]
+		return n, nil
+	}
+	<-b.closed
+	return 0, errors.New("body closed at speed budget")
+}
+
+func (b *blockingProbeBody) Close() error {
+	b.once.Do(func() { close(b.closed) })
+	return nil
+}
+
+type roundTripFunc func(*http.Request) (*http.Response, error)
+
+func (f roundTripFunc) RoundTrip(request *http.Request) (*http.Response, error) {
+	return f(request)
+}
+
+func TestProbeEndpointEnforcesSpeedBudget(t *testing.T) {
+	if testing.Short() {
+		t.Skip("speed budget test waits for the six second budget")
+	}
+	previousLookup := resolveLookup
+	resolveLookup = func(context.Context, string) ([]net.IPAddr, error) {
+		return []net.IPAddr{{IP: net.ParseIP("8.8.8.8")}}, nil
+	}
+	defer func() { resolveLookup = previousLookup }()
+
+	payload := bytes.Repeat([]byte("a"), 64*1024)
+	client := &Client{HTTP: &http.Client{Transport: roundTripFunc(func(request *http.Request) (*http.Response, error) {
+		return &http.Response{
+			StatusCode:    http.StatusOK,
+			Body:          &blockingProbeBody{data: append([]byte(nil), payload...), closed: make(chan struct{})},
+			Header:        make(http.Header),
+			ContentLength: -1,
+			Request:       request,
+		}, nil
+	})}}
+	started := time.Now()
+	result, err := ProbeEndpoint(context.Background(), client, "https://speed.example.com/file", ProbeStageSpeed, false)
+	elapsed := time.Since(started)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if elapsed >= probeTimeout {
+		t.Fatalf("speed probe used the full %v instead of the %v budget", elapsed, probeSpeedBudget)
+	}
+	if result.Bytes < uint64(len(payload)) || result.SpeedBps == nil {
+		t.Errorf("result = %+v", result)
 	}
 }
 
