@@ -1,6 +1,12 @@
 package dashboard
 
-import "testing"
+import (
+	"io"
+	"mime"
+	"mime/multipart"
+	"strings"
+	"testing"
+)
 
 func TestProxyTargetValidation(t *testing.T) {
 	valid := []struct{ method, path string }{
@@ -79,14 +85,49 @@ func TestNormalizeHostAndLoopback(t *testing.T) {
 	}
 }
 
-func TestDashboardScopeComparesCredentialsWithoutHashing(t *testing.T) {
-	a := dashboardScope{baseURL: "http://127.0.0.1:6185", username: "admin", password: "secret"}
+func TestDashboardScopeComparesPasswordDigest(t *testing.T) {
+	a := dashboardScope{
+		baseURL:        "http://127.0.0.1:6185",
+		username:       "admin",
+		passwordDigest: digestPassword("secret"),
+	}
 	b := a
 	if !a.equal(b) {
 		t.Fatal("identical scopes must match")
 	}
-	b.password = "different"
+	b.passwordDigest = digestPassword("different")
 	if a.equal(b) {
 		t.Fatal("changed password must start a new scope")
+	}
+	changedHost := a
+	changedHost.baseURL = "http://127.0.0.1:6186"
+	if a.equal(changedHost) {
+		t.Fatal("changed port must start a new scope")
+	}
+}
+
+func TestUploadMultipartPreservesValidatedMIME(t *testing.T) {
+	body, formType, err := buildUploadMultipart("报告.txt", "text/plain; charset=utf-8", []byte("hello"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	mediaType, params, err := mime.ParseMediaType(formType)
+	if err != nil || mediaType != "multipart/form-data" {
+		t.Fatalf("form content type = %q err=%v", formType, err)
+	}
+	reader := multipart.NewReader(strings.NewReader(string(body)), params["boundary"])
+	part, err := reader.NextPart()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if part.Header.Get("Content-Type") != "text/plain; charset=utf-8" {
+		t.Errorf("part content type = %q", part.Header.Get("Content-Type"))
+	}
+	if part.FileName() != "报告.txt" {
+		t.Errorf("part filename = %q", part.FileName())
+	}
+	content, err := io.ReadAll(part)
+	if err != nil || string(content) != "hello" {
+		t.Errorf("part content = %q err=%v", content, err)
 	}
 }

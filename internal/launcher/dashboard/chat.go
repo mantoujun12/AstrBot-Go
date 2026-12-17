@@ -7,6 +7,7 @@ import (
 	"bufio"
 	"bytes"
 	"context"
+	"crypto/sha256"
 	"crypto/subtle"
 	"encoding/base64"
 	"encoding/json"
@@ -17,6 +18,7 @@ import (
 	"mime/multipart"
 	"net"
 	"net/http"
+	"net/textproto"
 	"net/url"
 	"strings"
 	"sync"
@@ -84,16 +86,20 @@ type ChatStreamEvent struct {
 }
 
 type dashboardScope struct {
-	baseURL  string
-	username string
-	password string
+	baseURL        string
+	username       string
+	passwordDigest [sha256.Size]byte
+}
+
+func digestPassword(password string) [sha256.Size]byte {
+	return sha256.Sum256([]byte(password))
 }
 
 func (s dashboardScope) equal(other dashboardScope) bool {
 	if s.baseURL != other.baseURL || s.username != other.username {
 		return false
 	}
-	return subtle.ConstantTimeCompare([]byte(s.password), []byte(other.password)) == 1
+	return subtle.ConstantTimeCompare(s.passwordDigest[:], other.passwordDigest[:]) == 1
 }
 
 type dashboardSession struct {
@@ -122,10 +128,20 @@ func (a *AuthState) invalidate(instanceID string) {
 }
 
 type instanceEndpoint struct {
-	host     string
-	port     uint16
-	username string
-	password string
+	host              string
+	port              uint16
+	username          string
+	passwordKey       string
+	passwordPlaintext string
+	peer              *credentialPeer
+}
+
+func (e instanceEndpoint) resolvePassword() string {
+	return secrets.ResolveSecret(e.passwordKey, e.passwordPlaintext)
+}
+
+func (e instanceEndpoint) hasCredentials() bool {
+	return strings.TrimSpace(e.username) != "" && secrets.HasSecret(e.passwordKey, e.passwordPlaintext)
 }
 
 func normalizeHost(host string) string {
@@ -177,12 +193,13 @@ func endpointFor(manager *process.ProcessManager, instanceID string) (instanceEn
 			port = info.Port
 		}
 	}
-	password := secrets.ResolveSecret(secrets.InstanceDashboardPasswordKey(instanceID), record.DashboardPassword)
 	return instanceEndpoint{
-		host:     normalizeHost(record.Host),
-		port:     port,
-		username: strings.TrimSpace(record.DashboardUsername),
-		password: password,
+		host:              normalizeHost(record.Host),
+		port:              port,
+		username:          strings.TrimSpace(record.DashboardUsername),
+		passwordKey:       secrets.InstanceDashboardPasswordKey(instanceID),
+		passwordPlaintext: record.DashboardPassword,
+		peer:              newCredentialPeer(manager, instanceID),
 	}, nil
 }
 
@@ -215,9 +232,9 @@ func (a *AuthState) resolve(manager *process.ProcessManager, instanceID string) 
 		return instanceEndpoint{}, nil, err
 	}
 	scope := dashboardScope{
-		baseURL:  baseURL(endpoint.host, endpoint.port),
-		username: strings.TrimSpace(endpoint.username),
-		password: endpoint.password,
+		baseURL:        baseURL(endpoint.host, endpoint.port),
+		username:       strings.TrimSpace(endpoint.username),
+		passwordDigest: digestPassword(endpoint.resolvePassword()),
 	}
 	if existing, ok := a.sessions[instanceID]; ok && existing.scope.equal(scope) {
 		return endpoint, existing, nil
@@ -299,6 +316,9 @@ func parseLoginResponse(body []byte) (string, error) {
 }
 
 func credentialPost(endpoint instanceEndpoint, path string, secret *string, body any, timeout time.Duration) (int, []byte, error) {
+	if status, content, handled, err := endpoint.peer.postCredential(endpoint, path, secret, body, timeout); handled {
+		return status, content, err
+	}
 	payload, _ := json.Marshal(body)
 	ctx, cancel := context.WithTimeout(context.Background(), timeout)
 	defer cancel()
@@ -325,12 +345,13 @@ func credentialPost(endpoint instanceEndpoint, path string, secret *string, body
 
 func login(endpoint instanceEndpoint) (string, error) {
 	username := strings.TrimSpace(endpoint.username)
-	if username == "" || endpoint.password == "" {
+	password := endpoint.resolvePassword()
+	if username == "" || password == "" {
 		return "", networkError("Dashboard credentials are missing")
 	}
 	status, body, err := credentialPost(endpoint, "/api/auth/login", nil, map[string]string{
 		"username": username,
-		"password": endpoint.password,
+		"password": password,
 	}, listTimeout)
 	if err != nil {
 		return "", err
@@ -456,16 +477,14 @@ func GetWebuiSession(manager *process.ProcessManager, instanceID string) (WebuiS
 		return WebuiSession{}, apperr.InstanceNotRunning()
 	}
 	secret, hasSecret := desktop.Stored(instanceID)
-	credentials := strings.TrimSpace(endpoint.username) != "" && endpoint.password != ""
-	if !hasSecret && !credentials {
-		return WebuiSession{}, manualLoginError()
-	}
 	if hasSecret {
 		if token, username, err := desktopSessionExchange(endpoint, secret); err == nil {
 			return WebuiSession{Token: token, Username: username, Source: sourceDesktop}, nil
+		} else if !shouldFallbackAfterDesktopExchange(err) {
+			return WebuiSession{}, err
 		}
 	}
-	if !credentials {
+	if !endpoint.hasCredentials() {
 		return WebuiSession{}, manualLoginError()
 	}
 	token, err := login(endpoint)
@@ -677,26 +696,20 @@ func ChatUploadFile(manager *process.ProcessManager, instanceID, filename, conte
 	if _, _, err := mimeParseMediaType(contentType); err != nil {
 		return ChatUploadedFile{}, networkError("Dashboard access forbidden")
 	}
+	multipartBody, multipartType, err := buildUploadMultipart(filename, contentType, bytesData)
+	if err != nil {
+		return ChatUploadedFile{}, networkError("Dashboard stream failed")
+	}
 	endpoint, session, err := globalAuth.resolve(manager, instanceID)
 	if err != nil {
 		return ChatUploadedFile{}, err
 	}
 	resp, err := authorizedDo(session, endpoint, func(token string) (*http.Request, error) {
-		var body bytes.Buffer
-		writer := multipart.NewWriter(&body)
-		part, err := writer.CreateFormFile("file", filename)
+		req, err := http.NewRequest(http.MethodPost, baseURL(endpoint.host, endpoint.port)+"/api/v1/files", bytes.NewReader(multipartBody))
 		if err != nil {
 			return nil, err
 		}
-		if _, err := part.Write(bytesData); err != nil {
-			return nil, err
-		}
-		_ = writer.Close()
-		req, err := http.NewRequest(http.MethodPost, baseURL(endpoint.host, endpoint.port)+"/api/v1/files", &body)
-		if err != nil {
-			return nil, err
-		}
-		req.Header.Set("Content-Type", writer.FormDataContentType())
+		req.Header.Set("Content-Type", multipartType)
 		req.Header.Set("Authorization", "Bearer "+token)
 		req.Header.Set("User-Agent", userAgent)
 		return req, nil
@@ -729,6 +742,29 @@ func ChatUploadFile(manager *process.ProcessManager, instanceID, filename, conte
 
 func mimeParseMediaType(value string) (string, map[string]string, error) {
 	return mime.ParseMediaType(value)
+}
+
+func buildUploadMultipart(filename, contentType string, data []byte) ([]byte, string, error) {
+	var body bytes.Buffer
+	writer := multipart.NewWriter(&body)
+	disposition := mime.FormatMediaType("form-data", map[string]string{"name": "file", "filename": filename})
+	if disposition == "" {
+		return nil, "", errors.New("invalid multipart disposition")
+	}
+	header := make(textproto.MIMEHeader)
+	header.Set("Content-Disposition", disposition)
+	header.Set("Content-Type", contentType)
+	part, err := writer.CreatePart(header)
+	if err != nil {
+		return nil, "", err
+	}
+	if _, err := part.Write(data); err != nil {
+		return nil, "", err
+	}
+	if err := writer.Close(); err != nil {
+		return nil, "", err
+	}
+	return body.Bytes(), writer.FormDataContentType(), nil
 }
 
 func encodePathSegment(value string) string {

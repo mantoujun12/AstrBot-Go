@@ -297,6 +297,21 @@ func LaunchInstance(ctx context.Context, instanceID string) (process.LaunchResul
 	_ = stderrWriter.Close()
 	pid := uint32(cmd.Process.Pid)
 
+	ownership, launchExited, err := prepareInstanceOwnership(pid)
+	if err != nil {
+		_ = cmd.Process.Kill()
+		_ = stdoutReader.Close()
+		_ = stderrReader.Close()
+		slog.Error("Failed to prepare instance " + instanceID + ": " + err.Error())
+		return process.LaunchResult{}, err
+	}
+	ownershipHandedOff := false
+	defer func() {
+		if !ownershipHandedOff {
+			closeInstanceOwnership(ownership)
+		}
+	}()
+
 	executablePath, err := resolveChildExecutablePath(pid)
 	if err != nil {
 		_ = cmd.Process.Kill()
@@ -309,6 +324,9 @@ func LaunchInstance(ctx context.Context, instanceID string) (process.LaunchResul
 	exitCh := make(chan error, 1)
 	go func() {
 		err := cmd.Wait()
+		if launchExited != nil {
+			launchExited.Store(true)
+		}
 		if err != nil {
 			slog.Warn(fmt.Sprintf("Instance %s process exited: %v", instanceID, err))
 		} else {
@@ -363,11 +381,14 @@ func LaunchInstance(ctx context.Context, instanceID string) (process.LaunchResul
 		if err := instance.EmitDeployProgress(instanceID, "done", "InstanceStarted", 100); err != nil {
 			return process.LaunchResult{}, err
 		}
+		ownershipHandedOff = true
 		return process.LaunchResult{
 			PID:              pid,
 			ExecutablePath:   executablePath,
 			Port:             port,
 			DashboardEnabled: dashboardEnabled,
+			Ownership:        ownership,
+			LaunchExited:     launchExited,
 		}, nil
 	case exitErr := <-exitCh:
 		detail := "Instance exited before startup completed"

@@ -8,6 +8,7 @@ import (
 	"log/slog"
 	"sort"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/mantoujun12/AstrBot-Go/internal/launcher/apperr"
@@ -29,12 +30,23 @@ const (
 	launchFailurePrefix  = "launch failed: "
 )
 
+// InstanceOwnership is an opaque platform resource tied to a launched
+// instance process. On Windows it is a kill-on-close Job Object; it is nil on
+// other platforms.
+type InstanceOwnership interface {
+	Close() error
+}
+
 // LaunchResult describes a launched instance process.
 type LaunchResult struct {
 	PID              uint32
 	ExecutablePath   string
 	Port             uint16
 	DashboardEnabled bool
+	// Ownership carries the platform process ownership guard for this launch.
+	Ownership InstanceOwnership
+	// LaunchExited becomes true when the launched process exits.
+	LaunchExited *atomic.Bool
 }
 
 // Launcher starts an instance process and waits for startup completion.
@@ -84,6 +96,14 @@ type instanceEntry struct {
 	dashboardEnabled   bool
 	startedAt          time.Time
 	startedAtMs        *int64
+	ownership          InstanceOwnership
+	launchExited       *atomic.Bool
+}
+
+func closeInstanceOwnership(ownership InstanceOwnership) {
+	if ownership != nil {
+		_ = ownership.Close()
+	}
 }
 
 type restartTracker struct {
@@ -397,12 +417,14 @@ func (m *ProcessManager) launchAndFinalize(id string) (uint16, error) {
 			slog.Info(fmt.Sprintf("Killing late-started instance %s (pid: %d) due to shutdown", id, result.PID))
 			GracefulShutdown([]Target{{PID: result.PID, ExecutablePath: result.ExecutablePath}})
 		}
+		closeInstanceOwnership(result.Ownership)
 		return 0, apperr.Process(fmt.Sprintf("Cannot start instance %s: application is shutting down", id))
 	}
 	if err != nil {
 		delete(m.slots, id)
 		m.mu.Unlock()
 		m.notify()
+		closeInstanceOwnership(result.Ownership)
 		return 0, err
 	}
 	now := time.Now()
@@ -419,6 +441,8 @@ func (m *ProcessManager) launchAndFinalize(id string) (uint16, error) {
 		dashboardEnabled:   result.DashboardEnabled,
 		startedAt:          now,
 		startedAtMs:        &startedAtMs,
+		ownership:          result.Ownership,
+		launchExited:       result.LaunchExited,
 	}
 	m.mu.Unlock()
 	m.notify()
@@ -461,9 +485,14 @@ func (m *ProcessManager) revertStop(id string) bool {
 
 func (m *ProcessManager) finalizeStop(id string) {
 	m.mu.Lock()
+	var ownership InstanceOwnership
+	if entry, ok := m.slots[id]; ok {
+		ownership = entry.ownership
+	}
 	delete(m.slots, id)
 	delete(m.restarts, id)
 	m.mu.Unlock()
+	closeInstanceOwnership(ownership)
 	m.notify()
 }
 
@@ -548,16 +577,26 @@ func (m *ProcessManager) RestartInstance(id string) (uint16, error) {
 		}
 		m.mu.Lock()
 		if m.shuttingDown {
+			var ownership InstanceOwnership
+			if entry, ok := m.slots[id]; ok {
+				ownership = entry.ownership
+			}
 			delete(m.slots, id)
 			m.mu.Unlock()
+			closeInstanceOwnership(ownership)
 			m.notify()
 			return 0, apperr.Process(fmt.Sprintf("Cannot restart instance %s: application is shutting down", id))
 		}
+		var ownership InstanceOwnership
 		if entry, ok := m.slots[id]; ok {
+			ownership = entry.ownership
+			entry.ownership = nil
+			entry.launchExited = nil
 			entry.kind = slotStarting
 			m.slots[id] = entry
 		}
 		m.mu.Unlock()
+		closeInstanceOwnership(ownership)
 	}
 	m.notify()
 	return m.launchAndFinalize(id)
@@ -568,21 +607,31 @@ func (m *ProcessManager) Shutdown() {
 	m.mu.Lock()
 	m.shuttingDown = true
 	targets := make([]Target, 0)
+	ownerships := make([]InstanceOwnership, 0)
 	for id, entry := range m.slots {
 		if entry.kind == slotLive || entry.kind == slotStopping {
 			targets = append(targets, Target{PID: entry.pid, ExecutablePath: entry.executablePath})
+		}
+		if entry.ownership != nil {
+			ownerships = append(ownerships, entry.ownership)
 		}
 		delete(m.slots, id)
 	}
 	m.mu.Unlock()
 	m.shutdownCancel()
 	if len(targets) == 0 {
+		for _, ownership := range ownerships {
+			closeInstanceOwnership(ownership)
+		}
 		return
 	}
 	for _, target := range targets {
 		slog.Info(fmt.Sprintf("Stopping instance process (pid: %d)", target.PID))
 	}
 	GracefulShutdown(targets)
+	for _, ownership := range ownerships {
+		closeInstanceOwnership(ownership)
+	}
 }
 
 func (m *ProcessManager) monitorTick() {
@@ -623,8 +672,10 @@ func (m *ProcessManager) monitorTick() {
 			continue
 		}
 		removed := false
+		var ownership InstanceOwnership
 		m.mu.Lock()
 		if entry, ok := m.slots[snapshot.id]; ok && entry.kind == slotLive && entry.pid == snapshot.pid {
+			ownership = entry.ownership
 			delete(m.slots, snapshot.id)
 			removed = true
 		}
@@ -632,6 +683,7 @@ func (m *ProcessManager) monitorTick() {
 		if !removed {
 			continue
 		}
+		closeInstanceOwnership(ownership)
 		slog.Info(fmt.Sprintf("Removed dead process tracking entry for instance %s", snapshot.id))
 		m.notify()
 		m.handleUnexpectedExit(snapshot.id, fmt.Sprintf("process exited (pid %d)", snapshot.pid))
