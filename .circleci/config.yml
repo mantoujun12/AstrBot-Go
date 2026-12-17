@@ -24,7 +24,8 @@ workflows:
     jobs:
       - path-filtering/filter:
           name: filter-paths
-          base-revision: main
+          # Legacy maintenance compares against legacy; main has a separate history.
+          base-revision: legacy
           config-path: .circleci/continue_config.yml
           mapping: |
             src/.* frontend true
