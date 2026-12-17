@@ -20,7 +20,7 @@ Keep entries brief and describe only user-visible changes. Do not add empty sect
 
 When preparing a release, dispatch the manual **Bump Version** workflow on `main` with a semantic `version` on the `v0.7.x` line and `target: legacy`:
 
-1. The workflow validates the `v0.7.x` channel, updates every embedded legacy version listed in `AGENTS.md`, renames `unreleased.md` to `v<version>.md`, recreates an empty draft, and opens a release PR against `legacy`. Do not edit `pnpm-lock.yaml` or `Cargo.lock` manually; the bump helper updates only the `astrbot-go` entry in `src-tauri/Cargo.lock` and keeps the legacy updater endpoint on the `legacy-updater` channel.
+1. The workflow validates the `v0.7.x` channel, updates every embedded legacy version listed in `AGENTS.md`, runs `cargo check` under `src-tauri` and validates `src-tauri/Cargo.lock` after every legacy bump, renames `unreleased.md` to `v<version>.md`, recreates an empty draft, and opens a release PR against `legacy`. Do not edit `pnpm-lock.yaml` or `Cargo.lock` manually; the bump helper also keeps the legacy updater endpoint on the `legacy-updater` channel.
 2. Add the full Markdown link to the source PR to every entry in the version file. Use parentheses for English entries, for example `([#8](https://github.com/mantoujun12/AstrBot-Go/pull/8))`, and full-width parentheses for Chinese entries, for example `（[#8](https://github.com/mantoujun12/AstrBot-Go/pull/8)）`. The English and Chinese entries for the same logical change must link to the same PR.
 3. Before merging, rebase onto the latest `legacy` and make sure any concurrently added entries are moved back to the new `unreleased.md`; `v<version>.md` should contain only changes included in this release.
 4. Merge into `legacy`. `.github/workflows/legacy-release.yml` validates every legacy version source, the legacy updater endpoint, and the version file, then builds Windows x64/ARM64, Linux x64, and macOS Apple Silicon/Intel artifacts and creates the GitHub Release titled `Legacy v<version>`. The version file forms the first part of the release notes; the workflow then appends GitHub's automatically generated changelog, including contributors and the Full Changelog link, separated by a divider.
@@ -54,7 +54,7 @@ After releasing, continue development by adding changes to the new `unreleased.m
 
 准备发版时，在 `main` 上手动运行 **Bump Version** 工作流，填写 `v0.7.x` 版本线的语义化 `version` 与 `target: legacy`：
 
-1. 工作流会校验 `v0.7.x` 版本线，更新 `AGENTS.md` 列出的全部 Legacy 内嵌版本来源，将 `unreleased.md` 重命名为 `v<版本号>.md`，重建空草稿，并创建以 `legacy` 为基线的版本更新 PR。不要手动编辑 `pnpm-lock.yaml` 或 `Cargo.lock`；bump 辅助脚本只更新 `src-tauri/Cargo.lock` 中 `astrbot-go` 的条目，并使 Legacy 更新地址保持在 `legacy-updater` 通道上。
+1. 工作流会校验 `v0.7.x` 版本线，更新 `AGENTS.md` 列出的全部 Legacy 内嵌版本来源；每次 Legacy 版本更新后都会在 `src-tauri` 下运行 `cargo check` 并校验 `src-tauri/Cargo.lock`，随后将 `unreleased.md` 重命名为 `v<版本号>.md`，重建空草稿，并创建以 `legacy` 为基线的版本更新 PR。不要手动编辑 `pnpm-lock.yaml` 或 `Cargo.lock`；bump 辅助脚本还会使 Legacy 更新地址保持在 `legacy-updater` 通道上。
 2. 为版本文件中的每条记录补上来源 PR 的完整 Markdown 链接：英文条目使用半角括号，例如 `([#8](https://github.com/mantoujun12/AstrBot-Go/pull/8))`；中文条目使用全角括号，例如 `（[#8](https://github.com/mantoujun12/AstrBot-Go/pull/8)）`。同一逻辑条目的英文和中文必须链接到同一个 PR。
 3. 合并前先变基到最新 `legacy`，确认 `unreleased.md` 中并发新增的条目已移回新的 `unreleased.md`；`v<版本号>.md` 只保留本次发布的内容。
 4. 合入 `legacy`。`.github/workflows/legacy-release.yml` 会校验全部 Legacy 版本来源、Legacy 更新地址与版本文件，然后构建 Windows x64/ARM64、Linux x64 与 macOS Apple Silicon/Intel 产物，并创建标题为 `Legacy v<版本号>` 的 GitHub Release。版本文件的内容会作为 GitHub Release 说明的第一部分，工作流随后附上 GitHub 自动生成的变更列表（包括贡献者和 Full Changelog 链接），两者以分隔线隔开。

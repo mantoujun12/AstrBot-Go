@@ -75,7 +75,12 @@ if (target === "legacy" && !(versionParts[0] === 0 && versionParts[1] === 7)) {
 }
 
 const relPath = (relative) => path.join(root, relative);
+const stagedFiles = new Map();
+const originalFiles = new Map();
+const updated = [];
+
 const readFile = (relative) => {
+  if (stagedFiles.has(relative)) return stagedFiles.get(relative);
   const full = relPath(relative);
   if (!fs.existsSync(full)) fail(`required file not found: ${relative}`);
   return fs.readFileSync(full, "utf8");
@@ -100,14 +105,47 @@ if (target === "legacy" && !fs.existsSync(relPath("src-tauri/tauri.conf.json")))
   fail("target legacy requires src-tauri/tauri.conf.json; check out the legacy branch");
 }
 
-const updated = [];
+const draftPath = "changelogs/unreleased.md";
+const versionChangelogPath = `changelogs/v${version}.md`;
+if (fs.existsSync(relPath(versionChangelogPath))) {
+  fail(`${versionChangelogPath} already exists`);
+}
+const draftContent = readFile(draftPath);
 
 function update(relative, transform) {
   const before = readFile(relative);
   const after = transform(before);
   if (after === before) fail(`no version change applied to ${relative}`);
-  writeFile(relative, after);
+  if (!originalFiles.has(relative)) originalFiles.set(relative, before);
+  stagedFiles.set(relative, after);
   updated.push(relative);
+}
+
+function applyStagedChanges() {
+  const touched = [];
+  let current = null;
+  try {
+    for (const [relative, content] of stagedFiles) {
+      current = relative;
+      touched.push(relative);
+      writeFile(relative, content);
+    }
+  } catch (error) {
+    for (const relative of touched.reverse()) {
+      try {
+        if (originalFiles.has(relative)) {
+          writeFile(relative, originalFiles.get(relative));
+        } else {
+          fs.rmSync(relPath(relative), { force: true });
+        }
+      } catch (rollbackError) {
+        console.error(
+          `::warning::failed to roll back ${relative}: ${rollbackError.message}`
+        );
+      }
+    }
+    fail(`failed to write ${current}: ${error.message}`);
+  }
 }
 
 function replaceOnce(content, pattern, replacement, label) {
@@ -502,20 +540,16 @@ if (target === "main") {
   updateLegacyVersionFiles();
 }
 
-const draftPath = "changelogs/unreleased.md";
-const versionChangelogPath = `changelogs/v${version}.md`;
-const draftContent = readFile(draftPath);
-if (fs.existsSync(relPath(versionChangelogPath))) {
-  fail(`${versionChangelogPath} already exists`);
-}
 if (draftContent.trim() === "") {
   console.warn(
     `::warning::${draftPath} is empty; the release workflow will skip until entries are added`
   );
 }
-writeFile(versionChangelogPath, draftContent);
-writeFile(draftPath, "");
+originalFiles.set(draftPath, draftContent);
+stagedFiles.set(versionChangelogPath, draftContent);
+stagedFiles.set(draftPath, "");
 updated.push(versionChangelogPath, draftPath);
+applyStagedChanges();
 
 console.log(`Updated ${updated.length} files for ${target} v${version}:`);
 for (const relative of updated) {
