@@ -20,16 +20,16 @@ orbs:
   path-filtering: circleci/path-filtering@3.0.0
 
 workflows:
-  setup:
+  setup-pr:
+    when:
+      equal: [pull_request, << pipeline.event.name >>]
     jobs:
-      - path-filtering/filter:
+      - path-filtering/filter: &legacy-path-filter
           name: filter-paths
-          # Legacy maintenance compares against legacy; main has a separate history.
-          base-revision: legacy
-          # A direct legacy push compares with its parent commit.
-          same-base-run: true
+          base-revision: << pipeline.event.github.pull_request.base.ref >>
           config-path: .circleci/continue_config.yml
-          mapping: |
+          same-base-run: true
+          mapping: &legacy-path-mapping |
             src/.* frontend true
             public/.* frontend true
             index\.html frontend true
@@ -42,3 +42,11 @@ workflows:
             src-tauri/.* backend true
             \.circleci/.* frontend true
             \.circleci/.* backend true
+  setup-push:
+    when:
+      equal: [push, << pipeline.event.name >>]
+    jobs:
+      - path-filtering/filter:
+          <<: *legacy-path-filter
+          # Cover every commit in a direct push, including the first mapped change.
+          base-revision: << pipeline.git.base_revision >>
