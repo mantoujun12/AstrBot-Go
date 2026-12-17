@@ -7,6 +7,9 @@ import (
 	"bufio"
 	"bytes"
 	"context"
+	"crypto/hmac"
+	"crypto/rand"
+	"crypto/sha256"
 	"crypto/subtle"
 	"encoding/base64"
 	"encoding/json"
@@ -87,17 +90,39 @@ type ChatStreamEvent struct {
 }
 
 type dashboardScope struct {
-	baseURL  string
-	username string
-	password string
+	baseURL        string
+	username       string
+	passwordDigest [sha256.Size]byte
+}
+
+var dashboardPasswordKey struct {
+	once sync.Once
+	key  []byte
+	err  error
+}
+
+func dashboardPasswordDigest(password string) ([sha256.Size]byte, error) {
+	dashboardPasswordKey.once.Do(func() {
+		dashboardPasswordKey.key = make([]byte, 32)
+		_, dashboardPasswordKey.err = rand.Read(dashboardPasswordKey.key)
+	})
+	if dashboardPasswordKey.err != nil {
+		return [sha256.Size]byte{}, apperr.Other("Failed to initialize dashboard session identity")
+	}
+	// A per-process HMAC identifies the authentication scope without retaining
+	// the plaintext password or an unkeyed password hash in the session cache.
+	mac := hmac.New(sha256.New, dashboardPasswordKey.key)
+	_, _ = mac.Write([]byte(password))
+	var result [sha256.Size]byte
+	copy(result[:], mac.Sum(nil))
+	return result, nil
 }
 
 func (s dashboardScope) equal(other dashboardScope) bool {
 	if s.baseURL != other.baseURL || s.username != other.username {
 		return false
 	}
-	// This comparison exists only to reuse an in-memory authenticated session.
-	return subtle.ConstantTimeCompare([]byte(s.password), []byte(other.password)) == 1
+	return subtle.ConstantTimeCompare(s.passwordDigest[:], other.passwordDigest[:]) == 1
 }
 
 type dashboardSession struct {
@@ -248,10 +273,14 @@ func (a *AuthState) resolve(manager *process.ProcessManager, instanceID string) 
 	if err != nil {
 		return instanceEndpoint{}, nil, err
 	}
+	digest, err := dashboardPasswordDigest(endpoint.resolvePassword())
+	if err != nil {
+		return instanceEndpoint{}, nil, err
+	}
 	scope := dashboardScope{
-		baseURL:  baseURL(endpoint.host, endpoint.port),
-		username: strings.TrimSpace(endpoint.username),
-		password: endpoint.resolvePassword(),
+		baseURL:        baseURL(endpoint.host, endpoint.port),
+		username:       strings.TrimSpace(endpoint.username),
+		passwordDigest: digest,
 	}
 	if existing, ok := a.sessions[instanceID]; ok && existing.scope.equal(scope) {
 		return endpoint, existing, nil

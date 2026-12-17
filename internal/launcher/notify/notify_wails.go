@@ -19,12 +19,11 @@ import (
 )
 
 var (
-	nativeOnce      sync.Once
-	nativeService   atomic.Pointer[notifications.NotificationService]
-	nativeInitErr   error
-	nativeSequence  atomic.Uint64
-	nativeAuthOnce  sync.Once
-	nativeAuthError error
+	nativeOnce     sync.Once
+	nativeService  atomic.Pointer[notifications.NotificationService]
+	nativeInitErr  error
+	nativeSequence atomic.Uint64
+	nativeAuthMu   sync.Mutex
 )
 
 func nativeNotifications() (*notifications.NotificationService, error) {
@@ -79,25 +78,23 @@ func dispatchNative(title, body string) error {
 }
 
 func ensureNativeAuthorization(service *notifications.NotificationService) error {
-	nativeAuthOnce.Do(func() {
-		authorized, err := service.CheckNotificationAuthorization()
-		if err != nil {
-			nativeAuthError = err
-			return
-		}
-		if authorized {
-			return
-		}
-		granted, err := service.RequestNotificationAuthorization()
-		if err != nil {
-			nativeAuthError = err
-			return
-		}
-		if !granted {
-			nativeAuthError = errors.New("macOS notification permission was not granted")
-		}
-	})
-	return nativeAuthError
+	nativeAuthMu.Lock()
+	defer nativeAuthMu.Unlock()
+	authorized, err := service.CheckNotificationAuthorization()
+	if err != nil {
+		return err
+	}
+	if authorized {
+		return nil
+	}
+	granted, err := service.RequestNotificationAuthorization()
+	if err != nil {
+		return err
+	}
+	if !granted {
+		return errors.New("macOS notification permission was not granted")
+	}
+	return nil
 }
 
 // Shutdown releases the platform notification service on application exit.

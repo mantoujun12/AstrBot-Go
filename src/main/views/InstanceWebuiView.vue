@@ -152,8 +152,8 @@ function handleFrameLoad(): void {
 const iframeRef = ref<HTMLIFrameElement | null>(null);
 const sessionToastShown = ref(false);
 
-// Passwordless sign-in for the embedded WebUI: Rust exchanges the desktop
-// session secret (or the stored panel credentials) for a dashboard JWT, and
+// Passwordless sign-in for the embedded WebUI: the backend exchanges the
+// desktop session secret (or the stored panel credentials) for a dashboard JWT, and
 // the frame-side initialization script applies it to the SPA storage.
 async function injectWebuiSession(): Promise<void> {
   const target = instance.value;

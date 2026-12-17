@@ -157,16 +157,23 @@ func TestDashboardRedirectPolicyStaysOnSameOrigin(t *testing.T) {
 }
 
 func TestDashboardScopeComparesCredentials(t *testing.T) {
+	digest, err := dashboardPasswordDigest("secret")
+	if err != nil {
+		t.Fatal(err)
+	}
 	a := dashboardScope{
-		baseURL:  "http://127.0.0.1:6185",
-		username: "admin",
-		password: "secret",
+		baseURL:        "http://127.0.0.1:6185",
+		username:       "admin",
+		passwordDigest: digest,
 	}
 	b := a
 	if !a.equal(b) {
 		t.Fatal("identical scopes must match")
 	}
-	b.password = "different"
+	b.passwordDigest, err = dashboardPasswordDigest("different")
+	if err != nil {
+		t.Fatal(err)
+	}
 	if a.equal(b) {
 		t.Fatal("changed password must start a new scope")
 	}
