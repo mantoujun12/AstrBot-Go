@@ -213,7 +213,7 @@ const zhCN = {
       "appName": "应用名称",
       "version": "版本",
       "launcherRepoDescription": "AstrBot 桌面启动器主仓库。",
-      "currentRepoDescription": "当前桌面端仓库，基于 Tauri 2 与 Vue 3 实现。",
+      "currentRepoDescription": "当前桌面端仓库，基于 Wails v3、Go 与 Vue 3 实现。",
       "astrbotRepoDescription": "AstrBot 核心项目上游仓库。",
       "openLauncherRepo": "打开 astrbot-launcher 主仓库",
       "openCurrentRepo": "打开 astrbot-go 当前仓库",

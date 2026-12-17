@@ -234,7 +234,7 @@ const jaJP = {
       appName: "アプリ名",
       version: "バージョン",
       launcherRepoDescription: "AstrBot デスクトップランチャーのメインリポジトリ。",
-      currentRepoDescription: "Tauri 2 と Vue 3 で実装された現在のデスクトップリポジトリ。",
+      currentRepoDescription: "Wails v3、Go、Vue 3 で実装された現在のデスクトップリポジトリ。",
       astrbotRepoDescription: "AstrBot コアプロジェクトの上流リポジトリ。",
       openLauncherRepo: "astrbot-launcher メインリポジトリを開く",
       openCurrentRepo: "astrbot-go 現在のリポジトリを開く",
