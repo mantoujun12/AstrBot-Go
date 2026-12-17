@@ -501,7 +501,7 @@ func (s *TrayService) ensurePanelLocked() {
 		Hidden:          true,
 		HideOnFocusLost: true,
 		InitialPosition: application.WindowCentered,
-		URL:             "/tray-panel.html",
+		URL:             "/src/tray/tray-panel.html",
 	})
 	window.OnWindowEvent(wailsevents.Common.WindowLostFocus, func(*application.WindowEvent) {
 		s.handlePanelBlur()
