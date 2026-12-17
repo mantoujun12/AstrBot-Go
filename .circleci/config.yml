@@ -26,6 +26,8 @@ workflows:
           name: filter-paths
           # Legacy maintenance compares against legacy; main has a separate history.
           base-revision: legacy
+          # A direct legacy push compares with its parent commit.
+          same-base-run: true
           config-path: .circleci/continue_config.yml
           mapping: |
             src/.* frontend true
