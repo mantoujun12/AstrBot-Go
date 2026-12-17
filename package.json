@@ -17,7 +17,7 @@
   },
   "dependencies": {
     "@fontsource-variable/outfit": "^5.3.1",
-    "@lucide/vue": "^1.89.0",
+    "@lucide/vue": "^1.91.0",
     "@mdi/font": "^7.4.47",
     "@wailsio/runtime": "3.1.0",
     "axios": "^1.22.0",
@@ -27,14 +27,14 @@
     "markstream-vue": "2.0.34",
     "shiki": "^4.6.1",
     "vue": "^3.5.47",
-    "vue-i18n": "^11.4.27",
-    "vue-router": "^5.6.1"
+    "vue-i18n": "^11.5.0",
+    "vue-router": "^5.7.1"
   },
   "devDependencies": {
     "@types/markdown-it": "^14.2.0",
     "@vitejs/plugin-vue": "^6.1.1",
     "@vitest/coverage-v8": "^5.1.2",
-    "jsdom": "^31.0.1",
+    "jsdom": "^31.3.0",
     "sass-embedded": "^1.109.0",
     "typescript": "~6.0.3",
     "vite": "^8.4.2",
