@@ -1,0 +1,44 @@
+// Keep Vuetify's interaction handling and clipping, with a softer Material You state layer.
+.v-ripple__container .v-ripple__animation {
+  background: none;
+  overflow: visible;
+
+  &::before {
+    content: "";
+    position: absolute;
+    // Vuetify's circle already covers the control's diagonal. Spread the soft
+    // edge further out so the 65% solid core fills the control while held; the
+    // outer ripple container still clips it to the control shape.
+    inset: -30%;
+    border-radius: 50%;
+    background: radial-gradient(
+      closest-side,
+      currentColor max(calc(100% - 70px), 65%),
+      transparent 100%
+    );
+  }
+
+  &--in {
+    opacity: 0.12;
+    transition:
+      transform 450ms cubic-bezier(0.2, 0, 0, 1),
+      opacity 105ms linear;
+  }
+
+  &--out {
+    opacity: 0;
+    // Keeps expanding after release; Vuetify removes the ripple after 300ms.
+    transition:
+      transform 450ms cubic-bezier(0.2, 0, 0, 1),
+      opacity 300ms linear;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .v-ripple__container .v-ripple__animation {
+    &--in,
+    &--out {
+      transition: opacity 100ms linear;
+    }
+  }
+}

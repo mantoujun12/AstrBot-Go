@@ -1,0 +1,75 @@
+@use '../variables' as *;
+
+//
+// Light Buttons
+//
+
+.v-btn {
+  &.bg-lightsecondary {
+    &:hover,
+    &:active,
+    &:focus {
+      background-color: rgb(var(--v-theme-secondary)) !important;
+      color: $white !important;
+    }
+  }
+}
+
+// Unlayered styles override the .v-btn--icon radius and the .rounded-pill
+// utility in Vuetify's @layer, so both are excluded explicitly.
+.v-btn:not(.v-btn--icon):not(.rounded-pill) {
+  text-transform: capitalize;
+  letter-spacing: $btn-letter-spacing;
+  border-radius: var(--astrbot-radius-control);
+}
+
+// Buttons inside groups (v-btn-toggle/v-btn-group) must keep Vuetify's square
+// joins; the group container owns the outline. The global .v-btn:not(...):not(...)
+// rule has specificity (0,3,0), so the same exclusions raise this selector to
+// (0,4,0) — the earlier (0,2,0) version never actually took effect.
+.v-btn-group > .v-btn:not(.v-btn--icon):not(.rounded-pill) {
+  border-radius: 0;
+}
+
+// The group container's radius uses the control token (Vuetify defaults to
+// 4px); first/last buttons follow it via the inherit rules below.
+.v-btn-group {
+  border-radius: var(--astrbot-radius-control);
+}
+
+// First/last buttons inherit the container radius (Vuetify's inherit rules live
+// in @layer, so they need the extra specificity too). Corner longhands are
+// required and must come after the square rule: the inherit shorthand would
+// round the inner corners as well.
+.v-btn-group--horizontal > .v-btn:first-child:not(.v-btn--icon) {
+  border-start-start-radius: inherit;
+  border-end-start-radius: inherit;
+}
+
+.v-btn-group--horizontal > .v-btn:last-child:not(.v-btn--icon) {
+  border-start-end-radius: inherit;
+  border-end-end-radius: inherit;
+}
+
+.v-btn-group--vertical > .v-btn:first-child:not(.v-btn--icon) {
+  border-start-start-radius: inherit;
+  border-start-end-radius: inherit;
+}
+
+.v-btn-group--vertical > .v-btn:last-child:not(.v-btn--icon) {
+  border-end-start-radius: inherit;
+  border-end-end-radius: inherit;
+}
+.v-btn--icon.v-btn--density-default {
+  width: calc(var(--v-btn-height) + 6px);
+  height: calc(var(--v-btn-height) + 6px);
+}
+
+// Icon buttons inside v-btn-toggle/v-btn-group inherit the group's density
+// and an inline height: auto stretch to the group's fixed height, but Vuetify
+// keeps the standalone compact width (calc(var(--v-btn-height) - 8px)), so
+// small buttons render 20px wide against the 36px compact group height.
+// Match the stretched height instead (small: 28px + 8px = 36px).
+.v-btn-group .v-btn--icon.v-btn--density-compact {
+  width: calc(var(--v-btn-height) + 8px);
+}

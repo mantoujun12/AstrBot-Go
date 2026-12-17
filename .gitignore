@@ -1,0 +1,36 @@
+# Logs
+/logs
+*.log
+npm-debug.log*
+yarn-debug.log*
+yarn-error.log*
+pnpm-debug.log*
+lerna-debug.log*
+
+node_modules
+dist
+dist-ssr
+*.local
+coverage
+test-report.junit.xml
+
+# Editor directories and files
+.vscode/*
+.pi/*
+!.vscode/extensions.json
+.idea
+.DS_Store
+*.suo
+*.ntvs*
+*.njsproj
+*.sln
+*.sw?
+
+# Wails Go build
+bin
+*.syso
+src/bindings
+.task/
+
+# Pinned WiX cache used by build/windows/msi/build-msi.ps1
+build/windows/msi/.wix314/

@@ -1,0 +1,10 @@
+[Desktop Entry]
+Version=1.0
+Name=AstrBot Go
+Comment=Desktop launcher for AstrBot
+Exec=astrbot-go %u
+Terminal=false
+Type=Application
+Icon=astrbot-go
+Categories=Utility;
+StartupWMClass=astrbot-go

@@ -1,0 +1,28 @@
+diff --git a/dist/index.cjs b/dist/index.cjs
+index b6e595f1c4d6eb0a65342ea64e3fdfa01f3f77de..ff58bfd4f2010c0660619672cde6f1424092a43f 100644
+--- a/dist/index.cjs
++++ b/dist/index.cjs
+@@ -24337,7 +24337,8 @@ function getString(value) {
+ 	return typeof value === "string" ? value : value == null ? "" : String(value);
+ }
+ function isSafeAttrName(value) {
+-	return /^[^\s"'<>`=]+$/.test(value) && !/^on/i.test(value);
++	// HTML parsing can treat a slash as a separator before another attribute.
++	return /^[^\s"'<>`=\/]+$/.test(value) && !/^on/i.test(value);
+ }
+ function escapeHtml$1(value) {
+ 	return getString(value).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;").replace(/'/g, "&#39;");
+diff --git a/dist/index.js b/dist/index.js
+index 96baef7ee6f84a0bc9b27dbf8629bac875295df4..9751da575d3a3e37bc59e2961396399d9233d326 100644
+--- a/dist/index.js
++++ b/dist/index.js
+@@ -24336,7 +24336,8 @@ function getString(value) {
+ 	return typeof value === "string" ? value : value == null ? "" : String(value);
+ }
+ function isSafeAttrName(value) {
+-	return /^[^\s"'<>`=]+$/.test(value) && !/^on/i.test(value);
++	// HTML parsing can treat a slash as a separator before another attribute.
++	return /^[^\s"'<>`=\/]+$/.test(value) && !/^on/i.test(value);
+ }
+ function escapeHtml$1(value) {
+ 	return getString(value).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;").replace(/'/g, "&#39;");

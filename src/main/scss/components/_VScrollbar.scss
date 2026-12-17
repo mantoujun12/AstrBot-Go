@@ -1,0 +1,107 @@
+/* Custom scrollbar styling — follows the theme */
+
+:root {
+  --astrbot-scrollbar-track: transparent;
+  --astrbot-scrollbar-thumb-hover: rgba(var(--v-theme-primary), 0.84);
+  --astrbot-scrollbar-thumb-active: rgba(var(--v-theme-primary), 0.94);
+}
+
+/* Fading applies to each scroll container independently; nested areas don't affect each other. */
+* {
+  --astrbot-scrollbar-opacity: 0;
+}
+
+/* Global scrollbar styles */
+::-webkit-scrollbar {
+  width: 6px;
+  height: 6px;
+}
+
+::-webkit-scrollbar-track {
+  background: var(--astrbot-scrollbar-track);
+  border-radius: 5px;
+}
+
+::-webkit-scrollbar-thumb {
+  background: rgba(
+    var(--v-theme-primary),
+    calc(0.72 * var(--astrbot-scrollbar-opacity))
+  );
+  border-radius: 5px;
+  border: none;
+}
+
+::-webkit-scrollbar-thumb:hover {
+  background: var(--astrbot-scrollbar-thumb-hover);
+}
+
+::-webkit-scrollbar-thumb:active {
+  background: var(--astrbot-scrollbar-thumb-active);
+}
+
+::-webkit-scrollbar-corner {
+  background: transparent;
+}
+
+/* Thin scrollbar variant */
+.thin-scrollbar {
+  ::-webkit-scrollbar {
+    width: 4px;
+    height: 4px;
+  }
+}
+
+/* Chat area scrollbar */
+.chat-scrollbar {
+  ::-webkit-scrollbar {
+    width: 6px;
+  }
+
+  ::-webkit-scrollbar-track {
+    background: var(--astrbot-scrollbar-track);
+    border-radius: 4px;
+  }
+
+  ::-webkit-scrollbar-thumb {
+    border-radius: 4px;
+    border: none;
+  }
+
+  ::-webkit-scrollbar-thumb:hover {
+    background: var(--astrbot-scrollbar-thumb-hover);
+  }
+}
+
+/* Hidden scrollbar variant */
+.hidden-scrollbar {
+  ::-webkit-scrollbar {
+    width: 0px;
+    height: 0px;
+  }
+
+  scrollbar-width: none;
+  -ms-overflow-style: none;
+}
+
+/* Firefox only: setting these properties in WebKit/Blink makes the browser
+   ignore ::-webkit-scrollbar and fall back to the native overlay scrollbar. */
+@supports not selector(::-webkit-scrollbar) {
+  * {
+    scrollbar-width: thin;
+    scrollbar-color: rgba(
+      var(--v-theme-primary),
+      calc(0.72 * var(--astrbot-scrollbar-opacity))
+    )
+    transparent;
+  }
+}
+
+/* Smooth scrolling */
+html {
+  scroll-behavior: smooth;
+}
+
+/* Touch scrolling optimization for mobile */
+* {
+  -webkit-overflow-scrolling: touch;
+}

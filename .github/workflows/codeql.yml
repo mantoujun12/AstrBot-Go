@@ -1,0 +1,109 @@
+# Runs CodeQL on the Go, JavaScript/TypeScript, and Actions sources and
+# uploads the findings to GitHub code scanning as SARIF. It replaces
+# rust-clippy.yml, which only analyzed the legacy Tauri backend.
+#
+# Go requires a real build for CodeQL (build-mode "none" is unsupported), so
+# the Go job mirrors the Go test job's Wails prerequisites: generate frontend
+# bindings, build dist/ for go:embed, and install the GTK/WebKit headers before
+# creating the database with the manual build mode. JavaScript/TypeScript and
+# Actions are analyzed without a build.
+# More details at
+# https://docs.github.com/en/code-security/reference/code-scanning/codeql/build-options-for-compiled-languages
+
+name: CodeQL
+
+on:
+  push:
+    branches: ["main"]
+  pull_request:
+    branches: ["main"]
+  schedule:
+    - cron: "27 21 * * 4"
+
+permissions:
+  contents: read
+
+jobs:
+  analyze:
+    name: CodeQL (${{ matrix.language }})
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    permissions:
+      contents: read
+      security-events: write
+      # Only required for a private repository by
+      # github/codeql-action to get the Action run status
+      actions: read
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - language: go
+            build_mode: manual
+          - language: javascript-typescript
+            build_mode: none
+          - language: actions
+            build_mode: none
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Setup pnpm
+        if: matrix.language == 'go'
+        uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+        with:
+          version: 10
+
+      - name: Setup Node
+        if: matrix.language == 'go'
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 22
+          cache: pnpm
+
+      - name: Install frontend dependencies
+        if: matrix.language == 'go'
+        run: pnpm install --frozen-lockfile
+
+      - name: Setup Go
+        if: matrix.language == 'go'
+        uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go.mod
+
+      - name: Install GTK4 and WebKitGTK 6.0 development packages
+        if: matrix.language == 'go'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libgtk-4-dev libwebkitgtk-6.0-dev
+
+      - name: Install Wails CLI
+        if: matrix.language == 'go'
+        run: |
+          go install github.com/wailsapp/wails/v3/cmd/wails3@v3.1.0
+          echo "$(go env GOPATH)/bin" >> "$GITHUB_PATH"
+
+      - name: Generate Wails bindings
+        if: matrix.language == 'go'
+        run: wails3 task common:generate:bindings
+
+      - name: Build frontend for go:embed
+        if: matrix.language == 'go'
+        run: pnpm build
+
+      - name: Initialize CodeQL
+        uses: github/codeql-action/init@915412ff23e8b7659517e607487dbeae018f2934 # v4.39.5
+        with:
+          languages: ${{ matrix.language }}
+          build-mode: ${{ matrix.build_mode }}
+
+      - name: Build Go for CodeQL
+        if: matrix.language == 'go'
+        run: go build ./...
+
+      - name: Analyze
+        uses: github/codeql-action/analyze@915412ff23e8b7659517e607487dbeae018f2934 # v4.39.5
+        with:
+          category: "/language:${{ matrix.language }}"
