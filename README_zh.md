@@ -26,7 +26,7 @@
 > 这是非官方项目，可能含有不稳定的风险。如需正常且稳定的使用，请转到 [AstrBotDevs/astrbot-launcher](https://github.com/AstrBotDevs/astrbot-launcher) 。
 
 > [!NOTE]
-> v0.7.x 系列是最后一个基于 Tauri（Rust）后端的版本线。v0.7.x 之后，应用将迁移到使用 Wails 框架的 Go 后端。
+> v0.7.x 系列是最后一个基于 Tauri（Rust）后端的版本线，由 `legacy` 分支维护。v0.7.x 之后，应用将在 `main` 分支（v1.x.y）迁移到使用 Wails 框架的 Go 后端。
 >
 > 已安装的 v0.7.0 无法跨 Wails 清单变更自动更新。请手动安装[当前 Wails 正式版](https://github.com/mantoujun12/AstrBot-Go/releases/latest)或 [Legacy v0.7.1](https://github.com/mantoujun12/AstrBot-Go/releases/tag/v0.7.1)。
 
@@ -58,7 +58,7 @@
 | Linux | 🟡半支持 | x64、ARM64 | 需要 WebKitGTK 4.1 等 [Tauri 系统依赖](https://v2.tauri.app/start/prerequisites/#linux)。发布构建目前仅提供 x64 安装包。 |
 | macOS | 🟡半支持 | Intel、Apple Silicon | 仅窗口适配，构建时需要 Xcode 及其命令行工具 |
 
-平台相关能力通过 Rust 条件编译和 Tauri 构建配置分别适配。托盘面板在 Windows 与 macOS 上可用；Linux 因 appindicator 不派发点击事件，会回退为仅含“显示”与“退出”的固定托盘菜单。`.github/workflows/auto-release.yml` 会并行构建 Windows x64、Windows ARM64、Linux x64、macOS Apple Silicon 与 macOS Intel，并把全部安装包附加到同一个 Release，因此打上版本标签后会一并发布全部已构建的安装包；Windows 版 Release 还会额外附上一个仅含主程序 exe 的便携版 zip。macOS 构建不签名、不公证，首次启动会被 Gatekeeper 阻止，需要手动允许后才能打开。
+平台相关能力通过 Rust 条件编译和 Tauri 构建配置分别适配。托盘面板在 Windows 与 macOS 上可用；Linux 因 appindicator 不派发点击事件，会回退为仅含“显示”与“退出”的固定托盘菜单。`.github/workflows/legacy-release.yml` 会并行构建 Windows x64、Windows ARM64、Linux x64、macOS Apple Silicon 与 macOS Intel，并把全部安装包附加到同一个 Release，因此打上版本标签后会一并发布全部已构建的安装包；Windows 版 Release 还会额外附上一个仅含主程序 exe 的便携版 zip。Legacy 版本标题为 `Legacy v<版本号>`，永远不会标记为 GitHub Latest，而是把 `legacy-latest.json` 发布到对应版本 Release 与滚动通道 `legacy-updater`，不会使用 `latest.json`。macOS 构建不签名、不公证，首次启动会被 Gatekeeper 阻止，需要手动允许后才能打开。
 
 ## 技术栈
 

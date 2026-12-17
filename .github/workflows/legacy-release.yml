@@ -1,112 +1,29 @@
-# Auto Release / 自动发行
+# Legacy Release / legacy 版本发布
 #
-# Triggers / 触发条件
-# - Push to main when paths match: src/**, public/**, src-tauri/**, package.json, pnpm-lock.yaml,
-#   vite.config.ts, index.html, tsconfig*.json, changelogs/**.
-#   推送到 main，且改动命中上述路径时触发。
-# - Manual workflow_dispatch from main.
-#   在 main 上手动执行 workflow_dispatch。
+# Builds and publishes Tauri releases for the archived v0.7.x line on the
+# `legacy` branch. Replaces the old Tauri `auto-release.yml` workflow on this
+# branch.
 #
-# Release gate / 发布闸门
-# - package.json and src-tauri/tauri.conf.json versions must match.
-#   package.json 与 src-tauri/tauri.conf.json 的版本号必须一致。
-# - changelogs/v<version>.md must exist with at least one real list entry.
-#   changelogs/v<版本号>.md 必须存在且至少包含一条实际列表条目。
-# - A version file left in the legacy changelog/ directory fails the job with a rebase instruction.
-#   版本文件仍位于旧 changelog/ 目录时会失败，并提示变基。
-# - Tag v<version> must not already have a GitHub Release.
-#   v<版本号> tag 不能已有 GitHub Release。
-# - An existing tag without a release also skips the build and requires manual handling.
-#   tag 已存在但没有 Release 时也会跳过构建，需要人工处理。
-# A version mismatch or a legacy version file fails the job; a missing changelog or an existing tag skips the build.
-# 版本不一致或版本文件仍位于旧目录会直接失败；缺少 changelog 或 tag 已存在时跳过构建。
+# Triggers:
+# - Push to legacy when paths match, or manual workflow_dispatch from legacy.
 #
-# Build matrix / 构建矩阵
-# - Five platforms are built in parallel: Windows x64, Windows ARM64, Linux x64, macOS Apple
-#   Silicon, and macOS Intel. Each platform uploads its bundles as installers-<platform>.
-#   Windows platforms additionally upload a portable zip (main executable only) as
-#   installers-windows-<x64|arm64>; it is not used for the updater manifest.
-#   并行构建五个平台：Windows x64、Windows ARM64、Linux x64、macOS Apple Silicon 与 macOS Intel；
-#   每个平台把构建产物上传为 installers-<平台>。Windows 平台额外上传一个便携版 zip
-#   （仅含主程序 exe），该 zip 不用于更新清单。
-# - The release carries one latest.json updater manifest with every built platform, keyed by
-#   Tauri updater targets: windows-x86_64-nsis, windows-x86_64-msi, windows-aarch64-nsis,
-#   windows-aarch64-msi, linux-x86_64, darwin-aarch64, and darwin-x86_64.
-#   Release 附带唯一的 latest.json 更新清单，按 Tauri Updater 的目标标识列出所有已构建平台：
-#   windows-x86_64-nsis、windows-x86_64-msi、windows-aarch64-nsis、windows-aarch64-msi、
-#   linux-x86_64、darwin-aarch64 与 darwin-x86_64。
-# - macOS bundles are unsigned and unnotarized unless Apple signing secrets are configured, so
-#   users must bypass Gatekeeper manually.
-#   未配置 Apple 签名密钥时，macOS 安装包不带签名与公证，用户需要手动绕过 Gatekeeper。
-#
-# Security / 安全
-# - Third-party actions are pinned to full commit SHAs; update pins deliberately.
-#   第三方 action 固定到完整 commit SHA，升级时需人工审核。
-# - The prepare and build jobs have read-only contents permission and do not persist checkout
-#   credentials. The publish job has contents: write and never runs repository build code.
-#   准备与构建任务只有 contents 只读权限，且不保留 checkout 凭据；
-#   发布任务拥有 contents: write 权限，但不执行仓库构建代码。
-# - Immediately before publishing, the tag is re-checked and created atomically so a concurrent
-#   tag cannot make the release describe a different commit.
-#   发布前会再次校验 tag，并以原子方式创建，避免并发改动导致 Release 与源码不一致。
-#
-# How to trigger a release / 如何触发一次发布
-# 1. During development, add user-facing changes to changelogs/unreleased.md under the Added, Changed,
-#    Deprecated, Removed, Fixed, and Security sections. Keep entries short; one pull request yields
-#    exactly one logical entry (one English bullet and its matching Chinese bullet), not one per section.
-#    Leave entries unannotated until the release pull request.
-#    开发过程中，面向用户的改动写入 changelogs/unreleased.md 的“新增”“变更”“弃用”“移除”“修复”“安全”分节。
-#    条目应简短；每个 PR 只产生一条逻辑条目（一条英文条目和对应的中文条目），不要按分节拆成多条。
-#    开发期间不添加 PR 链接，统一在发版 PR 中补齐。
-# 2. When ready to release, create a version update pull request that:
-#    - bumps package.json, src-tauri/Cargo.toml, and src-tauri/tauri.conf.json to the release version;
-#    - updates src-tauri/Cargo.lock by running cargo check in src-tauri/;
-#    - renames changelogs/unreleased.md to changelogs/v<version>.md;
-#    - annotates every entry with its source pull request as a full Markdown link, using
-#      `([#8](https://github.com/mantoujun12/astrbot-go/pull/8))` for English entries and
-#      `（[#8](https://github.com/mantoujun12/astrbot-go/pull/8)）` for Chinese entries;
-#    - recreates an empty changelogs/unreleased.md for the next cycle;
-#    - rebases onto the latest main before merging and moves concurrent unreleased entries into
-#      the new draft.
-#    准备发版时创建版本更新 PR：将 package.json、src-tauri/Cargo.toml、src-tauri/tauri.conf.json 改到发布版本；
-#    在 src-tauri/ 下运行 cargo check 更新 src-tauri/Cargo.lock；把 changelogs/unreleased.md 改名为 changelogs/v<版本号>.md，
-#    并为每条条目补上来源 PR 的完整 Markdown 链接（英文用半角括号，中文用全角括号）；
-#    并新建空的 changelogs/unreleased.md 供下一轮使用。
-#    合并前先变基到最新 main，并把并发新增的条目移到新的 changelogs/unreleased.md，留到下一轮发布。
-# 3. Merge the version update pull request into main. A read-only prepare job resolves the release
-#    metadata, then the build matrix produces the Windows x64, Windows ARM64, Linux x64, macOS Apple
-#    Silicon, and macOS Intel installers in parallel. A separate job with write access creates the
-#    GitHub Release, uploads every installer, and generates a single multi-platform latest.json
-#    updater manifest before publishing the release last.
-#    The release body shows changelogs/v<version>.md first, then GitHub's auto-generated release notes
-#    (the same content as the "Generate release notes" button), separated by a horizontal rule.
-#    Build failures are retried 2 times (3 attempts total); release note generation, release creation,
-#    asset upload, and publishing are retried up to 3 times. If note generation still fails, the
-#    release is published with the changelog only.
-#    合入 main 后，只读的准备任务先解析发布元数据，构建矩阵随后并行产出 Windows x64、Windows ARM64、
-#    Linux x64、macOS Apple Silicon 与 macOS Intel 安装包；拥有写权限的独立任务创建 GitHub Release，
-#    上传全部安装包，并在最后发布前生成唯一的跨平台 latest.json 更新清单。
-#    Release 说明先展示 changelogs/v<版本号>.md 的内容，再附上 GitHub 自动生成的发布说明
-#    （与“生成 release notes”按钮一致），两者以分隔线隔开。
-#    构建失败自动重试 2 次（共 3 次尝试），说明生成、Release 创建、安装包上传与发布最多重试 3 次；
-#    说明生成仍然失败时，仅使用 changelog 发布。
-# 4. After a release, continue development; the new changelogs/unreleased.md is ready for the next cycle.
-#    发版后继续开发，新的 changelogs/unreleased.md 已准备好记录下一轮改动。
-#
-# References / 参考
-# - tauri-action: https://github.com/tauri-apps/tauri-action
-# - pnpm/setup: https://github.com/pnpm/setup
-# - Semantic Versioning: https://semver.org/
-# - Keep a Changelog: https://keepachangelog.com/
-# - GitHub Actions workflow syntax: https://docs.github.com/actions/reference/workflows-and-actions/workflow-syntax
+# Security / release rules:
+# - Third-party actions are pinned to full commit SHAs.
+# - Prepare and build jobs are read-only and do not persist checkout credentials.
+# - Publish job has contents: write, never checks out repository code, and is the
+#   only job that creates the release and updates the legacy update channel.
+# - Legacy releases are titled `Legacy v<version>`, upload `legacy-latest.json`
+#   (never main's `latest.json`), and are never marked GitHub Latest.
+# - The rolling `legacy-updater` prerelease channel carries `legacy-latest.json`
+#   at https://github.com/mantoujun12/AstrBot-Go/releases/download/legacy-updater/legacy-latest.json
 
-name: Auto Release
+name: Legacy Release
 
 on:
   push:
-    branches: [main]
+    branches: [legacy]
     paths:
-      - ".github/workflows/auto-release.yml"
+      - ".github/workflows/legacy-release.yml"
       - "src/**"
       - "public/**"
       - "src-tauri/**"
@@ -122,12 +39,12 @@ permissions:
   contents: read
 
 concurrency:
-  group: auto-release
+  group: legacy-release
   cancel-in-progress: false
 
 jobs:
   prepare:
-    if: github.ref == 'refs/heads/main'
+    if: github.ref == 'refs/heads/legacy'
     runs-on: ubuntu-latest
     timeout-minutes: 10
     permissions:
@@ -149,14 +66,57 @@ jobs:
           script: |
             const fs = require("fs");
 
-            const tauri = JSON.parse(fs.readFileSync("src-tauri/tauri.conf.json", "utf8"));
             const pkg = JSON.parse(fs.readFileSync("package.json", "utf8"));
-            const version = tauri.version;
+            const version = pkg.version;
+
+            if (!version) {
+              core.setFailed("package.json 缺少 version 字段");
+              return;
+            }
+
+            if (!/^0\.7\.\d+$/.test(version)) {
+              core.setFailed(`legacy 发布仅支持 v0.7.x 版本，当前 package.json 版本为 ${version}`);
+              return;
+            }
 
             core.setOutput("version", version);
 
-            if (pkg.version !== version) {
-              core.setFailed(`package.json (${pkg.version}) 与 tauri.conf.json (${version}) 版本不一致`);
+            const mismatches = [];
+            const expectVersion = (label, actual) => {
+              if (actual !== version) {
+                mismatches.push(`${label} (${actual ?? "缺失"})`);
+              }
+            };
+
+            const tauri = JSON.parse(fs.readFileSync("src-tauri/tauri.conf.json", "utf8"));
+            expectVersion("src-tauri/tauri.conf.json", tauri.version);
+
+            const cargoToml = fs.readFileSync("src-tauri/Cargo.toml", "utf8");
+            let cargoPackageVersion = null;
+            let inPackage = false;
+            for (const line of cargoToml.split(/\r?\n/)) {
+              const trimmed = line.trim();
+              if (trimmed.startsWith("[") && trimmed.endsWith("]")) {
+                inPackage = trimmed === "[package]";
+                continue;
+              }
+              if (!inPackage) continue;
+              const match = line.match(/^\s*version\s*=\s*"([^"]+)"/);
+              if (match) {
+                cargoPackageVersion = match[1];
+                break;
+              }
+            }
+            expectVersion("src-tauri/Cargo.toml", cargoPackageVersion);
+
+            const cargoLock = fs.readFileSync("src-tauri/Cargo.lock", "utf8");
+            const cargoLockVersion = cargoLock.match(
+              /\[\[package\]\]\r?\nname = "astrbot-go"\r?\nversion = "([^"]+)"/
+            )?.[1] ?? null;
+            expectVersion("src-tauri/Cargo.lock", cargoLockVersion);
+
+            if (mismatches.length > 0) {
+              core.setFailed(`package.json (${version}) 与以下版本来源不一致：${mismatches.join("、")}`);
               return;
             }
 
@@ -164,7 +124,7 @@ jobs:
             const legacyChangelogPath = `changelog/v${version}.md`;
 
             if (!fs.existsSync(changelogPath) && fs.existsSync(legacyChangelogPath)) {
-              core.setFailed(`发现旧目录 ${legacyChangelogPath}，请变基到最新 main 并将版本文件移动到 ${changelogPath}`);
+              core.setFailed(`发现旧目录 ${legacyChangelogPath}，请变基到最新 legacy 并将版本文件移动到 ${changelogPath}`);
               return;
             }
 
@@ -232,6 +192,16 @@ jobs:
             if (tagExists) {
               core.notice(`标签 v${version} 已存在但没有 Release，请手动处理后再重试`);
               core.setOutput("should_release", "false");
+              return;
+            }
+
+            const legacyManifestURL =
+              "https://github.com/mantoujun12/AstrBot-Go/releases/download/legacy-updater/legacy-latest.json";
+            const endpoints = tauri.plugins?.updater?.endpoints;
+            if (!Array.isArray(endpoints) || !endpoints.includes(legacyManifestURL)) {
+              core.setFailed(
+                `src-tauri/tauri.conf.json 的 updater endpoints 必须指向独立的 legacy 更新通道 ${legacyManifestURL}`
+              );
               return;
             }
 
@@ -375,7 +345,7 @@ jobs:
           merge-multiple: false
           path: dist
 
-      - name: Publish release
+      - name: Publish legacy release
         env:
           GH_TOKEN: ${{ github.token }}
           VERSION: ${{ needs.prepare.outputs.version }}
@@ -386,6 +356,9 @@ jobs:
 
           tag="v${VERSION}"
           repo="${GITHUB_REPOSITORY}"
+          title="Legacy ${tag}"
+          manifest_asset="legacy-latest.json"
+          channel_tag="legacy-updater"
 
           # This job has no checkout, so gh cannot infer the repository from git.
           # Every gh release command must pass --repo explicitly.
@@ -445,14 +418,18 @@ jobs:
           # 组合 Release 说明：项目 changelog 在前，GitHub 自动生成的说明在后。
           # 警告必须写在重定向之外，避免被写入 Release 正文。
 
-          # Pick the nearest published release that is an ancestor of the built
-          # commit. A newer release from another branch must not define the range.
-          # 选择构建提交祖先链上最近的已发布 Release，避免其他分支的 Release 影响变更范围。
+          # Pick the nearest published legacy release that is an ancestor of the built
+          # commit. Main-line releases must not define the legacy change range.
+          # 选择构建提交祖先链上最近的已发布 legacy Release，避免 main 版本线影响变更范围。
           resolve_previous_tag() {
             local candidate status
             while IFS= read -r candidate; do
               [ -n "${candidate}" ] || continue
               [ "${candidate}" = "${tag}" ] && continue
+              case "${candidate}" in
+                v0.7.*) ;;
+                *) continue ;;
+              esac
               status=$(gh api "repos/${repo}/compare/${candidate}...${TARGET_SHA}" \
                 --jq '.status' 2>/dev/null) || continue
               case "${status}" in
@@ -539,7 +516,7 @@ jobs:
           release_created=false
           for attempt in 1 2 3; do
             if gh release create "${tag}" --repo "${repo}" --verify-tag --draft \
-              --title "${tag}" --notes-file release-notes.md; then
+              --title "${title}" --notes-file release-notes.md; then
               release_created=true
               break
             fi
@@ -701,10 +678,10 @@ jobs:
           darwin_arm64_asset=$(uploaded_asset_name "$(basename "${darwin_arm64}")" 'aarch64\.app\.tar\.gz$')
           darwin_x64_asset=$(uploaded_asset_name "$(basename "${darwin_x64}")" 'x86_64\.app\.tar\.gz$')
 
-          # Build one latest.json entry per platform. The manifest is keyed by Tauri updater
+          # Build one manifest entry per platform. The manifest is keyed by Tauri updater
           # targets: `{os}-{arch}-{bundle_type}`, with `{os}-{arch}` as the fallback the
           # updater tries next.
-          # 为每个平台生成一条 latest.json 记录；清单以 Tauri Updater 的目标标识为键：
+          # 为每个平台生成一条清单记录；清单以 Tauri Updater 的目标标识为键：
           # `{系统}-{架构}-{安装包类型}`，其回退值为 `{系统}-{架构}`。
           platform_entries="platform-entries.tsv"
           : > "${platform_entries}"
@@ -746,6 +723,7 @@ jobs:
           export VERSION
           export CHANGELOG_BODY
           export REQUIRED_PLATFORMS="${required_platforms[*]}"
+          export MANIFEST_ASSET="${manifest_asset}"
           node <<'NODE'
           const fs = require("fs");
 
@@ -773,7 +751,7 @@ jobs:
             .filter((key) => key !== "");
           const missing = required.filter((key) => !(key in platforms));
           if (missing.length > 0) {
-            console.log(`::error::latest.json 缺少必需平台：${missing.join(", ")}`);
+            console.log(`::error::legacy 更新清单缺少必需平台：${missing.join(", ")}`);
             process.exit(1);
           }
 
@@ -783,29 +761,43 @@ jobs:
             pub_date: new Date().toISOString(),
             platforms,
           };
-          fs.writeFileSync("latest.json", JSON.stringify(manifest, null, 2));
-          console.log(`latest.json 已生成，包含 ${Object.keys(platforms).length} 个平台`);
+          const manifestPath = process.env.MANIFEST_ASSET;
+          fs.writeFileSync(manifestPath, JSON.stringify(manifest, null, 2));
+          console.log(`${manifestPath} 已生成，包含 ${Object.keys(platforms).length} 个平台`);
           NODE
 
           manifest_uploaded=false
           for attempt in 1 2 3; do
-            if gh release upload "${tag}" latest.json --repo "${repo}" --clobber; then
+            if gh release upload "${tag}" "${manifest_asset}" --repo "${repo}" --clobber; then
               manifest_uploaded=true
               break
             fi
-            echo "上传 latest.json 失败（第 ${attempt} 次），准备重试"
+            echo "上传 ${manifest_asset} 失败（第 ${attempt} 次），准备重试"
             sleep $((attempt * 10))
           done
           if [ "${manifest_uploaded}" != "true" ]; then
-            echo "::error::上传 ${tag} 的 latest.json 失败"
+            echo "::error::上传 ${tag} 的 ${manifest_asset} 失败"
+            exit 1
+          fi
+
+          release_assets=$(gh release view "${tag}" --repo "${repo}" --json assets --jq '.assets[].name')
+          if ! printf '%s\n' "${release_assets}" | grep -Fx -- "${manifest_asset}" >/dev/null; then
+            echo "::error::Release ${tag} 缺少 ${manifest_asset}"
+            exit 1
+          fi
+          if printf '%s\n' "${release_assets}" | grep -Fx -- "latest.json" >/dev/null; then
+            echo "::error::legacy Release ${tag} 不得包含 main 使用的 latest.json"
             exit 1
           fi
 
           # Publish last and re-apply the notes, so a rerun can never publish a
           # draft that carries stale notes. Abort if the release stopped being a
           # draft, so a manually published release keeps its curated notes.
+          # Legacy releases are never marked GitHub Latest; main keeps the
+          # standard /releases/latest/download/latest.json URL.
           # 最后发布并重新写入说明，确保重跑不会发布使用旧说明的草稿；
           # 若 Release 已不再是草稿则停止，避免覆盖手动发布的说明。
+          # legacy 版本永远不标记为 GitHub Latest，main 保持标准 latest.json 地址。
           if current_draft=$(gh release view "${tag}" --repo "${repo}" \
             --json isDraft --jq '.isDraft' 2>/dev/null); then
             if [ "${current_draft}" != "true" ]; then
@@ -817,7 +809,8 @@ jobs:
           published=false
           for attempt in 1 2 3; do
             if gh release edit "${tag}" --repo "${repo}" \
-              --notes-file release-notes.md --draft=false; then
+              --title "${title}" --notes-file release-notes.md \
+              --latest=false --draft=false; then
               published=true
               break
             fi
@@ -837,3 +830,68 @@ jobs:
             exit 1
           fi
           publishing_finished=true
+
+          # Never allow the legacy release to occupy GitHub Latest.
+          # 确保 legacy Release 不会占用 GitHub Latest。
+          latest_ok=false
+          for attempt in 1 2 3; do
+            latest_tag=$(gh api "repos/${repo}/releases/latest" --jq '.tag_name' 2>/dev/null || true)
+            if [ "${latest_tag}" != "${tag}" ]; then
+              latest_ok=true
+              break
+            fi
+            gh release edit "${tag}" --repo "${repo}" --latest=false >/dev/null 2>&1 || true
+            sleep $((attempt * 5))
+          done
+          if [ "${latest_ok}" != "true" ]; then
+            echo "::error::legacy Release ${tag} 被标记为 GitHub Latest"
+            exit 1
+          fi
+
+          # Maintain a dedicated rolling channel release so legacy updates never
+          # resolve main's latest.json. It is a prerelease and never Latest.
+          # 维护独立的滚动通道 Release，使 legacy 更新永远不会解析 main 的 latest.json；
+          # 该通道为预发布版本，且不占用 Latest。
+          channel_ready=false
+          for attempt in 1 2 3; do
+            if gh release view "${channel_tag}" --repo "${repo}" >/dev/null 2>&1; then
+              if gh release edit "${channel_tag}" --repo "${repo}" \
+                --prerelease=true --latest=false >/dev/null 2>&1; then
+                channel_ready=true
+                break
+              fi
+            elif gh release create "${channel_tag}" --repo "${repo}" \
+              --target "${TARGET_SHA}" --prerelease --latest=false \
+              --title "Legacy Update Channel" \
+              --notes "Rolling Tauri updater manifest for the legacy v0.7.x release line." \
+              >/dev/null 2>&1; then
+              channel_ready=true
+              break
+            fi
+            sleep $((attempt * 5))
+          done
+          if [ "${channel_ready}" != "true" ]; then
+            echo "::error::无法准备 legacy 更新通道 Release ${channel_tag}"
+            exit 1
+          fi
+
+          channel_uploaded=false
+          for attempt in 1 2 3; do
+            if gh release upload "${channel_tag}" "${manifest_asset}" \
+              --repo "${repo}" --clobber; then
+              channel_uploaded=true
+              break
+            fi
+            sleep $((attempt * 5))
+          done
+          if [ "${channel_uploaded}" != "true" ]; then
+            echo "::error::无法上传 ${manifest_asset} 到 legacy 更新通道 ${channel_tag}"
+            exit 1
+          fi
+
+          channel_assets=$(gh release view "${channel_tag}" --repo "${repo}" \
+            --json assets --jq '.assets[].name')
+          if ! printf '%s\n' "${channel_assets}" | grep -Fx -- "${manifest_asset}" >/dev/null; then
+            echo "::error::legacy 更新通道 ${channel_tag} 缺少 ${manifest_asset}"
+            exit 1
+          fi
