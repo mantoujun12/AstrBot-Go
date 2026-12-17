@@ -1,12 +1,8 @@
 # CircleCI setup configuration.
 #
-# This file only detects which parts of the repository changed and continues the pipeline
-# with .circleci/continue_config.yml. The actual jobs live in the continuation config.
-#
-# Path mapping:
-# - Frontend changes run the frontend check.
-# - Backend changes under src-tauri/ run the backend check.
-# - CircleCI configuration changes run both checks.
+# Maintenance pull requests use path filtering against the permanent legacy base.
+# Direct pushes to legacy always run both checks, including multi-commit pushes.
+# The actual jobs live in .circleci/continue_config.yml.
 #
 # Documentation:
 # - path-filtering orb: https://circleci.com/developer/orbs/orb/circleci/path-filtering
@@ -18,18 +14,20 @@ setup: true
 
 orbs:
   path-filtering: circleci/path-filtering@3.0.0
+  continuation: circleci/continuation@2.0.1
 
 workflows:
-  setup-pr:
+  setup:
     when:
-      equal: [pull_request, << pipeline.event.name >>]
+      not:
+        equal: [legacy, << pipeline.git.branch >>]
     jobs:
-      - path-filtering/filter: &legacy-path-filter
+      - path-filtering/filter:
           name: filter-paths
-          base-revision: << pipeline.event.github.pull_request.base.ref >>
-          config-path: .circleci/continue_config.yml
+          base-revision: legacy
           same-base-run: true
-          mapping: &legacy-path-mapping |
+          config-path: .circleci/continue_config.yml
+          mapping: |
             src/.* frontend true
             public/.* frontend true
             index\.html frontend true
@@ -42,11 +40,14 @@ workflows:
             src-tauri/.* backend true
             \.circleci/.* frontend true
             \.circleci/.* backend true
-  setup-push:
+
+  legacy-push:
     when:
-      equal: [push, << pipeline.event.name >>]
+      and:
+        - equal: [push, << pipeline.event.name >>]
+        - equal: [legacy, << pipeline.git.branch >>]
     jobs:
-      - path-filtering/filter:
-          <<: *legacy-path-filter
-          # Cover every commit in a direct push, including the first mapped change.
-          base-revision: << pipeline.git.base_revision >>
+      - continuation/continue:
+          name: run-all-checks
+          configuration_path: .circleci/continue_config.yml
+          parameters: '{"frontend":true,"backend":true}'
