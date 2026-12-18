@@ -87,7 +87,8 @@ func ExtractZipMapped(archivePath, destDir string, symlinks SymlinkPolicy, limit
 		isDir := entry.FileInfo().IsDir()
 		var mode *uint32
 		if perm := entry.Mode().Perm(); perm != 0 {
-			mode = new(uint32(perm))
+			value := uint32(perm)
+			mode = &value
 		}
 		if err := writeEntry(root, relPath, isDir, reader, mode, entry.UncompressedSize64, budget); err != nil {
 			_ = reader.Close()
@@ -174,7 +175,8 @@ func ExtractTarGzMapped(archivePath, destDir string, symlinks SymlinkPolicy, lim
 			isDir := header.Typeflag == tar.TypeDir
 			var mode *uint32
 			if header.Mode != 0 {
-				mode = new(uint32(header.Mode))
+				value := uint32(header.Mode)
+				mode = &value
 			}
 			if err := writeEntry(root, relPath, isDir, reader, mode, uint64(header.Size), budget); err != nil {
 				return true, err
@@ -213,7 +215,8 @@ func linkOrCopy(root *os.Root, source, dest string, budget *outputBudget) error 
 	defer func() { _ = file.Close() }()
 	var mode *uint32
 	if info.Mode().Perm() != 0 {
-		mode = new(uint32(info.Mode().Perm()))
+		value := uint32(info.Mode().Perm())
+		mode = &value
 	}
 	return writeEntry(root, dest, false, file, mode, uint64(info.Size()), budget)
 }

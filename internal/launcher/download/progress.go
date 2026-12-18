@@ -127,7 +127,8 @@ func (m *SpeedMeter) Update(bytes uint64, now time.Time) *uint64 {
 	elapsed := now.Sub(m.lastAt).Seconds()
 	if elapsed < 0.1 {
 		if m.smoothed > 0 {
-			return new(uint64(m.smoothed + 0.5))
+			value := uint64(m.smoothed + 0.5)
+			return &value
 		}
 		return nil
 	}
@@ -139,7 +140,8 @@ func (m *SpeedMeter) Update(bytes uint64, now time.Time) *uint64 {
 	}
 	m.lastBytes = bytes
 	m.lastAt = now
-	return new(uint64(m.smoothed + 0.5))
+	value := uint64(m.smoothed + 0.5)
+	return &value
 }
 
 // Percent0To99 reserves 100 for the terminal progress event.
@@ -148,13 +150,14 @@ func Percent0To99(downloaded uint64, total *uint64) *uint8 {
 		return nil
 	}
 	if *total == 0 {
-		return new(uint8(0))
+		var zero uint8
+		return &zero
 	}
-	value := downloaded * 99 / *total
-	if value > 99 {
-		value = 99
+	pct := uint8(downloaded * 99 / *total)
+	if pct > 99 {
+		pct = 99
 	}
-	return new(uint8(value))
+	return &pct
 }
 
 func formatBytes(value uint64) string {

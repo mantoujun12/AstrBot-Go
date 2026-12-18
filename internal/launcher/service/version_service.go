@@ -110,9 +110,12 @@ func (s *VersionService) InstallVersion(release network.GitHubRelease) error {
 			return err
 		}
 		if info, statErr := os.Stat(zipPath); statErr == nil {
+			downloaded := uint64(info.Size())
+			total := uint64(info.Size())
+			p100 := uint8(100)
 			opts.Emit(download.Progress{
-				ID: tag, Downloaded: uint64(info.Size()), Total: new(uint64(uint64(info.Size()))),
-				Progress: new(uint8(100)), Step: "done", Message: download.MessageCompleted.Fallback(), MessageKey: download.MessageCompleted.Key(),
+				ID: tag, Downloaded: downloaded, Total: &total,
+				Progress: &p100, Step: "done", Message: download.MessageCompleted.Fallback(), MessageKey: download.MessageCompleted.Key(),
 			})
 		}
 		installed := config.InstalledVersion{Version: tag, ZipPath: zipPath}
