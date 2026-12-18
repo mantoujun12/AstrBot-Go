@@ -3,6 +3,9 @@ package service
 import (
 	"math"
 	"testing"
+	"time"
+
+	"github.com/wailsapp/wails/v3/pkg/application"
 
 	"github.com/mantoujun12/AstrBot-Go/internal/launcher/config"
 )
@@ -85,6 +88,67 @@ func TestSetTrayPanelHeightPersistsOnlyClampedChanges(t *testing.T) {
 	}
 	if service.panelHeight != trayPanelMaxHeight {
 		t.Errorf("panelHeight = %d, want %d", service.panelHeight, trayPanelMaxHeight)
+	}
+}
+
+func TestTrayPanelIconPlacementKeepsGapAboveIcon(t *testing.T) {
+	work := application.Rect{Width: 1600, Height: 952}
+	icon := application.Rect{X: 1200, Y: 700, Width: 40, Height: 40}
+	x, y := placeTrayPanelAtIcon(icon, work, trayPanelEdgeBottom, 178)
+
+	wantX := icon.X + icon.Width/2 - trayPanelWidth/2
+	if x != wantX {
+		t.Errorf("panel x = %d, want %d", x, wantX)
+	}
+	if y+178 != icon.Y-trayPanelGap {
+		t.Errorf("panel bottom = %d, want %d", y+178, icon.Y-trayPanelGap)
+	}
+
+	anchor := newTraySessionAnchorWithEdge(trayPanelEdgeBottom, x, y, trayPanelWidth, 178, work)
+	_, tallY := anchor.positionForHeight(458)
+	if tallY+458 != y+178 {
+		t.Errorf("panel bottom moved after resize: got %d, want %d", tallY+458, y+178)
+	}
+}
+
+func TestTrayPanelClickPlacementAnchorsAboveIcon(t *testing.T) {
+	work := application.Rect{X: 1920, Width: 1600, Height: 952}
+	click := application.Point{X: 3000, Y: 970}
+	x, y := placeTrayPanelAtClick(click, work, trayPanelEdgeBottom, 160)
+
+	if x != click.X-trayPanelWidth/2 {
+		t.Fatalf("panel x = %d, want %d", x, click.X-trayPanelWidth/2)
+	}
+	if y != work.Height-160-trayPanelGap {
+		t.Fatalf("panel y = %d, want %d", y, work.Height-160-trayPanelGap)
+	}
+
+	anchor := newTraySessionAnchor(x, y, trayPanelWidth, 160, work)
+	tallX, tallY := anchor.positionForHeight(458)
+	if tallX != x {
+		t.Errorf("panel x changed after resize: got %d, want %d", tallX, x)
+	}
+	if tallY+458 != y+160 {
+		t.Errorf("panel bottom moved after resize: got %d, want %d", tallY+458, y+160)
+	}
+}
+
+func TestTrayRightClickReentryDoesNotBlock(t *testing.T) {
+	service := NewTrayService(nil, nil, nil)
+	service.rightClickActive.Store(true)
+	service.mu.Lock()
+	defer service.mu.Unlock()
+
+	done := make(chan struct{})
+	go func() {
+		service.handleRightClick()
+		close(done)
+	}()
+
+	select {
+	case <-done:
+	case <-time.After(time.Second):
+		t.Fatal("reentrant tray right click blocked on the service mutex")
 	}
 }
 
