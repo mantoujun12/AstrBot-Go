@@ -8,7 +8,7 @@ import {
   saveThemePreference,
 } from "../services/config";
 import { useLauncherStore } from "../stores/launcher";
-import { showErrorToast } from "../stores/toast";
+import { showErrorToast, showToast } from "../stores/toast";
 import {
   applyThemeColors,
   clearStoredThemeColors,
@@ -28,6 +28,7 @@ import { readCachedLanguage } from "../utils/languageCache";
 import { cacheTheme } from "../utils/themeCache";
 import { useLanguage } from "./useLanguage";
 import { setReduceMotionPreference } from "./useReduceMotion";
+import { useWindowEffect } from "./useWindowEffect";
 
 export function useAppearanceSettings() {
   const { t } = useI18n();
@@ -41,6 +42,19 @@ export function useAppearanceSettings() {
   const reduceMotionSaving = ref(false);
   const languagePreference = ref<LanguagePreference>(readCachedLanguage());
   const languageSaving = ref(false);
+
+  const { effects, effect: windowEffect, loading: windowEffectLoading, changeEffect } = useWindowEffect();
+  const windowEffectOptions = computed(() =>
+    effects.value.map((value) => ({ value, title: t(`settings.appearance.windowEffects.${value}`) })),
+  );
+
+  async function changeWindowEffect(value: unknown): Promise<void> {
+    try {
+      await changeEffect(value);
+    } catch {
+      showToast(t("settings.appearance.windowEffects.applyFailed"), "error");
+    }
+  }
 
   const languageOptions = computed(() => [
     { value: "system", title: t("settings.appearance.followSystem") },
@@ -170,6 +184,10 @@ export function useAppearanceSettings() {
     languagePreference,
     languageSaving,
     languageOptions,
+    windowEffect,
+    windowEffectLoading,
+    windowEffectOptions,
+    changeWindowEffect,
     customPrimary,
     customSecondary,
     customColorsActive,

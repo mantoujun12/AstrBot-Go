@@ -115,6 +115,10 @@ const {
   languagePreference,
   languageSaving,
   languageOptions,
+  windowEffect,
+  windowEffectLoading,
+  windowEffectOptions,
+  changeWindowEffect,
   customPrimary,
   customSecondary,
   customColorsActive,
@@ -888,6 +892,25 @@ onMounted(() => {
                   density="compact"
                 />
               </v-radio-group>
+            </SettingsItem>
+
+            <SettingsItem
+              :title="t('settings.appearance.windowEffects.title')"
+              :subtitle="!windowEffectLoading && windowEffectOptions.length === 1
+                ? t('settings.appearance.windowEffects.unavailable') : undefined"
+              wide
+            >
+              <v-select
+                :model-value="windowEffect"
+                :items="windowEffectOptions"
+                :disabled="windowEffectLoading || windowEffectOptions.length === 1"
+                :loading="windowEffectLoading"
+                variant="outlined"
+                density="compact"
+                hide-details
+                :aria-label="t('settings.appearance.windowEffects.title')"
+                @update:model-value="changeWindowEffect"
+              />
             </SettingsItem>
 
             <SettingsItem

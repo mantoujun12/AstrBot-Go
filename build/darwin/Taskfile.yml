@@ -17,8 +17,9 @@ tasks:
     vars:
       # Release builds embed the updater public key supplied by CI.
       UPDATER_PUBLIC_KEY: '{{.ASTRBOT_UPDATER_PUBLIC_KEY | default .WAILS_UPDATER_PUBLIC_KEY}}'
+    # Directly distributed builds use Wails WKWebView transparency for vibrancy.
     cmds:
-      - '{{if eq .DEV "true"}}go build -buildvcs=false -gcflags=all="-l"{{else}}go build -tags production -trimpath -buildvcs=false -ldflags="-w -s{{if .UPDATER_PUBLIC_KEY}} -X ''github.com/mantoujun12/AstrBot-Go/internal/launcher/updater.EmbeddedPublicKey={{.UPDATER_PUBLIC_KEY}}''{{end}}"{{end}} -o "{{.BIN_DIR}}/{{.APP_NAME}}"'
+      - '{{if eq .DEV "true"}}go build -tags private_mac_apis -buildvcs=false -gcflags=all="-l"{{else}}go build -tags production,private_mac_apis -trimpath -buildvcs=false -ldflags="-w -s{{if .UPDATER_PUBLIC_KEY}} -X ''github.com/mantoujun12/AstrBot-Go/internal/launcher/updater.EmbeddedPublicKey={{.UPDATER_PUBLIC_KEY}}''{{end}}"{{end}} -o "{{.BIN_DIR}}/{{.APP_NAME}}"'
     env:
       GOOS: darwin
       CGO_ENABLED: '1'

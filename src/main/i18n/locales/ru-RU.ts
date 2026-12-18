@@ -65,6 +65,16 @@ const ruRU = {
   },
   settings: {
     appearance: {
+      windowEffects: {
+        title: "Эффект окна",
+        solid: "Сплошной цвет",
+        mica: "Mica",
+        micaAlt: "Mica Alt",
+        acrylic: "Acrylic",
+        vibrancy: "Матовое стекло",
+        unavailable: "В этой среде системные эффекты окна недоступны.",
+        applyFailed: "Не удалось применить эффект окна.",
+      },
       language: "Язык",
       followSystem: "Как в системе",
       theme: "Тема",
