@@ -42,15 +42,14 @@ const (
 
 // MainWindowOptions carries the launcher's main-window construction options.
 type MainWindowOptions struct {
-	Title          string
-	Width          int
-	Height         int
-	MinWidth       int
-	MinHeight      int
-	Frameless      bool
-	BackgroundType application.BackgroundType
-	Windows        application.WindowsWindow
-	URL            string
+	Title     string
+	Width     int
+	Height    int
+	MinWidth  int
+	MinHeight int
+	Frameless bool
+	Windows   application.WindowsWindow
+	URL       string
 }
 
 // WindowServiceOptions configures the window lifecycle service.
@@ -96,15 +95,13 @@ func NewWindowService(manager *process.ProcessManager, options ...WindowServiceO
 	opts := WindowServiceOptions{
 		Store: windowstate.NewStore(),
 		MainWindow: MainWindowOptions{
-			Title:          "AstrBot Go",
-			Width:          defaultMainWidth,
-			Height:         defaultMainHeight,
-			MinWidth:       defaultMainMinW,
-			MinHeight:      defaultMainMinH,
-			Frameless:      true,
-			BackgroundType: application.BackgroundTypeTranslucent,
+			Title:     "AstrBot Go",
+			Width:     defaultMainWidth,
+			Height:    defaultMainHeight,
+			MinWidth:  defaultMainMinW,
+			MinHeight: defaultMainMinH,
+			Frameless: true,
 			Windows: application.WindowsWindow{
-				BackdropType:               application.Auto,
 				WebView2CompositionHosting: true,
 				NonClientRegionSupport:     true,
 			},
@@ -396,20 +393,20 @@ func (s *WindowService) SetWindowTheme(ctx context.Context, dark bool) error {
 func (s *WindowService) createMainWindow(app *application.App) application.Window {
 	main := s.mainOptions
 	opts := application.WebviewWindowOptions{
-		Name:           mainWindowName,
-		Title:          main.Title,
-		Width:          main.Width,
-		Height:         main.Height,
-		MinWidth:       main.MinWidth,
-		MinHeight:      main.MinHeight,
-		Frameless:      main.Frameless,
-		BackgroundType: main.BackgroundType,
-		Windows:        main.Windows,
-		URL:            main.URL,
+		Name:      mainWindowName,
+		Title:     main.Title,
+		Width:     main.Width,
+		Height:    main.Height,
+		MinWidth:  main.MinWidth,
+		MinHeight: main.MinHeight,
+		Frameless: main.Frameless,
+		Windows:   main.Windows,
+		URL:       main.URL,
 		// The window stays hidden until the frontend signals first paint or an
 		// explicit user action reveals it; autostart launches stay hidden.
 		Hidden: true,
 	}
+	configureMainWindowEffect(&opts)
 	if state, ok := s.loadWindowState(mainWindowName); ok {
 		validated, _ := s.validateWindowState(mainWindowName, state, appScreens(app))
 		opts.Width, opts.Height = validated.Width, validated.Height

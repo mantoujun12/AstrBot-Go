@@ -16,6 +16,7 @@ import { PurpleTheme } from "./theme/LightTheme";
 import { PurpleThemeDark } from "./theme/DarkTheme";
 import { router } from "./router";
 import { applyThemeColors, readStoredThemeColors } from "./theme/customColors";
+import { initWindowEffect } from "./composables/useWindowEffect";
 import { readCachedTheme } from "./utils/themeCache";
 import { notifyMainWindowReady } from "./services/windowControls";
 import {
@@ -23,8 +24,7 @@ import {
   detectDesktopPlatform,
 } from "./services/platform";
 
-// Set synchronously before createApp so the first paint already has the
-// platform effects and desktop platform attributes applied.
+// Set platform attributes before the first paint, separately from window effects.
 applyDesktopPlatformAttributes(detectDesktopPlatform());
 
 document.documentElement.lang = initialLocale;
@@ -77,6 +77,7 @@ async function revealMainWindowAfterFirstPaint(): Promise<void> {
     return;
   }
 
+  await initWindowEffect();
   await nextTick();
   await new Promise<void>((resolve) => {
     requestAnimationFrame(() => {

@@ -65,6 +65,16 @@ const jaJP = {
   },
   settings: {
     appearance: {
+      windowEffects: {
+        title: "ウィンドウ効果",
+        solid: "単色",
+        mica: "Mica",
+        micaAlt: "Mica Alt",
+        acrylic: "Acrylic",
+        vibrancy: "すりガラス",
+        unavailable: "この環境ではネイティブのウィンドウ効果を利用できません。",
+        applyFailed: "ウィンドウ効果を適用できませんでした。",
+      },
       language: "言語",
       followSystem: "システムに従う",
       theme: "テーマ",

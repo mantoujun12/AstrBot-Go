@@ -63,6 +63,16 @@ const zhCN = {
   },
   "settings": {
     "appearance": {
+      "windowEffects": {
+        "title": "窗口效果",
+        "solid": "纯色",
+        "mica": "Mica",
+        "micaAlt": "Mica Alt",
+        "acrylic": "Acrylic",
+        "vibrancy": "毛玻璃",
+        "unavailable": "当前环境不支持原生窗口效果。",
+        "applyFailed": "无法应用窗口效果。",
+      },
       "language": "语言",
       "followSystem": "跟随系统",
       "theme": "主题",

@@ -65,6 +65,16 @@ const enUS = {
   },
   settings: {
     appearance: {
+      windowEffects: {
+        title: "Window effect",
+        solid: "Solid",
+        mica: "Mica",
+        micaAlt: "Mica Alt",
+        acrylic: "Acrylic",
+        vibrancy: "Vibrancy",
+        unavailable: "Native window effects are unavailable in this environment.",
+        applyFailed: "Could not apply the window effect.",
+      },
       language: "Language",
       followSystem: "Follow system",
       theme: "Theme",

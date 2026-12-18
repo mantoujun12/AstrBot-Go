@@ -424,7 +424,7 @@ onBeforeUnmount(() => {
   background: rgba(var(--launcher-chrome-bg), var(--launcher-chrome-alpha, 1));
 }
 
-/* Window backdrop token: defaults to the theme surface; platform effects may override alpha per platform. */
+/* Window backdrop token: falls back to the opaque theme surface. */
 :global(:root) {
   --launcher-chrome-bg: var(--v-theme-surface);
 }
