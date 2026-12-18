@@ -276,7 +276,13 @@ func (s *TrayService) syncFromInstances(instances []instance.InstanceStatus) {
 	s.menuMu.Lock()
 	if panelStyle {
 		if s.menuAttached {
-			tray.SetMenu(nil)
+			if runtime.GOOS == "windows" {
+				// Wails dereferences a nil Windows tray menu while detaching it.
+				// Keep an empty native menu until panel mode returns to the menu.
+				tray.SetMenu(application.NewMenu())
+			} else {
+				tray.SetMenu(nil)
+			}
 			s.menuAttached = false
 		}
 	} else {
