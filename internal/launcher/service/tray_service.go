@@ -84,25 +84,32 @@ type traySessionAnchor struct {
 	work   application.Rect
 }
 
-func newTraySessionAnchor(x, y, width, height int, work application.Rect) traySessionAnchor {
-	top := y - work.Y
-	bottom := work.Y + work.Height - (y + height)
-	left := x - work.X
-	right := work.X + work.Width - (x + width)
+func trayPanelEdgeDistances(bounds, work application.Rect) [4]int {
+	return [4]int{
+		trayPanelEdgeTop:    bounds.Y - work.Y,
+		trayPanelEdgeBottom: work.Y + work.Height - (bounds.Y + bounds.Height),
+		trayPanelEdgeLeft:   bounds.X - work.X,
+		trayPanelEdgeRight:  work.X + work.Width - (bounds.X + bounds.Width),
+	}
+}
+
+func nearestTrayPanelEdge(bounds, work, screen application.Rect) trayPanelEdge {
+	distances := trayPanelEdgeDistances(bounds, work)
+	insets := trayPanelEdgeDistances(work, screen)
 	edge := trayPanelEdgeTop
-	nearest := top
-	if bottom < nearest {
-		nearest = bottom
-		edge = trayPanelEdgeBottom
+	for i := trayPanelEdgeBottom; i <= trayPanelEdgeRight; i++ {
+		// Prefer edges with reserved space, even if an overflow icon is inside the work area.
+		reserved, bestReserved := insets[i] > 0, insets[edge] > 0
+		if (reserved && !bestReserved) || (reserved == bestReserved && distances[i] < distances[edge]) {
+			edge = i
+		}
 	}
-	if left < nearest {
-		nearest = left
-		edge = trayPanelEdgeLeft
-	}
-	if right < nearest {
-		edge = trayPanelEdgeRight
-	}
-	return newTraySessionAnchorWithEdge(edge, x, y, width, height, work)
+	return edge
+}
+
+func newTraySessionAnchor(x, y, width, height int, work application.Rect) traySessionAnchor {
+	bounds := application.Rect{X: x, Y: y, Width: width, Height: height}
+	return newTraySessionAnchorWithEdge(nearestTrayPanelEdge(bounds, work, work), x, y, width, height, work)
 }
 
 func newTraySessionAnchorWithEdge(edge trayPanelEdge, x, y, width, height int, work application.Rect) traySessionAnchor {
@@ -190,16 +197,32 @@ func (a traySessionAnchor) positionForHeight(height int) (int, int) {
 	return clampTrayPanelPosition(x, y, a.width, height, a.work)
 }
 
-func captureTraySessionAnchor(panel application.Window, height int) *traySessionAnchor {
+func positionTraySession(panel application.Window, height int, clickPoint *application.Point, clickRect *application.Rect) *traySessionAnchor {
 	if panel == nil {
 		return nil
 	}
-	x, y := panel.Position()
 	screen, err := panel.GetScreen()
 	if err != nil || screen == nil {
 		return nil
 	}
-	anchor := newTraySessionAnchor(x, y, trayPanelWidth, height, screen.WorkArea)
+	work := screen.WorkArea
+	var x, y int
+	var edge trayPanelEdge
+	switch {
+	case clickRect != nil:
+		edge = nearestTrayPanelEdge(*clickRect, work, screen.Bounds)
+		x, y = placeTrayPanelAtIcon(*clickRect, work, edge, height)
+	case clickPoint != nil:
+		pointBounds := application.Rect{X: clickPoint.X, Y: clickPoint.Y}
+		edge = nearestTrayPanelEdge(pointBounds, work, screen.Bounds)
+		x, y = placeTrayPanelAtClick(*clickPoint, work, edge, height)
+	default:
+		x, y = panel.Position()
+		anchor := newTraySessionAnchor(x, y, trayPanelWidth, height, work)
+		return &anchor
+	}
+	panel.SetPosition(x, y)
+	anchor := newTraySessionAnchorWithEdge(edge, x, y, trayPanelWidth, height, work)
 	return &anchor
 }
 
@@ -632,18 +655,7 @@ func (s *TrayService) showPanel() {
 			slog.Warn("Failed to position tray panel: " + err.Error())
 		}
 	}
-	anchor := captureTraySessionAnchor(panel, height)
-	if anchor != nil && (clickRect != nil || clickPoint != nil) {
-		var x, y int
-		if clickRect != nil {
-			x, y = placeTrayPanelAtIcon(*clickRect, anchor.work, anchor.edge, height)
-		} else {
-			x, y = placeTrayPanelAtClick(*clickPoint, anchor.work, anchor.edge, height)
-		}
-		panel.SetPosition(x, y)
-		adjusted := newTraySessionAnchorWithEdge(anchor.edge, x, y, trayPanelWidth, height, anchor.work)
-		anchor = &adjusted
-	}
+	anchor := positionTraySession(panel, height, clickPoint, clickRect)
 	s.mu.Lock()
 	s.panelVisible = true
 	s.sessionAnchor = anchor
