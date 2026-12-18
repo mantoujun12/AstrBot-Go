@@ -32,7 +32,8 @@ func (s *BackupService) CreateBackup(instanceID string, note *string) (string, e
 	spec := instanceTaskSpec(tasks.KindBackup, "tasks.titles.createBackup", instanceID)
 	var path string
 	err = tasks.ExecuteBlocking(context.Background(), spec, func(taskCtx tasks.TaskContext) error {
-		if err := taskCtx.Progress(new(uint8(0)), "backup", "progress.deploy.backingUpData", "正在备份数据…"); err != nil {
+		p0 := uint8(0)
+		if err := taskCtx.Progress(&p0, "backup", "progress.deploy.backingUpData", "正在备份数据…"); err != nil {
 			return err
 		}
 		created, createErr := backup.CreateBackup(instanceID, false, note)
@@ -40,7 +41,8 @@ func (s *BackupService) CreateBackup(instanceID string, note *string) (string, e
 			return createErr
 		}
 		path = created
-		return taskCtx.Progress(new(uint8(100)), "done", "progress.deploy.dataBackupDone", "数据备份完成")
+		p100 := uint8(100)
+		return taskCtx.Progress(&p100, "done", "progress.deploy.dataBackupDone", "数据备份完成")
 	})
 	return path, err
 }
@@ -60,13 +62,15 @@ func (s *BackupService) CreateHotBackup(instanceID string, note *string) (string
 	var path string
 	err := tasks.Execute(context.Background(), spec, func(taskCtx tasks.TaskContext) error {
 		stop := func() error {
-			if err := taskCtx.Progress(new(uint8(10)), "stop", "progress.deploy.stoppingInstance", "正在停止实例…"); err != nil {
+			p10 := uint8(10)
+			if err := taskCtx.Progress(&p10, "stop", "progress.deploy.stoppingInstance", "正在停止实例…"); err != nil {
 				return err
 			}
 			return s.process.StopInstance(instanceID)
 		}
 		backupStep := func() (string, error) {
-			if err := taskCtx.Progress(new(uint8(40)), "backup", "progress.deploy.backingUpData", "正在备份数据…"); err != nil {
+			p40 := uint8(40)
+			if err := taskCtx.Progress(&p40, "backup", "progress.deploy.backingUpData", "正在备份数据…"); err != nil {
 				return "", err
 			}
 			guard, err := s.process.AcquireGuard(instanceID)
@@ -77,7 +81,8 @@ func (s *BackupService) CreateHotBackup(instanceID string, note *string) (string
 			return backup.CreateBackup(instanceID, false, note)
 		}
 		start := func() error {
-			if err := taskCtx.Progress(new(uint8(80)), "start", "progress.deploy.startingInstance", "正在启动实例…"); err != nil {
+			p80 := uint8(80)
+			if err := taskCtx.Progress(&p80, "start", "progress.deploy.startingInstance", "正在启动实例…"); err != nil {
 				return err
 			}
 			if _, err := s.process.StartInstance(instanceID); err != nil {
@@ -146,13 +151,15 @@ func (s *BackupService) RestoreBackup(backupPath string) error {
 	defer guard.Release()
 	spec := instanceTaskSpec(tasks.KindBackup, "tasks.titles.restoreBackup", instanceID)
 	return tasks.ExecuteBlocking(context.Background(), spec, func(taskCtx tasks.TaskContext) error {
-		if err := taskCtx.Progress(new(uint8(0)), "restore", "progress.deploy.restoringData", "正在还原数据…"); err != nil {
+		p0 := uint8(0)
+		if err := taskCtx.Progress(&p0, "restore", "progress.deploy.restoringData", "正在还原数据…"); err != nil {
 			return err
 		}
 		if err := backup.RestoreBackupWithInput(resolvedPath, metadata); err != nil {
 			return err
 		}
-		return taskCtx.Progress(new(uint8(100)), "done", "progress.deploy.dataRestored", "数据还原完成")
+		p100 := uint8(100)
+		return taskCtx.Progress(&p100, "done", "progress.deploy.dataRestored", "数据还原完成")
 	})
 }
 

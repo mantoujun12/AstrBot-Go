@@ -91,7 +91,8 @@ func installFromArchiveWithProgress(
 		return err
 	}
 
-	opts.EmitProgress(0, nil, new(uint8(99)), nil, "extracting", download.MessageExtracting)
+	p99 := uint8(99)
+	opts.EmitProgress(0, nil, &p99, nil, "extracting", download.MessageExtracting)
 
 	componentLock.Lock()
 	extractErr := extractStagedAndSwap(stagedArchive, stagingDir, targetDir, backupDir, format)
@@ -101,7 +102,8 @@ func installFromArchiveWithProgress(
 		return extractErr
 	}
 
-	opts.EmitProgress(0, nil, new(uint8(100)), nil, "done", download.MessageInstalled)
+	p100 := uint8(100)
+	opts.EmitProgress(0, nil, &p100, nil, "done", download.MessageInstalled)
 	return nil
 }
 

@@ -265,7 +265,7 @@ func generateCmdShim(shimDir, tool, realBin string, envVars []proxy.EnvVar, path
 func ps1SingleQuotedLiteral(value string) string {
 	var literal strings.Builder
 	for _, ch := range value {
-		if ch == '\'' || ch == '\u2018' || ch == '\u2019' || ch == '\u201a' || ch == '\u201b' {
+		if ch == '\'' || ch == '‘' || ch == '’' || ch == '‚' || ch == '‛' {
 			literal.WriteRune(ch)
 		}
 		literal.WriteRune(ch)

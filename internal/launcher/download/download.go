@@ -247,7 +247,8 @@ func downloadFileInner(ctx context.Context, client *net.Client, rawURL string, f
 
 	var total *uint64
 	if resp.ContentLength >= 0 {
-		total = new(uint64(resp.ContentLength))
+		value := uint64(resp.ContentLength)
+		total = &value
 	}
 	var downloaded uint64
 	now := time.Now()
@@ -302,7 +303,8 @@ func downloadFileInner(ctx context.Context, client *net.Client, rawURL string, f
 
 	percent := Percent0To99(downloaded, total)
 	if percent == nil {
-		percent = new(uint8(99))
+		value := uint8(99)
+		percent = &value
 	}
 	opts.EmitProgress(downloaded, total, percent, meter.Update(downloaded, time.Now()), "downloading", MessageCompleted)
 	return downloadOutcome{downloaded: downloaded, total: total}, nil

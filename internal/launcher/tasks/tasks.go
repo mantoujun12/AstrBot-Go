@@ -785,5 +785,6 @@ func HandleInstanceProgress(targetID, step, messageKey, message string, progress
 	if taskID == "" {
 		return nil
 	}
-	return updateProgress(taskID, new(uint8(progress)), step, messageKey, message, StatusRunning, true)
+	p := uint8(progress)
+	return updateProgress(taskID, &p, step, messageKey, message, StatusRunning, true)
 }
