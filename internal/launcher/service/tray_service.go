@@ -7,6 +7,7 @@ import (
 	"math"
 	"runtime"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/wailsapp/wails/v3/pkg/application"
@@ -83,24 +84,35 @@ type traySessionAnchor struct {
 	work   application.Rect
 }
 
-func newTraySessionAnchor(x, y, width, height int, work application.Rect) traySessionAnchor {
-	top := y - work.Y
-	bottom := work.Y + work.Height - (y + height)
-	left := x - work.X
-	right := work.X + work.Width - (x + width)
+func trayPanelEdgeDistances(bounds, work application.Rect) [4]int {
+	return [4]int{
+		trayPanelEdgeTop:    bounds.Y - work.Y,
+		trayPanelEdgeBottom: work.Y + work.Height - (bounds.Y + bounds.Height),
+		trayPanelEdgeLeft:   bounds.X - work.X,
+		trayPanelEdgeRight:  work.X + work.Width - (bounds.X + bounds.Width),
+	}
+}
+
+func nearestTrayPanelEdge(bounds, work, screen application.Rect) trayPanelEdge {
+	distances := trayPanelEdgeDistances(bounds, work)
+	insets := trayPanelEdgeDistances(work, screen)
 	edge := trayPanelEdgeTop
-	nearest := top
-	if bottom < nearest {
-		nearest = bottom
-		edge = trayPanelEdgeBottom
+	for i := trayPanelEdgeBottom; i <= trayPanelEdgeRight; i++ {
+		// Prefer edges with reserved space, even if an overflow icon is inside the work area.
+		reserved, bestReserved := insets[i] > 0, insets[edge] > 0
+		if (reserved && !bestReserved) || (reserved == bestReserved && distances[i] < distances[edge]) {
+			edge = i
+		}
 	}
-	if left < nearest {
-		nearest = left
-		edge = trayPanelEdgeLeft
-	}
-	if right < nearest {
-		edge = trayPanelEdgeRight
-	}
+	return edge
+}
+
+func newTraySessionAnchor(x, y, width, height int, work application.Rect) traySessionAnchor {
+	bounds := application.Rect{X: x, Y: y, Width: width, Height: height}
+	return newTraySessionAnchorWithEdge(nearestTrayPanelEdge(bounds, work, work), x, y, width, height, work)
+}
+
+func newTraySessionAnchorWithEdge(edge trayPanelEdge, x, y, width, height int, work application.Rect) traySessionAnchor {
 	return traySessionAnchor{
 		edge:   edge,
 		x:      x,
@@ -109,6 +121,68 @@ func newTraySessionAnchor(x, y, width, height int, work application.Rect) traySe
 		height: height,
 		work:   work,
 	}
+}
+
+func clampTrayPanelPosition(x, y, width, height int, work application.Rect) (int, int) {
+	if work.Width <= 0 || work.Height <= 0 {
+		return x, y
+	}
+	margin := trayPanelMargin
+	minX := work.X + margin
+	maxX := work.X + work.Width - width - margin
+	if maxX < minX {
+		maxX = minX
+	}
+	if x < minX {
+		x = minX
+	}
+	if x > maxX {
+		x = maxX
+	}
+	minY := work.Y + margin
+	maxY := work.Y + work.Height - height - margin
+	if maxY < minY {
+		maxY = minY
+	}
+	if y < minY {
+		y = minY
+	}
+	if y > maxY {
+		y = maxY
+	}
+	return x, y
+}
+
+func placeTrayPanelAtClick(click application.Point, work application.Rect, edge trayPanelEdge, height int) (int, int) {
+	x := click.X - trayPanelWidth/2
+	y := work.Y + work.Height - height - trayPanelGap
+	switch edge {
+	case trayPanelEdgeTop:
+		y = work.Y + trayPanelGap
+	case trayPanelEdgeLeft:
+		x = work.X + trayPanelGap
+		y = click.Y - height/2
+	case trayPanelEdgeRight:
+		x = work.X + work.Width - trayPanelWidth - trayPanelGap
+		y = click.Y - height/2
+	}
+	return clampTrayPanelPosition(x, y, trayPanelWidth, height, work)
+}
+
+func placeTrayPanelAtIcon(icon application.Rect, work application.Rect, edge trayPanelEdge, height int) (int, int) {
+	x := icon.X + icon.Width/2 - trayPanelWidth/2
+	y := icon.Y - height - trayPanelGap
+	switch edge {
+	case trayPanelEdgeTop:
+		y = icon.Y + icon.Height + trayPanelGap
+	case trayPanelEdgeLeft:
+		x = icon.X + icon.Width + trayPanelGap
+		y = icon.Y + icon.Height/2 - height/2
+	case trayPanelEdgeRight:
+		x = icon.X - trayPanelWidth - trayPanelGap
+		y = icon.Y + icon.Height/2 - height/2
+	}
+	return clampTrayPanelPosition(x, y, trayPanelWidth, height, work)
 }
 
 func (a traySessionAnchor) positionForHeight(height int) (int, int) {
@@ -120,44 +194,35 @@ func (a traySessionAnchor) positionForHeight(height int) (int, int) {
 	case trayPanelEdgeLeft, trayPanelEdgeRight:
 		y = a.y + (a.height-height)/2
 	}
-	if a.work.Width > 0 && a.work.Height > 0 {
-		margin := trayPanelMargin
-		minX := a.work.X + margin
-		maxX := a.work.X + a.work.Width - a.width - margin
-		if maxX < minX {
-			maxX = minX
-		}
-		if x < minX {
-			x = minX
-		}
-		if x > maxX {
-			x = maxX
-		}
-		minY := a.work.Y + margin
-		maxY := a.work.Y + a.work.Height - height - margin
-		if maxY < minY {
-			maxY = minY
-		}
-		if y < minY {
-			y = minY
-		}
-		if y > maxY {
-			y = maxY
-		}
-	}
-	return x, y
+	return clampTrayPanelPosition(x, y, a.width, height, a.work)
 }
 
-func captureTraySessionAnchor(panel application.Window, height int) *traySessionAnchor {
+func positionTraySession(panel application.Window, height int, clickPoint *application.Point, clickRect *application.Rect) *traySessionAnchor {
 	if panel == nil {
 		return nil
 	}
-	x, y := panel.Position()
 	screen, err := panel.GetScreen()
 	if err != nil || screen == nil {
 		return nil
 	}
-	anchor := newTraySessionAnchor(x, y, trayPanelWidth, height, screen.WorkArea)
+	work := screen.WorkArea
+	var x, y int
+	var edge trayPanelEdge
+	switch {
+	case clickRect != nil:
+		edge = nearestTrayPanelEdge(*clickRect, work, screen.Bounds)
+		x, y = placeTrayPanelAtIcon(*clickRect, work, edge, height)
+	case clickPoint != nil:
+		pointBounds := application.Rect{X: clickPoint.X, Y: clickPoint.Y}
+		edge = nearestTrayPanelEdge(pointBounds, work, screen.Bounds)
+		x, y = placeTrayPanelAtClick(*clickPoint, work, edge, height)
+	default:
+		x, y = panel.Position()
+		anchor := newTraySessionAnchor(x, y, trayPanelWidth, height, work)
+		return &anchor
+	}
+	panel.SetPosition(x, y)
+	anchor := newTraySessionAnchorWithEdge(edge, x, y, trayPanelWidth, height, work)
 	return &anchor
 }
 
@@ -167,6 +232,7 @@ type TrayService struct {
 	instances *InstanceService
 	windows   *WindowService
 
+	rightClickActive  atomic.Bool
 	mu                sync.Mutex
 	menuMu            sync.Mutex
 	tray              *application.SystemTray
@@ -177,6 +243,8 @@ type TrayService struct {
 	panelHeight       int
 	panelHeightLoaded bool
 	sessionAnchor     *traySessionAnchor
+	clickPoint        *application.Point
+	clickRect         *application.Rect
 	lastBlurHide      time.Time
 	style             config.TrayStyle
 	panelStyleActive  bool
@@ -444,11 +512,23 @@ func (s *TrayService) runAction(instanceID string, restart bool) {
 }
 
 func (s *TrayService) handleRightClick() {
+	// WebView2 creation pumps Windows messages, allowing a duplicate tray
+	// notification to re-enter this callback before the service mutex is released.
+	if !s.rightClickActive.CompareAndSwap(false, true) {
+		return
+	}
+	defer s.rightClickActive.Store(false)
+
 	s.mu.Lock()
 	style := s.style
 	tray := s.tray
 	s.mu.Unlock()
 	if s.effectivePanelStyle(style) {
+		point, rect := currentTrayAnchor()
+		s.mu.Lock()
+		s.clickPoint = point
+		s.clickRect = rect
+		s.mu.Unlock()
 		s.togglePanel()
 		return
 	}
@@ -504,10 +584,22 @@ func (s *TrayService) ensurePanelLocked() {
 		DisableResize:   true,
 		Frameless:       true,
 		AlwaysOnTop:     true,
+		BackgroundType:  application.BackgroundTypeTransparent,
 		Hidden:          true,
 		HideOnFocusLost: true,
 		InitialPosition: application.WindowCentered,
-		URL:             "/src/tray/tray-panel.html",
+		Windows: application.WindowsWindow{
+			DisableFramelessWindowDecorations: true,
+			HiddenOnTaskbar:                   true,
+		},
+		Mac: application.MacWindow{
+			WindowClass: application.MacWindowClassPanel,
+			PanelPreferences: application.MacPanelPreferences{
+				FloatingPanel: true,
+				UtilityWindow: true,
+			},
+		},
+		URL: "/src/tray/tray-panel.html",
 	})
 	window.OnWindowEvent(wailsevents.Common.WindowLostFocus, func(*application.WindowEvent) {
 		s.handlePanelBlur()
@@ -524,6 +616,8 @@ func (s *TrayService) handlePanelBlur() {
 	panel := s.panel
 	s.panelVisible = false
 	s.sessionAnchor = nil
+	s.clickPoint = nil
+	s.clickRect = nil
 	s.pendingShow = false
 	s.lastBlurHide = time.Now()
 	s.mu.Unlock()
@@ -552,6 +646,8 @@ func (s *TrayService) showPanel() {
 		return
 	}
 	height := s.panelHeight
+	clickPoint := s.clickPoint
+	clickRect := s.clickRect
 	s.mu.Unlock()
 	panel.SetSize(trayPanelWidth, height)
 	if tray != nil {
@@ -559,7 +655,7 @@ func (s *TrayService) showPanel() {
 			slog.Warn("Failed to position tray panel: " + err.Error())
 		}
 	}
-	anchor := captureTraySessionAnchor(panel, height)
+	anchor := positionTraySession(panel, height, clickPoint, clickRect)
 	s.mu.Lock()
 	s.panelVisible = true
 	s.sessionAnchor = anchor
@@ -575,6 +671,8 @@ func (s *TrayService) hidePanelOnly() bool {
 	wasVisible := s.panelVisible
 	s.panelVisible = false
 	s.sessionAnchor = nil
+	s.clickPoint = nil
+	s.clickRect = nil
 	s.pendingShow = false
 	s.mu.Unlock()
 	if panel != nil {
