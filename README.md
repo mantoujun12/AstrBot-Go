@@ -10,8 +10,8 @@
 <a href="https://app.codecov.io/github/mantoujun12/AstrBot-Go"><img alt="Codecov" src="https://img.shields.io/codecov/c/github/mantoujun12/AstrBot-Go?logo=codecov"></a>
 <a href="https://app.circleci.com/projects/github/mantoujun12/AstrBot-Go"><img alt="CircleCI" src="https://img.shields.io/circleci/build/github/mantoujun12/AstrBot-Go?logo=circleci"></a>
 <a href="https://v3.wails.io/"><img alt="Wails v3.1.0" src="https://img.shields.io/badge/Wails-v3.1.0-DF0000"></a>
-<a href="https://go.dev/"><img alt="Go 1.26.0" src="https://img.shields.io/badge/Go-1.26.0-00ADD8?logo=go&logoColor=white"></a>
-<a href="https://vuetifyjs.com"><img alt="Vuetify 4.4.0" src="https://img.shields.io/badge/Vuetify-4.4.0-1867C0?logo=vuetify"></a>
+<a href="https://go.dev/"><img alt="Go 1.27.5" src="https://img.shields.io/badge/Go-1.27.5-00ADD8?logo=go&logoColor=white"></a>
+<a href="https://vuetifyjs.com"><img alt="Vuetify 4.4.1" src="https://img.shields.io/badge/Vuetify-4.4.1-1867C0?logo=vuetify"></a>
 
 <!-- badge -->
 
