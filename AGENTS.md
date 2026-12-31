@@ -61,7 +61,7 @@ When extending functionality, separate pages, components, services, and state lo
 
 ## Development Commands
 
-Use pnpm consistently. Do not mix npm or yarn, and do not edit `pnpm-lock.yaml` manually. CI currently uses pnpm 10; keep workflow pins consistent when changing it.
+Use pnpm consistently. Do not mix npm or yarn, and do not edit `pnpm-lock.yaml` manually. CI currently uses pnpm 12; keep workflow pins consistent when changing it.
 
 Install frontend dependencies and generate Wails bindings:
 

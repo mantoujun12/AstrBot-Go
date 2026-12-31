@@ -11,7 +11,7 @@ Thank you for contributing to `astrbot-go`. Please read this guide and our [Code
 ### Prerequisites
 
 - Go (see `go.mod`) and the pinned Wails v3 CLI: `go install github.com/wailsapp/wails/v3/cmd/wails3@v3.1.0`
-- Node.js and pnpm 10 (use `pnpm` consistently; do not mix `npm` or `yarn`, and do not edit `pnpm-lock.yaml` manually)
+- Node.js and pnpm 12 (use `pnpm` consistently; do not mix `npm` or `yarn`, and do not edit `pnpm-lock.yaml` manually)
 - Platform dependencies:
     - Windows: WebView2 Runtime
     - Linux: GTK4 and WebKitGTK 6.0 development packages (for example, `libgtk-4-dev` and `libwebkitgtk-6.0-dev` on Debian/Ubuntu)
@@ -121,7 +121,7 @@ Follow [changelogs/README.md](./changelogs/README.md):
 ### 环境要求
 
 - Go（版本见 `go.mod`）与固定版本的 Wails v3 CLI：`go install github.com/wailsapp/wails/v3/cmd/wails3@v3.1.0`
-- Node.js 与 pnpm 10（统一使用 `pnpm`，不要混用 `npm` 或 `yarn`，也不要手动编辑 `pnpm-lock.yaml`）
+- Node.js 与 pnpm 12（统一使用 `pnpm`，不要混用 `npm` 或 `yarn`，也不要手动编辑 `pnpm-lock.yaml`）
 - 平台依赖：
     - Windows：WebView2 运行时
     - Linux：GTK4 与 WebKitGTK 6.0 开发包（例如 Debian/Ubuntu 上的 `libgtk-4-dev` 与 `libwebkitgtk-6.0-dev`）
