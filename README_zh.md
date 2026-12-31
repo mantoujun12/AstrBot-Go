@@ -75,7 +75,7 @@
 ## 开发环境
 
 - Go（版本见 `go.mod`）与固定版本的 Wails v3 CLI：`go install github.com/wailsapp/wails/v3/cmd/wails3@v3.1.0`
-- Node.js 与 pnpm 10
+- Node.js 与 pnpm 12
 - 平台依赖：
     - Windows：WebView2 运行时
     - Linux：GTK4 与 WebKitGTK 6.0 开发包（例如 `libgtk-4-dev` 与 `libwebkitgtk-6.0-dev`）

@@ -29,7 +29,7 @@ commands:
       - run:
           name: Install pnpm
           command: |
-            sudo env "PATH=$PATH" npm install --global pnpm@10
+            sudo env "PATH=$PATH" npm install --global pnpm@12
             pnpm --version
 
   install-wails-system-deps:

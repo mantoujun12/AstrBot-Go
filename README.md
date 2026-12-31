@@ -75,7 +75,7 @@ Platform-specific capabilities are implemented in Go with build-tagged files und
 ## Prerequisites
 
 - Go (see `go.mod`) and the pinned Wails v3 CLI: `go install github.com/wailsapp/wails/v3/cmd/wails3@v3.1.0`
-- Node.js and pnpm 10
+- Node.js and pnpm 12
 - Platform dependencies:
     - Windows: WebView2 Runtime
     - Linux: GTK4 and WebKitGTK 6.0 development packages (for example, `libgtk-4-dev` and `libwebkitgtk-6.0-dev`)
