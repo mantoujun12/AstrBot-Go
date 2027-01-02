@@ -1,16 +1,97 @@
 package dashboard
 
 import (
+	"context"
 	"errors"
+	"fmt"
 	"io"
 	"mime"
 	"mime/multipart"
 	"net/http"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 
+	"github.com/mantoujun12/AstrBot-Go/internal/launcher/apperr"
 	"github.com/mantoujun12/AstrBot-Go/internal/launcher/config"
+	"github.com/mantoujun12/AstrBot-Go/internal/launcher/paths"
+	"github.com/mantoujun12/AstrBot-Go/internal/launcher/process"
 )
+
+func TestMain(m *testing.M) {
+	root, err := os.MkdirTemp("", "astrbot-dashboard-test-")
+	if err != nil {
+		fmt.Fprintln(os.Stderr, err)
+		os.Exit(1)
+	}
+	home := filepath.Join(root, "home")
+	configDir := filepath.Join(root, "config")
+	dataDir := filepath.Join(root, "data")
+	for _, dir := range []string{home, configDir, dataDir} {
+		if err := os.MkdirAll(dir, 0o755); err != nil {
+			fmt.Fprintln(os.Stderr, err)
+			_ = os.RemoveAll(root)
+			os.Exit(1)
+		}
+	}
+	_ = os.Setenv("HOME", home)
+	_ = os.Setenv("USERPROFILE", home)
+	_ = os.Setenv("XDG_CONFIG_HOME", configDir)
+	_ = os.Setenv("AppData", configDir)
+	if err := paths.SetDataDirOverride(dataDir); err != nil {
+		fmt.Fprintln(os.Stderr, err)
+		_ = os.RemoveAll(root)
+		os.Exit(1)
+	}
+	code := m.Run()
+	_ = os.RemoveAll(root)
+	os.Exit(code)
+}
+
+func TestEndpointForRequiresLiveInstance(t *testing.T) {
+	const instanceID = "endpoint-live-test"
+	if err := config.WithManifestMut(func(manifest *config.AppManifest) error {
+		manifest.Instances[instanceID] = config.InstanceConfig{
+			Name:    "Main",
+			Version: "v4.0.0",
+			Host:    config.DefaultInstanceHost,
+			Port:    16180,
+		}
+		return nil
+	}); err != nil {
+		t.Fatal(err)
+	}
+
+	assertNotRunning := func(label string, manager *process.ProcessManager) {
+		t.Helper()
+		_, err := endpointFor(manager, instanceID)
+		var appErr *apperr.Error
+		if !errors.As(err, &appErr) || appErr.Code() != apperr.CodeInstanceNotRunning {
+			t.Fatalf("%s: err = %v, want InstanceNotRunning", label, err)
+		}
+	}
+	assertNotRunning("nil manager", nil)
+	assertNotRunning("stopped manager", process.NewManager())
+
+	manager := process.NewManager()
+	manager.SetLauncher(func(ctx context.Context, id string) (process.LaunchResult, error) {
+		return process.LaunchResult{Port: 16185, DashboardEnabled: true}, nil
+	})
+	if _, err := manager.StartInstance(instanceID); err != nil {
+		t.Fatal(err)
+	}
+	endpoint, err := endpointFor(manager, instanceID)
+	if err != nil {
+		t.Fatalf("live instance rejected: %v", err)
+	}
+	if endpoint.port != 16185 {
+		t.Errorf("endpoint port = %d, want live runtime port 16185", endpoint.port)
+	}
+	if endpoint.host != config.DefaultInstanceHost {
+		t.Errorf("endpoint host = %q, want %q", endpoint.host, config.DefaultInstanceHost)
+	}
+}
 
 func TestProxyTargetValidation(t *testing.T) {
 	valid := []struct{ method, path string }{
