@@ -62,12 +62,14 @@ pub async fn set_data_dir(
 #[tauri::command]
 pub async fn open_folder(path: String) -> Result<()> {
     let dir = std::path::PathBuf::from(path);
-    if !dir.is_dir() {
-        return Err(AppError::other(current_locale().folder_not_found()));
-    }
     // The webview may only open the data directory itself or a folder inside
     // it; a compromised UI must not drive the file manager anywhere else.
+    // Resolve containment before any filesystem probe: `is_dir` on a UNC or
+    // device path would trigger outbound SMB authentication first.
     let scoped_dir = crate::archive::resolve_within_dir(&get_data_dir(), &dir)
         .map_err(|_| AppError::other(current_locale().folder_outside_data_dir()))?;
+    if !scoped_dir.is_dir() {
+        return Err(AppError::other(current_locale().folder_not_found()));
+    }
     open_path(&scoped_dir, None::<&str>).map_err(|e| AppError::io(e.to_string()))
 }
