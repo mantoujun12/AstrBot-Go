@@ -222,6 +222,9 @@ impl InstanceProcess {
 
 #[cfg(test)]
 mod tests {
+    use std::collections::HashMap;
+
+    use super::manager::{ProcessState, RestartTracker};
     use super::{
         auto_restart_delay_secs, AUTO_RESTART_BASE_DELAY_SECS, AUTO_RESTART_MAX_DELAY_SECS,
     };
@@ -237,5 +240,28 @@ mod tests {
         assert_eq!(auto_restart_delay_secs(6), 160);
         assert_eq!(auto_restart_delay_secs(7), AUTO_RESTART_MAX_DELAY_SECS);
         assert_eq!(auto_restart_delay_secs(99), AUTO_RESTART_MAX_DELAY_SECS);
+    }
+
+    #[test]
+    fn scheduled_restart_aborts_when_tracker_is_cancelled_or_missing() {
+        let mut state = ProcessState {
+            slots: HashMap::new(),
+            shutting_down: false,
+            restarts: HashMap::new(),
+        };
+        state.restarts.insert(
+            "bot".to_string(),
+            RestartTracker {
+                cancelled: false,
+                ..Default::default()
+            },
+        );
+        assert!(!state.should_abort_scheduled_restart("bot"));
+        if let Some(tracker) = state.restarts.get_mut("bot") {
+            tracker.cancelled = true;
+        }
+        assert!(state.should_abort_scheduled_restart("bot"));
+        state.restarts.remove("bot");
+        assert!(state.should_abort_scheduled_restart("bot"));
     }
 }
