@@ -28,7 +28,7 @@ import (
 )
 
 // UserAgent identifies the launcher to every remote service.
-const UserAgent = "astrbot-go/1.0.0 (+https://github.com/AstrBotDevs/astrbot-launcher)"
+const UserAgent = "astrbot-go/1.0.1 (+https://github.com/AstrBotDevs/astrbot-launcher)"
 
 const (
 	apiTimeout       = 30 * time.Second
