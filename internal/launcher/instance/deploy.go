@@ -540,7 +540,11 @@ func ensureWebUIForVersionWithProgress(ctx context.Context, instanceID, version 
 	if err != nil {
 		return err
 	}
-	client, err := network.BuildHTTPClientFromConfig(&cfg)
+	settings, err := network.ProxySettings(&cfg)
+	if err != nil {
+		return err
+	}
+	client, err := launcherNet.BuildHTTPSDownloadClientWithProxy(settings)
 	if err != nil {
 		return err
 	}
