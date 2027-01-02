@@ -14,6 +14,7 @@
 ### Security
 
 - Validate chat search reference chip URLs before opening them to prevent unsafe links.
+- Only reuse the stored proxy password when the proxy URL, port, and username are unchanged, preventing credential leaks when testing or saving a different proxy.
 
 ## 中文
 
@@ -31,3 +32,4 @@
 ### 安全
 
 - 校验聊天搜索引用标签中的链接后再打开，防止不安全链接。
+- 仅在代理地址、端口和用户名均未变更时复用已保存的代理密码，防止测试或保存其他代理时泄露凭据。

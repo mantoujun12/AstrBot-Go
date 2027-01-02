@@ -294,14 +294,16 @@ func (s *ConfigService) SaveGitHubProxy(githubProxy string) error {
 // the live shared client is rebuilt from the stored configuration so
 // every request picks the change up.
 func (s *ConfigService) SaveProxy(proxyURL, proxyPort, proxyUsername, proxyPassword string, clearProxyPassword bool) error {
-	preservePassword := proxyPassword == "" && !clearProxyPassword
-	effectivePassword := proxyPassword
-	if !clearProxyPassword && proxyPassword == "" {
+	candidate := proxy.NewFields(proxyURL, proxyPort, proxyUsername, proxyPassword)
+	effectivePassword := candidate.Password
+	preservePassword := false
+	if proxyPassword == "" && !clearProxyPassword {
 		stored, err := config.LoadConfig()
 		if err != nil {
 			return err
 		}
-		effectivePassword = stored.EffectiveProxyPassword()
+		storedFields := proxy.NewFields(stored.ProxyURL, stored.ProxyPort, stored.ProxyUsername, "")
+		effectivePassword, preservePassword = resolveProxyPassword(candidate, storedFields, stored.EffectiveProxyPassword(), clearProxyPassword)
 	}
 	fields := proxy.NewFields(proxyURL, proxyPort, proxyUsername, effectivePassword)
 
