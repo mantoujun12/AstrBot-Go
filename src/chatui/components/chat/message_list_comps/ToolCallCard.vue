@@ -46,7 +46,7 @@
 </template>
 
 <script setup>
-import { computed, onMounted, onUnmounted, ref } from "vue";
+import { computed, onUnmounted, ref, watch } from "vue";
 import { ChevronRight, CodeXml, Globe, Terminal, Wrench } from "@lucide/vue";
 import { useModuleI18n } from "@/i18n/composables";
 
@@ -133,15 +133,24 @@ const updateTime = () => {
   currentTime.value = Date.now() / 1000;
 };
 
-onMounted(() => {
+const syncTimer = () => {
+  if (timer) {
+    clearInterval(timer);
+    timer = null;
+  }
   if (!props.toolCall.finished_ts) {
     timer = setInterval(updateTime, 100);
   }
+};
+
+watch(() => Boolean(props.toolCall.finished_ts), syncTimer, {
+  immediate: true,
 });
 
 onUnmounted(() => {
   if (timer) {
     clearInterval(timer);
+    timer = null;
   }
 });
 </script>
