@@ -86,6 +86,7 @@ const mcpLoading = ref(false);
 
 let originalPersonas: InstancePersona[] = [];
 let originalCronJobs: InstanceCronJob[] = [];
+let loadGeneration = 0;
 
 const currentInstance = computed(
   () =>
@@ -163,27 +164,41 @@ const sections = computed(() => [
   },
 ]);
 
+function isCurrentLoad(generation: number, instanceId: string): boolean {
+  return (
+    generation === loadGeneration &&
+    props.modelValue &&
+    props.instance?.id === instanceId
+  );
+}
+
 async function load(): Promise<void> {
   const instance = props.instance;
-  if (!instance) {
+  if (!instance || !props.modelValue) {
     return;
   }
+  const generation = ++loadGeneration;
+  const instanceId = instance.id;
   loading.value = true;
   loadError.value = null;
   // Folder failures alone must not blank the whole dialog.
-  const folderPromise = listInstancePersonaFolders(instance.id).catch(
+  const folderPromise = listInstancePersonaFolders(instanceId).catch(
     () => [] as InstancePersonaFolder[],
   );
   try {
     const [nextPersonas, nextJobs, nextFiles] = await Promise.all([
-      listInstancePersonas(instance.id),
-      listInstanceCronJobs(instance.id),
-      listInstanceConfigFiles(instance.id),
+      listInstancePersonas(instanceId),
+      listInstanceCronJobs(instanceId),
+      listInstanceConfigFiles(instanceId),
     ]);
+    const nextFolders = await folderPromise;
+    if (!isCurrentLoad(generation, instanceId)) {
+      return;
+    }
     personas.value = nextPersonas;
     cronJobs.value = nextJobs;
     configFiles.value = nextFiles;
-    personaFolders.value = await folderPromise;
+    personaFolders.value = nextFolders;
     originalPersonas = nextPersonas;
     originalCronJobs = nextJobs;
     configContents.value = {};
@@ -196,6 +211,9 @@ async function load(): Promise<void> {
     mcpTried.value = false;
     mcpMissing.value = false;
   } catch (cause) {
+    if (!isCurrentLoad(generation, instanceId)) {
+      return;
+    }
     personas.value = [];
     personaFolders.value = [];
     cronJobs.value = [];
@@ -208,13 +226,15 @@ async function load(): Promise<void> {
       ? t("instanceData.v4Unsupported")
       : toUserMessage(cause);
   } finally {
-    loading.value = false;
-    // The active section may rely on lazily loaded content reset above.
-    if (section.value === "mcpServers") {
-      void ensureMcpContent();
-    }
-    if (section.value === "knowledgeBases") {
-      void ensureKnowledgeBases();
+    if (isCurrentLoad(generation, instanceId)) {
+      loading.value = false;
+      // The active section may rely on lazily loaded content reset above.
+      if (section.value === "mcpServers") {
+        void ensureMcpContent();
+      }
+      if (section.value === "knowledgeBases") {
+        void ensureKnowledgeBases();
+      }
     }
   }
 }
@@ -324,7 +344,10 @@ watch(
     if (open) {
       section.value = "personas";
       void load();
+      return;
     }
+    loadGeneration++;
+    loading.value = false;
   },
 );
 
