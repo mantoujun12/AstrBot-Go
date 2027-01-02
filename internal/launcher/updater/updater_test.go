@@ -436,6 +436,42 @@ func TestMacAppBundleFindsEnclosingBundleDirectory(t *testing.T) {
 	}
 }
 
+func TestRememberCheckedKeepsDownloadedArtifact(t *testing.T) {
+	downloaded := artifact{Filename: "AstrBot-Setup.exe", Size: 2048, DigestAlgo: "sha256", Digest: "ZGlnZXN0"}
+	info := Info{Supported: true, Available: true, CurrentVersion: "1.0.0", LatestVersion: "1.1.0"}
+	svc := NewService()
+	svc.pending = &pendingUpdate{info: Info{LatestVersion: "1.0.0"}, artifact: downloaded, filePath: filepath.Join(t.TempDir(), "AstrBot-Setup.exe"), installed: true}
+	svc.rememberChecked(info, downloaded, true)
+	if svc.pending == nil || svc.pending.filePath == "" {
+		t.Fatalf("re-check discarded downloaded file path: %+v", svc.pending)
+	}
+	if svc.pending.info != info || !svc.pending.installed {
+		t.Fatalf("re-check did not refresh info: %+v", svc.pending)
+	}
+}
+
+func TestRememberCheckedReplacesPendingForDifferentArtifact(t *testing.T) {
+	first := artifact{Filename: "AstrBot-Setup.exe", Size: 2048, DigestAlgo: "sha256", Digest: "ZGlnZXN0"}
+	second := artifact{Filename: "AstrBot-Setup.exe", Size: 4096, DigestAlgo: "sha256", Digest: "b3RoZXI="}
+	for name, art := range map[string]artifact{
+		"different digest": func() artifact { a := first; a.Digest = "b3RoZXI="; return a }(),
+		"different size":   second,
+		"different algo":   func() artifact { a := first; a.DigestAlgo = "sha512"; return a }(),
+	} {
+		t.Run(name, func(t *testing.T) {
+			svc := NewService()
+			svc.pending = &pendingUpdate{artifact: first, filePath: filepath.Join(t.TempDir(), "AstrBot-Setup.exe")}
+			svc.rememberChecked(Info{LatestVersion: "1.2.0"}, art, false)
+			if svc.pending.filePath != "" {
+				t.Fatalf("stale download kept for a new artifact: %+v", svc.pending)
+			}
+			if svc.pending.artifact != art || svc.pending.info.LatestVersion != "1.2.0" {
+				t.Fatalf("pending = %+v, want %+v", svc.pending, art)
+			}
+		})
+	}
+}
+
 func TestStreamArtifactEnforcesDeclaredAndHardLimits(t *testing.T) {
 	payload := bytes.Repeat([]byte("A"), 64)
 	var written bytes.Buffer

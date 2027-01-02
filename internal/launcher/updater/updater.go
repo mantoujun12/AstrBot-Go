@@ -178,10 +178,29 @@ func (s *Service) Check(ctx context.Context) (Info, error) {
 		info.PublishedAt = &published
 	}
 	notify.NotifyUpdateAvailable(latest)
-	s.mu.Lock()
-	s.pending = &pendingUpdate{info: info, artifact: art, installed: installed}
-	s.mu.Unlock()
+	s.rememberChecked(info, art, installed)
 	return info, nil
+}
+
+// rememberChecked records a freshly checked update. When the pending entry
+// already holds a verified download for the same artifact, keep its file path
+// so a repeated Check does not discard the downloaded update.
+func (s *Service) rememberChecked(info Info, art artifact, installed bool) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if p := s.pending; p != nil && p.filePath != "" && sameArtifact(p.artifact, art) {
+		p.info = info
+		p.artifact = art
+		p.installed = installed
+		return
+	}
+	s.pending = &pendingUpdate{info: info, artifact: art, installed: installed}
+}
+
+func sameArtifact(a, b artifact) bool {
+	return strings.EqualFold(strings.TrimSpace(a.DigestAlgo), strings.TrimSpace(b.DigestAlgo)) &&
+		strings.TrimSpace(a.Digest) == strings.TrimSpace(b.Digest) &&
+		a.Size == b.Size
 }
 
 // Download downloads and verifies the pending update with progress events.
