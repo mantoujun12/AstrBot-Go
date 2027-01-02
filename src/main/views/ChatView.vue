@@ -12,6 +12,8 @@ const { instances } = useLauncherStore();
 
 const instanceId = ref<string | null>(null);
 let unlistenTarget: UnlistenFn | null = null;
+let disposed = false;
+let targetUpdatedByEvent = false;
 
 /** Target instance injected by the window before any page script runs. */
 function readInjectedChatTarget(): string {
@@ -54,6 +56,9 @@ onMounted(() => {
   }
   void getChatWindowTarget()
     .then((target) => {
+      if (disposed || targetUpdatedByEvent) {
+        return;
+      }
       if (target !== "") {
         instanceId.value = target;
       }
@@ -63,12 +68,17 @@ onMounted(() => {
       // instances watcher above picks a capable instance instead.
     });
   void listenChatTargetChanged((target) => {
+    targetUpdatedByEvent = true;
     if (target !== instanceId.value) {
       instanceId.value = target;
     }
   })
     .then((unlisten) => {
-      unlistenTarget = unlisten;
+      if (disposed) {
+        unlisten();
+      } else {
+        unlistenTarget = unlisten;
+      }
     })
     .catch(() => {
       // A missed switch notification only delays the next manual switch.
@@ -76,6 +86,7 @@ onMounted(() => {
 });
 
 onBeforeUnmount(() => {
+  disposed = true;
   unlistenTarget?.();
   unlistenTarget = null;
 });
