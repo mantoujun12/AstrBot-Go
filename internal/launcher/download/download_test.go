@@ -1,10 +1,12 @@
 package download
 
 import (
+	"bytes"
 	"context"
 	"errors"
 	"net/http"
 	"net/http/httptest"
+	"os"
 	"path/filepath"
 	"sync/atomic"
 	"testing"
@@ -34,6 +36,76 @@ abc123  too-short
 	}
 	if _, ok := SHA256FromSums(content, "missing.zip"); ok {
 		t.Error("missing archive found a digest")
+	}
+}
+
+func TestDownloadByteLimitUsesExpectedSizeOrGlobalCap(t *testing.T) {
+	if got := downloadByteLimit(nil); got != maxDownloadBytes {
+		t.Errorf("downloadByteLimit(nil) = %d, want %d", got, maxDownloadBytes)
+	}
+	small := uint64(1024)
+	if got := downloadByteLimit(&ExpectedIntegrity{Size: &small}); got != small {
+		t.Errorf("downloadByteLimit(small) = %d, want %d", got, small)
+	}
+	large := maxDownloadBytes + 1
+	if got := downloadByteLimit(&ExpectedIntegrity{Size: &large}); got != maxDownloadBytes {
+		t.Errorf("downloadByteLimit(large) = %d, want %d", got, maxDownloadBytes)
+	}
+}
+
+func TestDownloadAbortsStreamExceedingExpectedSizeAndRemovesTemp(t *testing.T) {
+	const bodySize = 1 << 20
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		chunk := bytes.Repeat([]byte("a"), 32*1024)
+		for written := 0; written < bodySize; written += len(chunk) {
+			if _, err := w.Write(chunk); err != nil {
+				return
+			}
+		}
+	}))
+	defer server.Close()
+
+	expected := uint64(1024)
+	integrity := &ExpectedIntegrity{Size: &expected}
+	client := &net.Client{HTTP: server.Client()}
+
+	tempFile, err := os.CreateTemp(t.TempDir(), "inner")
+	if err != nil {
+		t.Fatal(err)
+	}
+	tempName := tempFile.Name()
+	defer func() {
+		_ = tempFile.Close()
+		_ = os.Remove(tempName)
+	}()
+	_, innerErr := downloadFileInner(context.Background(), client, server.URL, tempFile, integrity, nil)
+	var innerAppErr *apperr.Error
+	if !errors.As(innerErr, &innerAppErr) || innerAppErr.Code() != apperr.CodeNetwork {
+		t.Fatalf("inner err = %v, want network error", innerErr)
+	}
+	if closeErr := tempFile.Close(); closeErr != nil {
+		t.Fatal(closeErr)
+	}
+	info, err := os.Stat(tempName)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if uint64(info.Size()) > expected {
+		t.Errorf("wrote %d bytes before aborting, limit %d", info.Size(), expected)
+	}
+
+	dest := filepath.Join(t.TempDir(), "archive.zip")
+	err = DownloadFileVerified(context.Background(), client, server.URL, dest, integrity, nil)
+	var appErr *apperr.Error
+	if !errors.As(err, &appErr) || appErr.Code() != apperr.CodeNetwork {
+		t.Fatalf("err = %v, want network error", err)
+	}
+	entries, err := os.ReadDir(filepath.Dir(dest))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(entries) != 0 {
+		t.Errorf("temporary files not removed: %v", entries)
 	}
 }
 

@@ -23,9 +23,10 @@ import (
 )
 
 const (
-	downloadAttemptsPerURL = 2
-	downloadRetryBackoff   = 750 * time.Millisecond
-	progressInterval       = 100 * time.Millisecond
+	downloadAttemptsPerURL        = 2
+	downloadRetryBackoff          = 750 * time.Millisecond
+	progressInterval              = 100 * time.Millisecond
+	maxDownloadBytes       uint64 = 2 << 30
 )
 
 // ExpectedIntegrity is the publisher-declared size and checksum of a
@@ -37,6 +38,16 @@ type ExpectedIntegrity struct {
 
 type integrityFailure struct {
 	err *apperr.Error
+}
+
+// downloadByteLimit returns the maximum number of bytes a download may
+// stream to disk: the publisher-declared size when present, capped by the
+// global ceiling.
+func downloadByteLimit(integrity *ExpectedIntegrity) uint64 {
+	if integrity != nil && integrity.Size != nil && *integrity.Size < maxDownloadBytes {
+		return *integrity.Size
+	}
+	return maxDownloadBytes
 }
 
 func (e integrityFailure) Error() string { return e.err.Error() }
@@ -251,7 +262,7 @@ func downloadFileVerified(ctx context.Context, client *net.Client, rawURL, dest 
 	if err != nil {
 		return apperr.Io(err.Error())
 	}
-	outcome, downloadErr := downloadFileInner(ctx, client, rawURL, file, opts)
+	outcome, downloadErr := downloadFileInner(ctx, client, rawURL, file, integrity, opts)
 	closeErr := file.Close()
 	if downloadErr != nil {
 		_ = os.Remove(tempPath)
@@ -268,7 +279,7 @@ func downloadFileVerified(ctx context.Context, client *net.Client, rawURL, dest 
 	return nil
 }
 
-func downloadFileInner(ctx context.Context, client *net.Client, rawURL string, file *os.File, opts *Options) (downloadOutcome, error) {
+func downloadFileInner(ctx context.Context, client *net.Client, rawURL string, file *os.File, integrity *ExpectedIntegrity, opts *Options) (downloadOutcome, error) {
 	resp, err := net.SendGet(ctx, client, rawURL, false)
 	if err != nil {
 		return downloadOutcome{}, apperr.Network(redact.Text(err.Error()))
@@ -276,6 +287,11 @@ func downloadFileInner(ctx context.Context, client *net.Client, rawURL string, f
 	defer func() { _ = resp.Body.Close() }()
 	if err := net.EnsureSuccessStatus(resp, func(detail string) error { return apperr.Network(detail) }); err != nil {
 		return downloadOutcome{}, err
+	}
+
+	limit := downloadByteLimit(integrity)
+	if resp.ContentLength >= 0 && uint64(resp.ContentLength) > limit {
+		return downloadOutcome{}, apperr.Network(i18n.Current().DownloadSizeMismatch(limit, uint64(resp.ContentLength)))
 	}
 
 	var total *uint64
@@ -310,6 +326,9 @@ func downloadFileInner(ctx context.Context, client *net.Client, rawURL string, f
 		}
 		read, readErr := resp.Body.Read(buffer)
 		if read > 0 {
+			if downloaded+uint64(read) > limit {
+				return downloadOutcome{}, apperr.Network(i18n.Current().DownloadSizeMismatch(limit, downloaded+uint64(read)))
+			}
 			if _, err := file.Write(buffer[:read]); err != nil {
 				return downloadOutcome{}, apperr.Io(err.Error())
 			}
