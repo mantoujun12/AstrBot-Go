@@ -26,6 +26,7 @@
 - Redact credentials from proxy and mirror URLs in exported diagnostics bundles.
 - Validate knowledge base IDs before deleting knowledge base directories so crafted IDs cannot remove parent directories.
 - Only reuse the stored proxy password when the proxy URL, port, and username are unchanged, preventing credential leaks when testing or saving a different proxy.
+- Check folder containment lexically before resolving or opening folders so UNC paths cannot trigger outbound SMB connections.
 
 ## 中文
 
@@ -55,3 +56,4 @@
 - 导出诊断包时清除代理与镜像 URL 中的凭据。
 - 删除知识库目录前校验知识库 ID，防止构造的 ID 删除上级目录。
 - 仅在代理地址、端口和用户名均未变更时复用已保存的代理密码，防止测试或保存其他代理时泄露凭据。
+- 在解析或打开文件夹前先用词法路径校验其是否位于数据目录内，防止 UNC 路径触发外部 SMB 连接。
