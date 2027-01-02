@@ -95,12 +95,16 @@ func AstrbotSourceArchiveURLs(cfg *config.AppConfig, tag string) []string {
 
 // AstrbotDashboardArchiveURLs builds the dashboard archive chain for a
 // tag: the registry first, then the GitHub release through the configured
-// proxy.
+// proxy followed by the direct GitHub fallback.
 func AstrbotDashboardArchiveURLs(cfg *config.AppConfig, tag string) []string {
 	tag = strings.TrimSpace(tag)
 	registryURL := fmt.Sprintf("https://astrbot-registry.soulter.top/download/astrbot-dashboard/%s/dist.zip", tag)
 	githubURL := "https://github.com/" + AstrBotRepo + "/releases/download/" + tag + "/AstrBot-" + tag + "-dashboard.zip"
-	return []string{registryURL, WrapWithProxy(cfg.GitHubProxy, githubURL)}
+	urls := []string{registryURL}
+	for _, url := range GitHubDownloadURLs(cfg, githubURL) {
+		urls = pushUnique(urls, url)
+	}
+	return urls
 }
 
 // UvDownloadURLs builds the ordered uv download chain: the configured
