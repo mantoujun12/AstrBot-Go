@@ -117,6 +117,8 @@ pub(crate) fn astrbot_source_archive_urls(config: &AppConfig, tag: &str) -> Vec<
     github_download_urls(config, &build_download_url(tag))
 }
 
+/// Dashboard archive download chain: the registry mirror first, then the
+/// GitHub release through the configured proxy and directly.
 pub(crate) fn astrbot_dashboard_archive_urls(config: &AppConfig, tag: &str) -> Vec<String> {
     let tag = tag.trim();
     let registry_url =
@@ -124,9 +126,11 @@ pub(crate) fn astrbot_dashboard_archive_urls(config: &AppConfig, tag: &str) -> V
     let github_url = format!(
         "https://github.com/{ASTRBOT_REPO}/releases/download/{tag}/AstrBot-{tag}-dashboard.zip"
     );
-    let github_fallback_url = wrap_with_proxy(&config.github_proxy, &github_url);
-
-    vec![registry_url, github_fallback_url]
+    let mut urls = vec![registry_url];
+    for url in github_download_urls(config, &github_url) {
+        push_unique(&mut urls, url);
+    }
+    urls
 }
 
 /// Ordered uv download chain: configured mirror first, then the official
@@ -406,6 +410,32 @@ mod tests {
         assert_eq!(
             astrbot_source_archive_urls(&config, "v4.0.0"),
             vec!["https://github.com/AstrBotDevs/AstrBot/archive/v4.0.0.zip".to_string()]
+        );
+    }
+
+    #[test]
+    fn dashboard_archive_urls_fall_back_to_direct_github() {
+        let mut config = AppConfig {
+            github_proxy: "https://gh-proxy.example/".to_string(),
+            ..AppConfig::default()
+        };
+        let registry =
+            "https://astrbot-registry.soulter.top/download/astrbot-dashboard/v4.0.0/dist.zip";
+        let direct_github = "https://github.com/AstrBotDevs/AstrBot/releases/download/v4.0.0/AstrBot-v4.0.0-dashboard.zip";
+
+        assert_eq!(
+            astrbot_dashboard_archive_urls(&config, "v4.0.0"),
+            vec![
+                registry.to_string(),
+                format!("https://gh-proxy.example/{direct_github}"),
+                direct_github.to_string(),
+            ]
+        );
+
+        config.github_proxy.clear();
+        assert_eq!(
+            astrbot_dashboard_archive_urls(&config, "v4.0.0"),
+            vec![registry.to_string(), direct_github.to_string()]
         );
     }
 
