@@ -456,17 +456,7 @@ fn build_client_builder(proxy: Option<ProxySettings>) -> Result<reqwest::ClientB
 }
 
 pub(crate) fn build_http_client_with_proxy(proxy: Option<ProxySettings>) -> Result<Client> {
-    build_api_client(proxy, false)
-}
-
-pub(crate) fn build_runtime_http_client(proxy: Option<ProxySettings>) -> Result<Client> {
-    build_api_client(proxy, true)
-}
-
-fn build_api_client(proxy: Option<ProxySettings>, https_only: bool) -> Result<Client> {
     build_client_builder(proxy)?
-        // Also applies to each request issued by send_get's manual redirect loop.
-        .https_only(https_only)
         // Redirects are followed manually (see probe_get/send_get) so probe hops
         // can be validated; reqwest cannot disable redirects per request.
         .redirect(Policy::none())
@@ -502,6 +492,21 @@ pub(crate) fn build_https_download_client_with_proxy(
 ) -> Result<Client> {
     build_download_client_builder(proxy)?
         .https_only(true)
+        .build()
+        .map_err(|e| AppError::network(current_locale().http_client_build_failed(&e.to_string())))
+}
+
+/// Runtime component client: HTTPS-only without a total request timeout.
+///
+/// Component installs stream large archives and pause between reads, so the
+/// 30 s API timeout must not apply. Redirects are followed manually by
+/// `send_get`, keeping HTTPS enforcement on every hop.
+pub(crate) fn build_runtime_download_client_with_proxy(
+    proxy: Option<ProxySettings>,
+) -> Result<Client> {
+    build_download_client_builder(proxy)?
+        .https_only(true)
+        .redirect(Policy::none())
         .build()
         .map_err(|e| AppError::network(current_locale().http_client_build_failed(&e.to_string())))
 }
