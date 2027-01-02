@@ -1,7 +1,7 @@
 //! Filesystem helpers that keep downloads and backups from damaging existing data.
 
 use std::fs::{self, File, OpenOptions};
-use std::io;
+use std::io::{self, Write as _};
 use std::path::{Path, PathBuf};
 
 use serde::Serialize;
@@ -176,10 +176,12 @@ pub(crate) enum JsonWriteError {
 /// Serialize `value` as pretty JSON into `temp`, then publish it over `path`.
 ///
 /// The caller picks the temporary path and the publish mode and maps failures
-/// itself; the temporary file is never removed here. Set
-/// `restrict_unix_permissions` for records that may still hold plaintext
-/// secrets, so the file is published already restricted to its owner (0600 on
-/// Unix; Windows keeps the default per-user ACL).
+/// itself. On Unix the temporary file is created owner-only (0600) before any
+/// bytes are written, so records holding plaintext secrets are never readable
+/// by other local users; `restrict_unix_permissions` also re-applies that mode
+/// to a pre-existing temporary file before publishing. Windows keeps the
+/// default per-user ACL. Any failure after the temporary file is created
+/// removes it, so no partially written or unpublished file is left behind.
 #[cfg_attr(not(unix), allow(unused_variables))]
 pub(crate) fn write_json_atomic<T: Serialize>(
     path: &Path,
@@ -190,21 +192,50 @@ pub(crate) fn write_json_atomic<T: Serialize>(
 ) -> std::result::Result<(), JsonWriteError> {
     let payload = serde_json::to_vec_pretty(value)
         .map_err(|error| JsonWriteError::Serialize(error.to_string()))?;
-    fs::write(temp, payload).map_err(|error| JsonWriteError::WriteTemp(error.to_string()))?;
+
+    if let Err(error) = write_temp_file(temp, &payload) {
+        let _ = fs::remove_file(temp);
+        return Err(JsonWriteError::WriteTemp(error.to_string()));
+    }
 
     #[cfg(unix)]
     if restrict_unix_permissions {
-        restrict_record_permissions(temp)
-            .map_err(|error| JsonWriteError::RestrictPermissions(error.to_string()))?;
+        if let Err(error) = restrict_record_permissions(temp) {
+            let _ = fs::remove_file(temp);
+            return Err(JsonWriteError::RestrictPermissions(error.to_string()));
+        }
     }
 
-    match publish {
+    let result = match publish {
         JsonPublish::Rename => {
             fs::rename(temp, path).map_err(|error| JsonWriteError::Publish(error.to_string()))
         }
         JsonPublish::Swap => replace_file_atomically(temp, path)
             .map_err(|error| JsonWriteError::Publish(error.to_string())),
+    };
+
+    if result.is_err() {
+        let _ = fs::remove_file(temp);
     }
+
+    result
+}
+
+/// Create or truncate `temp` and write `payload` into it.
+///
+/// On Unix the file is opened with mode 0600 so it is owner-only from the
+/// moment it exists, closing the window before a separate chmod.
+fn write_temp_file(temp: &Path, payload: &[u8]) -> io::Result<()> {
+    let mut options = OpenOptions::new();
+    options.write(true).create(true).truncate(true);
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::OpenOptionsExt as _;
+
+        options.mode(0o600);
+    }
+    let mut file = options.open(temp)?;
+    file.write_all(payload)
 }
 
 /// Keep a record readable by its owner only (Unix).
@@ -297,7 +328,6 @@ pub(crate) fn remove_dir_logged(path: &Path, label: &str) {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use std::io::Write as _;
 
     struct TestDir(PathBuf);
 
@@ -457,6 +487,50 @@ mod tests {
 
         let mode = fs::metadata(&dest)?.permissions().mode() & 0o777;
         assert_eq!(mode, 0o600);
+        Ok(())
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn json_temp_files_are_owner_only_from_creation() -> Result<()> {
+        use std::os::unix::fs::PermissionsExt as _;
+
+        let dir = TestDir::new("json-temp-mode")?;
+        let dest = dir.path().join("cache.json");
+        let temp = dest.with_extension("json.tmp");
+
+        write_json_atomic(
+            &dest,
+            &serde_json::json!({"token": "secret"}),
+            &temp,
+            JsonPublish::Rename,
+            false,
+        )
+        .map_err(|error| AppError::io(format!("{error:?}")))?;
+
+        let mode = fs::metadata(&dest)?.permissions().mode() & 0o777;
+        assert_eq!(mode, 0o600);
+        Ok(())
+    }
+
+    #[test]
+    fn json_publish_failure_removes_the_temporary_file() -> Result<()> {
+        let dir = TestDir::new("json-publish-fail")?;
+        let dest = dir.path().join("record.json");
+        let temp = dest.with_extension("json.tmp");
+        fs::create_dir_all(&dest)?;
+
+        let result = write_json_atomic(
+            &dest,
+            &serde_json::json!({"secret": "token"}),
+            &temp,
+            JsonPublish::Rename,
+            false,
+        );
+
+        assert!(matches!(result, Err(JsonWriteError::Publish(_))));
+        assert!(!temp.exists());
+        assert_eq!(fs::read_dir(dir.path())?.count(), 1);
         Ok(())
     }
 
