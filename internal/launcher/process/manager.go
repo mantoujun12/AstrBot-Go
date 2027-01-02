@@ -776,6 +776,17 @@ type instanceRestartEvent struct {
 	RecentLogs   []string `json:"recent_logs"`
 }
 
+// scheduledRestartAbortedLocked reports whether a queued auto-restart must be
+// skipped. scheduled is the tracker captured when the restart was queued so an
+// explicit stop still cancels it after finalizeStop drops the map entry.
+func (m *ProcessManager) scheduledRestartAbortedLocked(id string, scheduled *restartTracker) bool {
+	if m.shuttingDown || scheduled.cancelled {
+		return true
+	}
+	_, exists := m.slots[id]
+	return exists
+}
+
 func (m *ProcessManager) handleUnexpectedExit(id, reason string) {
 	manifest, err := config.LoadManifest()
 	if err != nil {
@@ -842,16 +853,11 @@ func (m *ProcessManager) handleUnexpectedExit(id, reason string) {
 		return
 	}
 
+	scheduled := tracker
 	go func() {
 		time.Sleep(delay)
 		m.mu.Lock()
-		abort := m.shuttingDown
-		if _, exists := m.slots[id]; exists {
-			abort = true
-		}
-		if tracker, ok := m.restarts[id]; ok && tracker.cancelled {
-			abort = true
-		}
+		abort := m.scheduledRestartAbortedLocked(id, scheduled)
 		m.mu.Unlock()
 		if abort {
 			slog.Info("Skipping scheduled auto-restart for instance " + id)
