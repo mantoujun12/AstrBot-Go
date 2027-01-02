@@ -14,6 +14,7 @@
 ### Security
 
 - Validate chat search reference chip URLs before opening them to prevent unsafe links.
+- Redact credentials from proxy and mirror URLs in exported diagnostics bundles.
 
 ## 中文
 
@@ -31,3 +32,4 @@
 ### 安全
 
 - 校验聊天搜索引用标签中的链接后再打开，防止不安全链接。
+- 导出诊断包时清除代理与镜像 URL 中的凭据。
