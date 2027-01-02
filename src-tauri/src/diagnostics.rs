@@ -3,8 +3,8 @@
 //! Builds a zip the user can attach to bug reports: launcher and instance
 //! logs (already redacted at write time, redacted again here), redacted
 //! snapshots of `config.json` and `manifest.json` (passwords live in the OS
-//! keychain, and the JSON fields are blanked again defensively; proxy URL
-//! credentials are stripped), and component/version info. Live health-check
+//! keychain, and the JSON fields are blanked again defensively; proxy and
+//! mirror URL credentials are stripped), and component/version info. Live health-check
 //! reports are not included: they spawn per-instance probes and are not
 //! cheaply available.
 
@@ -15,7 +15,7 @@ use std::path::{Path, PathBuf};
 use serde::Serialize;
 
 use crate::component;
-use crate::config::{load_config, load_manifest};
+use crate::config::{load_config, load_manifest, AppConfig};
 use crate::error::{AppError, Result};
 use crate::utils::fs_ops::{create_unique_sibling_file, replace_file_atomically};
 use crate::utils::log_persist::sanitize_source;
@@ -39,19 +39,34 @@ fn redact_proxy_url(raw: &str) -> String {
     if trimmed.contains("://") {
         return log_redact::url_for_log(trimmed);
     }
-    match trimmed.rsplit_once('@') {
+    let masked = match trimmed.rsplit_once('@') {
         Some((_, host)) => format!("***@{host}"),
         None => trimmed.to_string(),
-    }
+    };
+    let end = masked.find(['?', '#']).unwrap_or(masked.len());
+    masked[..end].to_string()
 }
 
-fn redacted_config_json() -> Result<String> {
-    let config = load_config()?;
-    let mut snapshot = (*config).clone();
+/// Blank keychain-backed secrets and strip credentials, query strings, and
+/// fragments from every URL-bearing config field before it is written into a
+/// bundle users attach to public issue reports.
+fn redacted_config_snapshot(mut snapshot: AppConfig) -> AppConfig {
     // Passwords are keychain-backed; the JSON field is blanked again so a
     // legacy plaintext value can never leak into a shared bundle.
     snapshot.proxy_password = String::new();
     snapshot.proxy_url = redact_proxy_url(&snapshot.proxy_url);
+    snapshot.github_proxy = redact_proxy_url(&snapshot.github_proxy);
+    snapshot.pypi_mirror = redact_proxy_url(&snapshot.pypi_mirror);
+    snapshot.nodejs_mirror = redact_proxy_url(&snapshot.nodejs_mirror);
+    snapshot.npm_registry = redact_proxy_url(&snapshot.npm_registry);
+    snapshot.python_mirror = redact_proxy_url(&snapshot.python_mirror);
+    snapshot.uv_mirror = redact_proxy_url(&snapshot.uv_mirror);
+    snapshot
+}
+
+fn redacted_config_json() -> Result<String> {
+    let config = load_config()?;
+    let snapshot = redacted_config_snapshot((*config).clone());
     serde_json::to_string_pretty(&snapshot).map_err(AppError::from)
 }
 
@@ -245,6 +260,71 @@ mod tests {
         );
         assert_eq!(redact_proxy_url("proxy.example"), "proxy.example");
         assert_eq!(redact_proxy_url(""), "");
+    }
+
+    #[test]
+    fn config_snapshot_strips_credentials_from_every_url_field() {
+        let config = AppConfig {
+            proxy_password: "secret-password".to_string(),
+            proxy_url: "http://alice:secret@proxy.example:8080/path?key=1#frag".to_string(),
+            github_proxy: "https://bob:token@gh.example/https://github.com?token=2".to_string(),
+            pypi_mirror: "https://carol:pypi-pass@pypi.example/simple?token=3".to_string(),
+            nodejs_mirror: "dave:node-pass@node.example/dist".to_string(),
+            npm_registry: "https://erin:npm-pass@npm.example/registry?token=4#frag".to_string(),
+            python_mirror: "https://frank:python-pass@python.example/simple".to_string(),
+            uv_mirror: "uv:uv-pass@uv.example/simple?token=5".to_string(),
+            ..Default::default()
+        };
+
+        let redacted = redacted_config_snapshot(config);
+
+        assert!(redacted.proxy_password.is_empty());
+        assert_eq!(redacted.proxy_url, "http://proxy.example:8080/path");
+        assert_eq!(
+            redacted.github_proxy,
+            "https://gh.example/https://github.com"
+        );
+        assert_eq!(redacted.pypi_mirror, "https://pypi.example/simple");
+        assert_eq!(redacted.nodejs_mirror, "***@node.example/dist");
+        assert_eq!(redacted.npm_registry, "https://npm.example/registry");
+        assert_eq!(redacted.python_mirror, "https://python.example/simple");
+        assert_eq!(redacted.uv_mirror, "***@uv.example/simple");
+    }
+
+    #[test]
+    fn config_snapshot_keeps_plain_mirror_urls() {
+        let config = AppConfig {
+            proxy_url: "http://proxy.example:7890".to_string(),
+            github_proxy: "https://gh.example/".to_string(),
+            pypi_mirror: "https://pypi.tuna.tsinghua.edu.cn/simple".to_string(),
+            nodejs_mirror: "https://npmmirror.com/mirrors/node/".to_string(),
+            npm_registry: "https://registry.npmmirror.com".to_string(),
+            python_mirror: "https://mirrors.aliyun.com/pypi/simple/".to_string(),
+            uv_mirror: "https://pypi.tuna.tsinghua.edu.cn/simple".to_string(),
+            ..Default::default()
+        };
+
+        let redacted = redacted_config_snapshot(config);
+
+        assert_eq!(redacted.proxy_url, "http://proxy.example:7890/");
+        assert_eq!(redacted.github_proxy, "https://gh.example/");
+        assert_eq!(
+            redacted.pypi_mirror,
+            "https://pypi.tuna.tsinghua.edu.cn/simple"
+        );
+        assert_eq!(
+            redacted.nodejs_mirror,
+            "https://npmmirror.com/mirrors/node/"
+        );
+        assert_eq!(redacted.npm_registry, "https://registry.npmmirror.com/");
+        assert_eq!(
+            redacted.python_mirror,
+            "https://mirrors.aliyun.com/pypi/simple/"
+        );
+        assert_eq!(
+            redacted.uv_mirror,
+            "https://pypi.tuna.tsinghua.edu.cn/simple"
+        );
     }
 
     #[test]
