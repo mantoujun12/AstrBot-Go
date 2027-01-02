@@ -172,7 +172,7 @@ export function chatPreferences(
       }
     }
     update?.(preferences);
-    if (storedUsername && (update || migrated.length)) {
+    if (update || migrated.length) {
       target.setItem(CHAT_PREFERENCES_KEY, JSON.stringify(root));
       for (const key of migrated) target.removeItem(key);
     }
