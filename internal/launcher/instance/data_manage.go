@@ -11,6 +11,7 @@ import (
 	"path/filepath"
 	"strconv"
 	"strings"
+	"unicode"
 
 	_ "modernc.org/sqlite"
 
@@ -736,6 +737,39 @@ func dirSizeBytes(dir string) uint64 {
 	return total
 }
 
+// validateKnowledgeBaseID keeps a knowledge base ID within one child path
+// component so Windows trailing-space and trailing-dot resolution cannot escape it.
+func validateKnowledgeBaseID(kbID string) bool {
+	if kbID == "" || strings.TrimSpace(kbID) != kbID {
+		return false
+	}
+	if kbID == "." || kbID == ".." || strings.HasSuffix(kbID, ".") {
+		return false
+	}
+	if strings.ContainsAny(kbID, "/\\:") {
+		return false
+	}
+	for _, r := range kbID {
+		if unicode.IsControl(r) {
+			return false
+		}
+	}
+	return true
+}
+
+// knowledgeBaseDirectory joins kbID under kbRoot and verifies the lexical result stays inside it.
+func knowledgeBaseDirectory(kbRoot, kbID string) (string, bool) {
+	if !validateKnowledgeBaseID(kbID) {
+		return "", false
+	}
+	dir := filepath.Join(kbRoot, kbID)
+	rel, err := filepath.Rel(kbRoot, dir)
+	if err != nil || rel == ".." || strings.HasPrefix(rel, ".."+string(filepath.Separator)) || filepath.IsAbs(rel) {
+		return "", false
+	}
+	return dir, true
+}
+
 // ListKnowledgeBases returns knowledge base rows with on-disk directory sizes.
 func ListKnowledgeBases(dataDir string) ([]InstanceKnowledgeBase, error) {
 	kbRoot := filepath.Join(dataDir, "knowledge_base")
@@ -782,18 +816,25 @@ func ListKnowledgeBases(dataDir string) ([]InstanceKnowledgeBase, error) {
 		return nil, apperr.Io("Database operation failed: " + err.Error())
 	}
 	for index := range bases {
-		bases[index].SizeBytes = dirSizeBytes(filepath.Join(kbRoot, bases[index].KBID))
+		dir, ok := knowledgeBaseDirectory(kbRoot, bases[index].KBID)
+		if !ok {
+			continue
+		}
+		bases[index].SizeBytes = dirSizeBytes(dir)
 	}
 	return bases, nil
 }
 
 // DeleteKnowledgeBase removes index rows first, then the on-disk directory.
 func DeleteKnowledgeBase(dataDir, kbID string) error {
-	valid := strings.TrimSpace(kbID) != "" && !strings.ContainsAny(kbID, "/\\:\x00") && kbID != "." && kbID != ".."
-	if !valid {
+	if !validateKnowledgeBaseID(kbID) {
 		return apperr.Config("Invalid knowledge base id: " + kbID)
 	}
 	kbRoot := filepath.Join(dataDir, "knowledge_base")
+	dir, ok := knowledgeBaseDirectory(kbRoot, kbID)
+	if !ok {
+		return apperr.Config("Invalid knowledge base id: " + kbID)
+	}
 	dbPath := filepath.Join(kbRoot, "kb.db")
 	if info, err := os.Stat(dbPath); err == nil && info.Mode().IsRegular() {
 		if err := lockcheck.EnsureTargetNotLocked([]string{dbPath}); err != nil {
@@ -828,7 +869,6 @@ func DeleteKnowledgeBase(dataDir, kbID string) error {
 			return apperr.Io("Database operation failed: " + err.Error())
 		}
 	}
-	dir := filepath.Join(kbRoot, kbID)
 	if info, err := os.Stat(dir); err == nil && info.IsDir() {
 		if err := os.RemoveAll(dir); err != nil {
 			return apperr.Io("Failed to delete knowledge base directory: " + err.Error())

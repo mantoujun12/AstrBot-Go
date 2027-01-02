@@ -14,6 +14,7 @@
 ### Security
 
 - Validate chat search reference chip URLs before opening them to prevent unsafe links.
+- Validate knowledge base IDs before deleting knowledge base directories so crafted IDs cannot remove parent directories.
 
 ## 中文
 
@@ -31,3 +32,4 @@
 ### 安全
 
 - 校验聊天搜索引用标签中的链接后再打开，防止不安全链接。
+- 删除知识库目录前校验知识库 ID，防止构造的 ID 删除上级目录。
