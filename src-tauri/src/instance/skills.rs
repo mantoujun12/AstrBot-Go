@@ -503,11 +503,13 @@ pub fn install_skill_zip(data_dir: &Path, request: &SkillZipInstall) -> Result<V
     result
 }
 
-/// An imported ZIP must be a real local file. UNC or device paths (`\\...`)
-/// would make the backend open an outbound SMB share, and anything that is
-/// not a regular file cannot be a picked archive.
+/// An imported ZIP must be a real local file. UNC or device paths (`\\...` or
+/// `//...`) would make the backend open an outbound SMB share, and anything
+/// that is not a regular file cannot be a picked archive. The prefix check
+/// runs first so such a path never reaches the filesystem.
 fn validate_imported_zip_path(zip_path: &Path) -> Result<()> {
-    if zip_path.to_string_lossy().starts_with(r"\\") || !zip_path.is_file() {
+    let raw = zip_path.to_string_lossy();
+    if raw.starts_with(r"\\") || raw.starts_with("//") || !zip_path.is_file() {
         return Err(AppError::io(current_locale().skill_zip_path_invalid()));
     }
     Ok(())
@@ -958,6 +960,20 @@ mod tests {
             "---\ndescription: d\n---\nbody"
         );
         Ok(())
+    }
+
+    #[test]
+    fn imported_zip_path_rejects_unc_and_device_prefixes() {
+        // Rejected by prefix before `is_file()`, so no platform metadata call
+        // or network access happens for these strings.
+        for raw in [
+            r"\\server\share\skill.zip",
+            "//server/share/skill.zip",
+            r"\\?\C:\skills\skill.zip",
+            "//?/C:/skills/skill.zip",
+        ] {
+            assert!(validate_imported_zip_path(Path::new(raw)).is_err(), "{raw}");
+        }
     }
 
     #[test]
