@@ -8,6 +8,7 @@
 - Fix a Windows crash when opening the tray panel after using the native menu.
 - Fix tray panel hangs, icon alignment, borders, and taskbar visibility.
 - Fix chat drafts and model/config preferences not being saved.
+- Prevent data from another instance overwriting a reopened Manage Data dialog.
 
 ## 中文
 
@@ -19,3 +20,4 @@
 - 修复 Windows 上从原生菜单打开托盘面板时的崩溃。
 - 修复托盘面板卡死、图标对齐、边框和任务栏显示问题。
 - 修复聊天草稿以及模型和配置档案选择未被保存的问题。
+- 防止其他实例的数据覆盖重新打开的“管理数据”对话框。
