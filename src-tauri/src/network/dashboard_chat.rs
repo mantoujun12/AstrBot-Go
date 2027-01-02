@@ -219,9 +219,11 @@ struct InstanceEndpoint {
     managed: Option<(crate::process::ProcessManager, String)>,
 }
 
-/// Host, dial port, and stored dashboard credentials. The live port is
-/// preferred when the instance is running, mirroring the WebUI view. The
-/// password resolves from the OS keychain, with the manifest field as the
+/// Host, dial port, and stored dashboard credentials. Only a live instance
+/// has an endpoint: the dial port comes from the running process, never from
+/// the configured manifest port, so stored credentials are never sent to a
+/// port that a different local service may now hold. The password resolves
+/// from the OS keychain, with the manifest field as the
 /// legacy/plaintext-fallback carrier.
 fn instance_endpoint(state: &AppState, instance_id: &str) -> Result<InstanceEndpoint> {
     let manifest = load_manifest()?;
@@ -232,7 +234,7 @@ fn instance_endpoint(state: &AppState, instance_id: &str) -> Result<InstanceEndp
     let host = normalize_dashboard_host(&instance.host);
     let port = match state.process_manager.get_runtime_info().get(instance_id) {
         Some(InstanceRuntimeInfo::Live { port, .. }) => *port,
-        _ => instance.port,
+        _ => return Err(AppError::instance_not_running()),
     };
     Ok(InstanceEndpoint {
         host,
@@ -624,15 +626,6 @@ pub async fn get_webui_session(
     validate_instance_id(&instance_id)?;
     let locale = current_locale();
     let endpoint = instance_endpoint(&state, &instance_id)?;
-    // The iframe only loads for a live instance; a stopped instance has no
-    // endpoint to exchange with.
-    if !matches!(
-        state.process_manager.get_runtime_info().get(&instance_id),
-        Some(InstanceRuntimeInfo::Live { .. })
-    ) {
-        return Err(AppError::instance_not_running());
-    }
-
     let secret = sessions.stored(&instance_id);
     if resolve_session_source(secret.is_some(), &endpoint) == SessionSource::Manual {
         return Err(manual_login_required(locale));
