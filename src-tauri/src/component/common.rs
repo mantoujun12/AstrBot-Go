@@ -17,14 +17,14 @@ use crate::error::{AppError, Result};
 use crate::network_config;
 use crate::utils::fs_ops::unique_sibling_path;
 use crate::utils::log_redact;
-use crate::utils::net::build_runtime_http_client;
+use crate::utils::net::build_runtime_download_client_with_proxy;
 
 pub(super) fn runtime_client(config: Option<&AppConfig>) -> Result<Client> {
     let proxy = config
         .map(network_config::proxy_settings)
         .transpose()?
         .flatten();
-    build_runtime_http_client(proxy)
+    build_runtime_download_client_with_proxy(proxy)
 }
 
 /// Where a component archive comes from and how its integrity is checked.
