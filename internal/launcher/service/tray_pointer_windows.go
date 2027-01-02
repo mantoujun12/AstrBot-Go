@@ -4,6 +4,7 @@ package service
 
 import (
 	"os"
+	"sync"
 	"syscall"
 	"unsafe"
 
@@ -18,6 +19,25 @@ const (
 )
 
 var procFindWindowExW = syswindows.NewLazySystemDLL("user32.dll").NewProc("FindWindowExW")
+
+// syscall.NewCallback slots are never released, so all tray window enumerations
+// share one package-level callback routed through the guarded collector.
+var (
+	trayEnumMu        sync.Mutex
+	trayEnumCollector func(w32.HWND)
+)
+
+var trayEnumCallback = syscall.NewCallback(handleEnumTrayWindow)
+
+func handleEnumTrayWindow(window w32.HWND, _ uintptr) uintptr {
+	trayEnumMu.Lock()
+	collect := trayEnumCollector
+	trayEnumMu.Unlock()
+	if collect != nil {
+		collect(window)
+	}
+	return 1
+}
 
 func currentTrayAnchor() (*application.Point, *application.Rect) {
 	if rect := currentTrayIconRect(); rect != nil {
@@ -117,10 +137,14 @@ func ownTrayWindows() []w32.HWND {
 	for window := w32.GetWindow(w32.HWND_MESSAGE, w32.GW_HWNDFIRST); window != 0; window = w32.GetWindow(window, w32.GW_HWNDNEXT) {
 		add(window)
 	}
-	callback := syscall.NewCallback(func(window w32.HWND, _ uintptr) uintptr {
-		add(window)
-		return 1
-	})
-	w32.EnumWindows(callback, 0)
+	trayEnumMu.Lock()
+	trayEnumCollector = add
+	trayEnumMu.Unlock()
+	defer func() {
+		trayEnumMu.Lock()
+		trayEnumCollector = nil
+		trayEnumMu.Unlock()
+	}()
+	w32.EnumWindows(trayEnumCallback, 0)
 	return result
 }
