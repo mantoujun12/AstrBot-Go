@@ -1,8 +1,8 @@
 use super::AppState;
 use crate::component;
 use crate::config::{
-    load_config, with_config_mut, LanguagePreference, ReduceMotionPreference, ThemePreference,
-    TrayStyle,
+    load_config, with_config_mut, AppConfig, LanguagePreference, ReduceMotionPreference,
+    ThemePreference, TrayStyle,
 };
 use crate::error::{AppError, Result};
 use crate::github;
@@ -44,8 +44,40 @@ pub async fn save_github_proxy(github_proxy: String, state: State<'_, AppState>)
     })
 }
 
-fn stored_proxy_password() -> Result<String> {
-    Ok(load_config()?.effective_proxy_password())
+struct ProxyPasswordResolution {
+    fields: ProxyFields,
+    preserve_password: bool,
+}
+
+fn resolve_proxy_password(
+    stored_config: &AppConfig,
+    stored_password: &str,
+    proxy_url: String,
+    proxy_port: String,
+    proxy_username: String,
+    proxy_password: String,
+    clear_proxy_password: bool,
+) -> ProxyPasswordResolution {
+    let stored_endpoint = ProxyFields::new(
+        stored_config.proxy_url.clone(),
+        stored_config.proxy_port.clone(),
+        stored_config.proxy_username.clone(),
+        String::new(),
+    );
+    let mut fields = ProxyFields::new(proxy_url, proxy_port, proxy_username, proxy_password);
+    let same_endpoint = fields.url == stored_endpoint.url
+        && fields.port == stored_endpoint.port
+        && fields.username == stored_endpoint.username;
+    let preserve_password = !clear_proxy_password && fields.password.is_empty() && same_endpoint;
+    if clear_proxy_password {
+        fields.password.clear();
+    } else if preserve_password {
+        fields.password = stored_password.trim().to_string();
+    }
+    ProxyPasswordResolution {
+        fields,
+        preserve_password,
+    }
 }
 
 #[tauri::command]
@@ -58,15 +90,20 @@ pub async fn save_proxy(
     state: State<'_, AppState>,
 ) -> Result<()> {
     let clear_proxy_password = clear_proxy_password.unwrap_or(false);
-    let preserve_password = proxy_password.is_empty() && !clear_proxy_password;
-    let proxy_password = if clear_proxy_password {
-        String::new()
-    } else if proxy_password.is_empty() {
-        stored_proxy_password()?
-    } else {
-        proxy_password
-    };
-    let proxy_fields = ProxyFields::new(proxy_url, proxy_port, proxy_username, proxy_password);
+    let stored_config = load_config()?;
+    let stored_password = stored_config.effective_proxy_password();
+    let ProxyPasswordResolution {
+        fields: proxy_fields,
+        preserve_password,
+    } = resolve_proxy_password(
+        &stored_config,
+        &stored_password,
+        proxy_url,
+        proxy_port,
+        proxy_username,
+        proxy_password,
+        clear_proxy_password,
+    );
 
     // Use a raw client (no system-proxy fallback) purely for connectivity tests.
     let configured_proxy = build_single_url_proxy_settings(
@@ -97,8 +134,8 @@ pub async fn save_proxy(
         config.proxy_url = url;
         config.proxy_port = port;
         config.proxy_username = username;
-        // A blank write-only field keeps the existing password state unless
-        // the user explicitly asks to clear it.
+        // A blank write-only field keeps the existing password state only for
+        // the same proxy endpoint and unless the user explicitly clears it.
         if !preserve_password {
             config.set_proxy_password(password);
         }
@@ -196,12 +233,18 @@ pub async fn test_http_proxy(
     proxy_username: String,
     proxy_password: String,
 ) -> Result<ProbeResult> {
-    let proxy_password = if proxy_password.is_empty() {
-        stored_proxy_password()?
-    } else {
-        proxy_password
-    };
-    let proxy_fields = ProxyFields::new(proxy_url, proxy_port, proxy_username, proxy_password);
+    let stored_config = load_config()?;
+    let stored_password = stored_config.effective_proxy_password();
+    let proxy_fields = resolve_proxy_password(
+        &stored_config,
+        &stored_password,
+        proxy_url,
+        proxy_port,
+        proxy_username,
+        proxy_password,
+        false,
+    )
+    .fields;
     let proxy = build_single_url_proxy_settings(
         ProxySource::AppConfig,
         &proxy_fields,
@@ -441,4 +484,88 @@ pub async fn save_instance_scan_paths(paths: Vec<String>) -> Result<Vec<String>>
         Ok(())
     })?;
     Ok(paths)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn stored_proxy_config() -> AppConfig {
+        AppConfig {
+            proxy_url: "http://old-proxy.example".into(),
+            proxy_port: "8080".into(),
+            proxy_username: "alice".into(),
+            ..AppConfig::default()
+        }
+    }
+
+    #[test]
+    fn blank_password_reuses_stored_password_only_for_same_endpoint() {
+        let config = stored_proxy_config();
+        let same = resolve_proxy_password(
+            &config,
+            "stored-secret",
+            " http://old-proxy.example ".into(),
+            " 8080 ".into(),
+            " alice ".into(),
+            String::new(),
+            false,
+        );
+        assert_eq!(same.fields.password, "stored-secret");
+        assert!(same.preserve_password);
+
+        for (url, port, username) in [
+            ("http://new-proxy.example", "8080", "alice"),
+            ("http://old-proxy.example", "9090", "alice"),
+            ("http://old-proxy.example", "8080", "bob"),
+            ("", "", ""),
+        ] {
+            let changed = resolve_proxy_password(
+                &config,
+                "stored-secret",
+                url.into(),
+                port.into(),
+                username.into(),
+                String::new(),
+                false,
+            );
+            assert_eq!(changed.fields.password, "");
+            assert!(!changed.preserve_password, "reused password for {url}");
+        }
+    }
+
+    #[test]
+    fn submitted_password_wins_unless_clear_flag_is_set() {
+        let config = stored_proxy_config();
+        for (url, port, username) in [
+            ("http://old-proxy.example", "8080", "alice"),
+            ("http://new-proxy.example", "9090", "bob"),
+        ] {
+            let given = resolve_proxy_password(
+                &config,
+                "stored-secret",
+                url.into(),
+                port.into(),
+                username.into(),
+                "new-secret".into(),
+                false,
+            );
+            assert_eq!(given.fields.password, "new-secret");
+            assert!(!given.preserve_password);
+        }
+
+        for submitted in [String::new(), "new-secret".into()] {
+            let cleared = resolve_proxy_password(
+                &config,
+                "stored-secret",
+                "http://old-proxy.example".into(),
+                "8080".into(),
+                "alice".into(),
+                submitted,
+                true,
+            );
+            assert_eq!(cleared.fields.password, "");
+            assert!(!cleared.preserve_password);
+        }
+    }
 }
