@@ -2,6 +2,7 @@
 
 ### Fixed
 
+- Fix a Windows crash after repeated tray right-clicks.
 - Fix file uploads in chat hanging indefinitely when the dashboard stops responding.
 - Prevent unblurred window transparency and let users choose supported window materials in Appearance.
 - Restore sidebar navigation highlighting with router-aware links.
@@ -13,6 +14,7 @@
 
 ### 修复
 
+- 修复 Windows 上重复右键托盘图标后应用崩溃的问题。
 - 修复聊天中上传文件在仪表盘无响应时无限等待的问题。
 - 修复窗口透明却没有模糊的问题，并在外观设置中提供系统支持的窗口材质。
 - 使用路由感知链接恢复侧边栏导航高亮。
