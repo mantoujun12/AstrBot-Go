@@ -17,6 +17,7 @@
 - Prevent data from another instance overwriting a reopened Manage Data dialog.
 - Deleting a conversation no longer closes the currently open one.
 - Add a direct GitHub fallback when downloading the WebUI bundle through a proxy.
+- Re-checking for updates no longer discards the already downloaded update file.
 
 ### Security
 
@@ -46,6 +47,7 @@
 - 防止其他实例的数据覆盖重新打开的“管理数据”对话框。
 - 删除会话时不再关闭当前正在查看的会话。
 - 修复通过代理下载 WebUI 包时缺少 GitHub 直连回退的问题。
+- 重新检查更新不再丢弃已下载的更新文件。
 
 ### 安全
 
