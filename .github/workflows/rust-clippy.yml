@@ -7,10 +7,10 @@ name: Rust-clippy analyze
 
 on:
   push:
-    branches: ["main"]
+    branches: ["legacy"]
   pull_request:
     # The branches below must be a subset of the branches above
-    branches: ["main"]
+    branches: ["legacy"]
   schedule:
     - cron: "27 21 * * 4"
 
