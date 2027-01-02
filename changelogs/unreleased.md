@@ -17,6 +17,10 @@
 - Prevent data from another instance overwriting a reopened Manage Data dialog.
 - Deleting a conversation no longer closes the currently open one.
 - Add a direct GitHub fallback when downloading the WebUI bundle through a proxy.
+- Re-checking for updates no longer discards the already downloaded update file.
+- Fix an instance auto-restarting after an explicit stop that follows a crash.
+- Cancelling a download now stops immediately without fallback retries.
+- Prevent a crash when toggling instance discovery sources while config.json stores a null source map.
 
 ### Security
 
@@ -47,6 +51,10 @@
 - 防止其他实例的数据覆盖重新打开的“管理数据”对话框。
 - 删除会话时不再关闭当前正在查看的会话。
 - 修复通过代理下载 WebUI 包时缺少 GitHub 直连回退的问题。
+- 重新检查更新不再丢弃已下载的更新文件。
+- 修复实例崩溃后即使手动停止仍会自动重启的问题。
+- 取消下载后立即停止，不再重试回退地址。
+- 修复 config.json 中实例发现来源映射为 null 时切换来源导致崩溃的问题。
 
 ### 安全
 
