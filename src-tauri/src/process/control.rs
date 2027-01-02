@@ -260,6 +260,18 @@ pub(super) fn graceful_signal(pid: u32, expected_executable_path: &Path) -> Resu
         .map_err(|e| AppError::process(format!("Failed to send SIGINT to PID {}: {}", pid, e)))
 }
 
+/// Resolve the system `taskkill.exe` under `%SystemRoot%\System32` so force
+/// killing never resolves a bare executable name through the working
+/// directory, application directory, or PATH, where a planted binary could
+/// run with the launcher's privileges.
+#[cfg(target_os = "windows")]
+fn resolve_taskkill_executable(system_root: Option<&std::ffi::OsStr>) -> Result<PathBuf> {
+    let root = system_root.ok_or_else(|| {
+        AppError::process("Cannot resolve taskkill: SystemRoot environment variable is not set")
+    })?;
+    Ok(PathBuf::from(root).join(r"System32\taskkill.exe"))
+}
+
 #[cfg(target_os = "windows")]
 pub fn force_kill(pid: u32) -> Result<()> {
     use std::os::windows::process::CommandExt as _;
@@ -272,7 +284,8 @@ pub fn force_kill(pid: u32) -> Result<()> {
     }
     log::warn!("Force killing PID {}", pid);
 
-    let output = std::process::Command::new("taskkill")
+    let taskkill = resolve_taskkill_executable(std::env::var_os("SystemRoot").as_deref())?;
+    let output = std::process::Command::new(&taskkill)
         .args(["/PID", &pid.to_string(), "/T", "/F"])
         .creation_flags(CREATE_NO_WINDOW.0)
         .output()
@@ -404,4 +417,24 @@ pub fn check_port_available(host: &str, port: u16) -> Result<()> {
         _ => AppError::invalid_host(format!("{host}: {e}")),
     })?;
     Ok(())
+}
+
+#[cfg(all(test, target_os = "windows"))]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn taskkill_path_resolves_under_system32() {
+        let taskkill = resolve_taskkill_executable(Some(std::ffi::OsStr::new(r"C:\Windows")));
+        assert_eq!(
+            taskkill.ok(),
+            Some(PathBuf::from(r"C:\Windows\System32\taskkill.exe"))
+        );
+    }
+
+    #[test]
+    fn taskkill_path_requires_system_root() {
+        let error = resolve_taskkill_executable(None).err();
+        assert!(error.is_some_and(|error| error.to_string().contains("SystemRoot")));
+    }
 }

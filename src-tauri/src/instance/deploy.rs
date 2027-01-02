@@ -688,6 +688,7 @@ async fn ensure_webui_for_version_with_progress(
         .map_err(|e| AppError::io(format!("Failed to create data dir: {}", e)))?;
     let config = load_config()?;
     let client = network_config::build_http_client_from_config(config.as_ref())?;
+    let download_client = network_config::build_download_client_from_config(config.as_ref())?;
     let urls = network_config::astrbot_dashboard_archive_urls(config.as_ref(), version);
     // The release asset size is published for the GitHub dashboard archive;
     // it is authoritative only for URLs serving that exact asset file.
@@ -716,7 +717,7 @@ async fn ensure_webui_for_version_with_progress(
                 })
         });
         if let Err(error) =
-            download_file_verified(&client, url, &zip_path, integrity.as_ref(), None).await
+            download_file_verified(&download_client, url, &zip_path, integrity.as_ref(), None).await
         {
             log::warn!(
                 "WebUI download failed for {}: {}",
