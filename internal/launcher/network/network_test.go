@@ -103,6 +103,30 @@ func TestUvDownloadURLsOrderMirrorProxyAndDirect(t *testing.T) {
 	}
 }
 
+func TestAstrbotDashboardArchiveURLsOrderRegistryProxyAndDirect(t *testing.T) {
+	cfg := config.DefaultAppConfig()
+	cfg.GitHubProxy = "https://gh-proxy.example/"
+	tag := "v4.0.0"
+	registry := "https://astrbot-registry.soulter.top/download/astrbot-dashboard/" + tag + "/dist.zip"
+	direct := "https://github.com/AstrBotDevs/AstrBot/releases/download/" + tag + "/AstrBot-" + tag + "-dashboard.zip"
+
+	want := []string{registry, "https://gh-proxy.example/" + direct, direct}
+	got := AstrbotDashboardArchiveURLs(&cfg, tag)
+	if len(got) != len(want) {
+		t.Fatalf("dashboard chain = %v", got)
+	}
+	for i := range want {
+		if got[i] != want[i] {
+			t.Errorf("dashboard chain[%d] = %q, want %q", i, got[i], want[i])
+		}
+	}
+
+	cfg.GitHubProxy = ""
+	if got := AstrbotDashboardArchiveURLs(&cfg, tag); len(got) != 2 || got[0] != registry || got[1] != direct {
+		t.Errorf("dashboard chain without proxy = %v", got)
+	}
+}
+
 func TestNodejsDownloadRootsDedupeTheOfficialMirror(t *testing.T) {
 	cfg := config.DefaultAppConfig()
 	if got := NodejsDownloadRoots(&cfg); len(got) != 1 || got[0] != "https://nodejs.org/dist" {
