@@ -18,6 +18,7 @@
 - Preserve multiline persona greeting entries when saving the persona form without changing them.
 - Discard stale instance data loads after the data management dialog is closed or reopened for another instance.
 - Clean up the legacy chat target listener when the chat view unmounts early and ignore stale target responses that would overwrite a newer switch event.
+- Fix legacy WebUI bundle downloads failing after 30 seconds on slow connections.
 
 ## 中文
 
@@ -39,3 +40,4 @@
 - 修复编辑人格时未修改开场白直接保存会将多行开场白拆分为多条的问题。
 - 关闭数据管理对话框或切换到其他实例后丢弃过期的数据加载，避免旧数据覆盖当前内容。
 - 聊天视图提前卸载时清理旧版聊天目标监听，并忽略会覆盖新切换事件的过期目标响应。
+- 修复旧版 WebUI 压缩包在慢速网络下下载 30 秒后中断的问题。
