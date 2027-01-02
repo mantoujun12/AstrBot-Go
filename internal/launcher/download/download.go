@@ -304,7 +304,9 @@ func downloadFileInner(ctx context.Context, client *net.Client, rawURL string, f
 				if err := opts.Control.WaitForChange(ctx); err != nil {
 					return downloadOutcome{}, apperr.DownloadCancelled()
 				}
-				opts.EmitProgress(downloaded, total, Percent0To99(downloaded, total), nil, "downloading", MessageResuming)
+				if opts.Control.State() == ControlRunning {
+					opts.EmitProgress(downloaded, total, Percent0To99(downloaded, total), nil, "downloading", MessageResuming)
+				}
 				continue
 			}
 		}

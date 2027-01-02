@@ -3,7 +3,6 @@ package download
 import (
 	"context"
 	"sync"
-	"time"
 
 	"github.com/mantoujun12/AstrBot-Go/internal/launcher/apperr"
 )
@@ -72,14 +71,10 @@ func (c *Control) WaitForChange(ctx context.Context) error {
 	c.mu.Lock()
 	ch := c.changed
 	c.mu.Unlock()
-	timer := time.NewTimer(100 * time.Millisecond)
-	defer timer.Stop()
 	select {
 	case <-ctx.Done():
 		return ctx.Err()
 	case <-ch:
-		return nil
-	case <-timer.C:
 		return nil
 	}
 }
