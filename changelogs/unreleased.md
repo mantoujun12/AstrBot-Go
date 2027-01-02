@@ -10,6 +10,7 @@
 - Check that a folder path is inside the data directory before probing it, preventing outbound SMB requests from crafted UNC paths.
 - Create temporary configuration files with owner-only permissions on Unix before writing and remove failed temporary files.
 - Resolve taskkill through the absolute System32 path during force kill so planted binaries cannot be executed instead of the system tool.
+- Validate reference chip URLs before opening to block unsafe link schemes.
 
 ### Fixed
 
@@ -21,7 +22,10 @@
 - Fix legacy WebUI bundle downloads failing after 30 seconds on slow connections.
 - Skip the scheduled auto-restart when the instance is manually stopped during the backoff delay.
 - Fix runtime component downloads failing after 30 seconds on slow connections or while paused.
+- Stop tool call duration timers after the tool call finishes.
 - Persist legacy ChatUI drafts, model and provider selections, configuration profile selections, and preferences.
+- Discard stale skill file responses so rapidly switching skills or files cannot overwrite the open editor with another file's content.
+- Surface session rename failures instead of updating the title locally when the dashboard returns an error.
 
 ## 中文
 
@@ -35,6 +39,7 @@
 - 打开文件夹前先校验路径位于数据目录内，避免构造的 UNC 路径在探测时触发对外 SMB 请求。
 - 在 Unix 上写入前即以仅所有者可访问的权限创建临时配置文件，并清理失败的临时文件。
 - 强制结束进程时通过 System32 绝对路径调用 taskkill，避免执行被植入的二进制文件替代系统工具。
+- 打开引用链接前校验链接地址，阻止不安全协议的链接执行。
 
 ### 修复
 
@@ -46,4 +51,7 @@
 - 修复旧版 WebUI 压缩包在慢速网络下下载 30 秒后中断的问题。
 - 修复自动重启退避期间手动停止实例后，实例仍会被自动重启的问题。
 - 修复运行组件下载在慢速网络或暂停超过 30 秒后失败的问题。
+- 修复工具调用结束后计时器仍在运行的问题。
 - 修复旧版 ChatUI 的草稿、模型与服务商选择、配置文件选择及偏好设置无法持久化的问题。
+- 丢弃过期的技能文件读取响应，避免快速切换技能或文件时旧内容覆盖当前编辑器。
+- 当仪表盘返回错误时提示重命名会话失败，不再在本地更新会话标题。
