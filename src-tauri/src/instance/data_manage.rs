@@ -17,6 +17,7 @@ use rusqlite::Connection;
 use serde::{Deserialize, Serialize};
 use serde_json::Value as JsonValue;
 
+use crate::archive::resolve_dir_for_removal;
 use crate::error::ErrorKind as AppErrorKind;
 use crate::error::{AppError, Result};
 use crate::i18n::current_locale;
@@ -583,6 +584,23 @@ fn knowledge_base_root(data_dir: &Path) -> PathBuf {
     data_dir.join("knowledge_base")
 }
 
+/// A knowledge base id becomes one directory directly under `knowledge_base`.
+/// Reject anything Windows could alias to another path: trailing spaces or
+/// dots are stripped by Win32, and separators, drive prefixes, and control
+/// characters could address outside the root.
+fn validate_knowledge_base_id(kb_id: &str) -> Result<()> {
+    let valid = !kb_id.is_empty()
+        && kb_id.trim() == kb_id
+        && !kb_id.ends_with('.')
+        && !kb_id.contains(['/', '\\', ':'])
+        && !kb_id.chars().any(char::is_control);
+    if valid {
+        Ok(())
+    } else {
+        Err(AppError::config(current_locale().kb_id_invalid(kb_id)))
+    }
+}
+
 fn dir_size(dir: &Path) -> u64 {
     walkdir::WalkDir::new(dir)
         .into_iter()
@@ -626,7 +644,9 @@ pub(crate) fn list_knowledge_bases(data_dir: &Path) -> Result<Vec<InstanceKnowle
         .map_err(db_err)?;
     drop(stmt);
     for base in &mut bases {
-        base.size_bytes = dir_size(&kb_root.join(&base.kb_id));
+        if validate_knowledge_base_id(&base.kb_id).is_ok() {
+            base.size_bytes = dir_size(&kb_root.join(&base.kb_id));
+        }
     }
     Ok(bases)
 }
@@ -634,14 +654,18 @@ pub(crate) fn list_knowledge_bases(data_dir: &Path) -> Result<Vec<InstanceKnowle
 /// Delete a knowledge base completely: index rows first (a dangling row is
 /// worse than a leftover directory), then the directory itself.
 pub(crate) fn delete_knowledge_base(data_dir: &Path, kb_id: &str) -> Result<()> {
-    let valid_id = !kb_id.trim().is_empty()
-        && !kb_id.contains(['/', '\\', ':', '\0'])
-        && kb_id != "."
-        && kb_id != "..";
-    if !valid_id {
-        return Err(AppError::config(current_locale().kb_id_invalid(kb_id)));
-    }
+    validate_knowledge_base_id(kb_id)?;
     let kb_root = knowledge_base_root(data_dir);
+    let dir = kb_root.join(kb_id);
+    // Defense in depth: only remove a real directory below the KB root.
+    let target =
+        if dir.is_dir() {
+            Some(resolve_dir_for_removal(&kb_root, &dir).map_err(|error| {
+                AppError::io(current_locale().kb_delete_failed(&error.to_string()))
+            })?)
+        } else {
+            None
+        };
     let db = kb_root.join("kb.db");
     if db.is_file() {
         ensure_target_not_locked(std::slice::from_ref(&db))?;
@@ -660,9 +684,8 @@ pub(crate) fn delete_knowledge_base(data_dir: &Path, kb_id: &str) -> Result<()> 
         }
         tx.commit().map_err(db_err)?;
     }
-    let dir = kb_root.join(kb_id);
-    if dir.is_dir() {
-        fs::remove_dir_all(&dir)
+    if let Some(target) = target {
+        fs::remove_dir_all(&target)
             .map_err(|error| AppError::io(current_locale().kb_delete_failed(&error.to_string())))?;
     }
     Ok(())
@@ -1457,17 +1480,62 @@ mod tests {
     }
 
     #[test]
+    fn knowledge_base_ids_accept_single_directory_names() {
+        for kb_id in ["kb-1", "550e8400-e29b-41d4-a716-446655440000", "知识库"] {
+            assert!(validate_knowledge_base_id(kb_id).is_ok(), "{kb_id}");
+        }
+    }
+
+    #[test]
+    fn knowledge_base_ids_reject_path_aliases_and_escapes() {
+        for kb_id in [
+            "",
+            ".",
+            "..",
+            ".. ",
+            " .",
+            ". ",
+            "existing_kb. ",
+            "a.",
+            "a ",
+            "a/b",
+            "a\\b",
+            "a:b",
+            "a\0b",
+            "a\nb",
+        ] {
+            assert!(validate_knowledge_base_id(kb_id).is_err(), "{kb_id:?}");
+        }
+    }
+
+    #[test]
     fn knowledge_base_ids_are_restricted() -> Result<()> {
         let dir = TempDir::new("kb-guard")?;
         create_kb_fixture(dir.path())?;
-        for bad_id in ["../escape", "sub/dir", "", ".", "..", "a\\b"] {
+        let parent_marker = dir.path().join("parent-marker.txt");
+        fs::write(&parent_marker, b"keep").map_err(|error| AppError::io(error.to_string()))?;
+        for bad_id in [
+            "../escape",
+            "sub/dir",
+            "",
+            ".",
+            "..",
+            ".. ",
+            ". ",
+            "existing_kb. ",
+            "a\\b",
+            "a:b",
+        ] {
             assert!(
                 delete_knowledge_base(dir.path(), bad_id).is_err(),
-                "{bad_id}"
+                "{bad_id:?}"
             );
         }
-        // The fixture is untouched by the rejected deletes.
+        // Rejected deletes leave the KB root, the parent directory, and the
+        // existing knowledge base untouched.
+        assert!(dir.path().join("knowledge_base").is_dir());
         assert!(dir.path().join("knowledge_base/kb-1").exists());
+        assert!(parent_marker.is_file());
         Ok(())
     }
 }
