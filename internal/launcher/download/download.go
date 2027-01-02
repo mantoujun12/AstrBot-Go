@@ -160,6 +160,20 @@ type downloadOutcome struct {
 	total      *uint64
 }
 
+// isDownloadCancelled reports whether a failure came from cancelling the
+// download, through the context, an apperr.DownloadCancelled error, or the
+// shared control state.
+func isDownloadCancelled(err error, opts *Options) bool {
+	if errors.Is(err, context.Canceled) {
+		return true
+	}
+	var appErr *apperr.Error
+	if errors.As(err, &appErr) && appErr.Code() == apperr.CodeDownloadCancelled {
+		return true
+	}
+	return opts != nil && opts.Control != nil && opts.Control.State() == ControlCancelled
+}
+
 // DownloadFileWithFallbacks tries each URL with two attempts, verifying
 // integrity and structure before atomically replacing dest.
 func DownloadFileWithFallbacks(ctx context.Context, client *net.Client, urls []string, dest string, integrity *ExpectedIntegrity, opts *Options) error {
@@ -169,16 +183,35 @@ func DownloadFileWithFallbacks(ctx context.Context, client *net.Client, urls []s
 	}
 	for index, rawURL := range urls {
 		if index > 0 {
+			if err := ctx.Err(); err != nil {
+				return err
+			}
+			if isDownloadCancelled(nil, opts) {
+				return apperr.DownloadCancelled()
+			}
 			slog.Warn("Retrying download with fallback URL: " + redact.URLForLog(rawURL))
 			opts.EmitProgress(0, nil, nil, nil, "downloading", MessageAccelerationFallback)
 		}
 		for attempt := 1; attempt <= downloadAttemptsPerURL; attempt++ {
+			if err := ctx.Err(); err != nil {
+				return err
+			}
+			if isDownloadCancelled(nil, opts) {
+				return apperr.DownloadCancelled()
+			}
 			err := downloadFileVerified(ctx, client, rawURL, dest, integrity, opts)
 			if err == nil {
 				return nil
 			}
-			if errors.Is(err, context.Canceled) {
-				return err
+			if isDownloadCancelled(err, opts) {
+				if errors.Is(err, context.Canceled) {
+					return err
+				}
+				var appErr *apperr.Error
+				if errors.As(err, &appErr) && appErr.Code() == apperr.CodeDownloadCancelled {
+					return err
+				}
+				return apperr.DownloadCancelled()
 			}
 			slog.Warn(fmt.Sprintf("Download failed for %s (attempt %d/%d): %s",
 				redact.URLForLog(rawURL), attempt, downloadAttemptsPerURL, redact.Text(err.Error())))

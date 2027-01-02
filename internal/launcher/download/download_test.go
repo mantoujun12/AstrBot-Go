@@ -1,6 +1,17 @@
 package download
 
-import "testing"
+import (
+	"context"
+	"errors"
+	"net/http"
+	"net/http/httptest"
+	"path/filepath"
+	"sync/atomic"
+	"testing"
+
+	"github.com/mantoujun12/AstrBot-Go/internal/launcher/apperr"
+	"github.com/mantoujun12/AstrBot-Go/internal/launcher/net"
+)
 
 func TestParseSHA256SumsHandlesStandardAndBinaryMarkers(t *testing.T) {
 	content := `
@@ -23,5 +34,106 @@ abc123  too-short
 	}
 	if _, ok := SHA256FromSums(content, "missing.zip"); ok {
 		t.Error("missing archive found a digest")
+	}
+}
+
+func TestDownloadFileWithFallbacksStopsWhenControlCancelled(t *testing.T) {
+	control, err := Acquire("cancel-fallback-test")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer Release("cancel-fallback-test")
+
+	var firstHits, secondHits atomic.Int32
+	first := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		firstHits.Add(1)
+		_, _ = w.Write([]byte("first"))
+	}))
+	defer first.Close()
+	second := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		secondHits.Add(1)
+		_, _ = w.Write([]byte("second"))
+	}))
+	defer second.Close()
+
+	var progressKeys []string
+	opts := &Options{
+		ID:      "cancel-fallback-test",
+		Control: control,
+		Emit: func(progress Progress) {
+			progressKeys = append(progressKeys, progress.MessageKey)
+			if progress.MessageKey == MessageStarting.Key() {
+				control.Cancel()
+			}
+		},
+	}
+	dest := filepath.Join(t.TempDir(), "archive.zip")
+	err = DownloadFileWithFallbacks(context.Background(), &net.Client{HTTP: first.Client()}, []string{first.URL, second.URL}, dest, nil, opts)
+
+	var appErr *apperr.Error
+	if !errors.As(err, &appErr) || appErr.Code() != apperr.CodeDownloadCancelled {
+		t.Fatalf("err = %v, want download cancelled", err)
+	}
+	if got := firstHits.Load(); got != 1 {
+		t.Errorf("first URL hits = %d, want 1", got)
+	}
+	if got := secondHits.Load(); got != 0 {
+		t.Errorf("second URL hits = %d, want 0", got)
+	}
+	for _, key := range progressKeys {
+		if key == MessageAccelerationFallback.Key() {
+			t.Errorf("fallback progress emitted after cancellation: %v", progressKeys)
+		}
+	}
+	if len(progressKeys) == 0 || progressKeys[len(progressKeys)-1] != MessageCancelled.Key() {
+		t.Errorf("progress keys = %v, want last %q", progressKeys, MessageCancelled.Key())
+	}
+}
+
+func TestDownloadFileWithFallbacksSkipsRetryWhenCancelledDuringFailure(t *testing.T) {
+	control, err := Acquire("cancel-failure-test")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer Release("cancel-failure-test")
+
+	var firstHits, secondHits atomic.Int32
+	first := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		firstHits.Add(1)
+		control.Cancel()
+		w.WriteHeader(http.StatusInternalServerError)
+	}))
+	defer first.Close()
+	second := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		secondHits.Add(1)
+		_, _ = w.Write([]byte("second"))
+	}))
+	defer second.Close()
+
+	progressKeys := make([]string, 0)
+	opts := &Options{
+		ID:      "cancel-failure-test",
+		Control: control,
+		Emit: func(progress Progress) {
+			progressKeys = append(progressKeys, progress.MessageKey)
+		},
+	}
+	dest := filepath.Join(t.TempDir(), "archive.zip")
+	err = DownloadFileWithFallbacks(context.Background(), &net.Client{HTTP: first.Client()}, []string{first.URL, second.URL}, dest, nil, opts)
+
+	var appErr *apperr.Error
+	if !errors.As(err, &appErr) || appErr.Code() != apperr.CodeDownloadCancelled {
+		t.Fatalf("err = %v, want download cancelled", err)
+	}
+	if got := firstHits.Load(); got != 1 {
+		t.Errorf("first URL hits = %d, want 1", got)
+	}
+	if got := secondHits.Load(); got != 0 {
+		t.Errorf("second URL hits = %d, want 0", got)
+	}
+	for _, key := range progressKeys {
+		if key == MessageAccelerationFallback.Key() {
+			t.Errorf("fallback progress emitted after cancellation: %v", progressKeys)
+		}
 	}
 }
