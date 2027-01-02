@@ -221,7 +221,7 @@ func (c *AppConfig) UnmarshalJSON(data []byte) error {
 	if _, ok := keys["notification_completions_enabled"]; !ok {
 		c.NotificationCompletionsEnabled = true
 	}
-	if _, ok := keys["instance_source_enabled"]; !ok {
+	if c.InstanceSourceEnabled == nil {
 		c.InstanceSourceEnabled = map[string]bool{}
 	}
 	if _, ok := keys["instance_scan_paths"]; !ok {
