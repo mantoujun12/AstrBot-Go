@@ -7,6 +7,10 @@
 - Fix a Windows crash when opening the tray panel after using the native menu.
 - Fix tray panel hangs, icon alignment, borders, and taskbar visibility.
 
+### Security
+
+- Reject dashboard and chat requests for stopped instances instead of connecting to their configured port.
+
 ## 中文
 
 ### 修复
@@ -15,3 +19,7 @@
 - 使用路由感知链接恢复侧边栏导航高亮。
 - 修复 Windows 上从原生菜单打开托盘面板时的崩溃。
 - 修复托盘面板卡死、图标对齐、边框和任务栏显示问题。
+
+### 安全
+
+- 拒绝已停止实例的仪表盘和聊天请求，不再连接其配置端口。

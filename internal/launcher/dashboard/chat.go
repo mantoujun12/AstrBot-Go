@@ -210,15 +210,18 @@ func endpointFor(manager *process.ProcessManager, instanceID string) (instanceEn
 	if !ok {
 		return instanceEndpoint{}, apperr.InstanceNotFound(instanceID)
 	}
-	port := record.Port
-	if manager != nil {
-		if info, found := manager.GetRuntimeInfo()[instanceID]; found && info.Kind == process.RuntimeLive {
-			port = info.Port
-		}
+	// A stopped instance has no endpoint to exchange with; connecting to its
+	// configured port could reach an unrelated local service.
+	if manager == nil {
+		return instanceEndpoint{}, apperr.InstanceNotRunning()
+	}
+	info, found := manager.GetRuntimeInfo()[instanceID]
+	if !found || info.Kind != process.RuntimeLive {
+		return instanceEndpoint{}, apperr.InstanceNotRunning()
 	}
 	return instanceEndpoint{
 		host:              normalizeHost(record.Host),
-		port:              port,
+		port:              info.Port,
 		username:          strings.TrimSpace(record.DashboardUsername),
 		passwordKey:       secrets.InstanceDashboardPasswordKey(instanceID),
 		passwordPlaintext: record.DashboardPassword,
@@ -524,15 +527,6 @@ func GetWebuiSession(manager *process.ProcessManager, instanceID string) (WebuiS
 	endpoint, err := endpointFor(manager, instanceID)
 	if err != nil {
 		return WebuiSession{}, err
-	}
-	live := false
-	if manager != nil {
-		if info, ok := manager.GetRuntimeInfo()[instanceID]; ok && info.Kind == process.RuntimeLive {
-			live = true
-		}
-	}
-	if !live {
-		return WebuiSession{}, apperr.InstanceNotRunning()
 	}
 	secret, hasSecret := desktop.Stored(instanceID)
 	if hasSecret {
