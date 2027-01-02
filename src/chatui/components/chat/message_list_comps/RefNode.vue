@@ -6,9 +6,11 @@
     size="x-small"
     variant="flat"
     :style="chipStyle"
-    :href="url"
+    :href="url || undefined"
     target="_blank"
+    :disabled="!url"
     clickable
+    @click.prevent="openLink"
   >
     <v-icon start size="x-small" color>mdi-link-variant</v-icon>
     <span>{{ domain || resultData.title || refIndex }}</span>
@@ -17,6 +19,9 @@
 
 <script setup>
 import { computed, inject, unref, useSlots } from "vue";
+import { openExternalUrl } from "../../../../main/services/app";
+import { showErrorToast } from "../../../../main/stores/toast";
+import { isHttpUrl } from "../../../../main/utils/network";
 
 const props = defineProps({
   node: {
@@ -45,7 +50,19 @@ const resultData = computed(() => {
   return results?.[refIndex.value] || null;
 });
 
-const url = computed(() => resultData.value?.url || "");
+const url = computed(() => {
+  const value = resultData.value?.url;
+  return typeof value === "string" && isHttpUrl(value) ? value : "";
+});
+
+async function openLink() {
+  if (!url.value) return;
+  try {
+    await openExternalUrl(url.value);
+  } catch (error) {
+    showErrorToast(error);
+  }
+}
 
 const domain = computed(() => {
   if (!url.value) return "";
