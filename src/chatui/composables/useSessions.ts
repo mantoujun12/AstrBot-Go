@@ -122,9 +122,12 @@ export function useSessions(chatboxMode: boolean = false) {
 
         const trimmedTitle = editingTitle.value.trim();
         try {
-            await chatApi.updateSession(editingSessionId.value, {
+            const response = await chatApi.updateSession(editingSessionId.value, {
                 display_name: trimmedTitle,
             });
+            if (response.data.status !== 'ok') {
+                throw new Error(response.data.message || 'Failed to update session name');
+            }
 
             // 更新本地会话标题
             const session = sessions.value.find(s => s.session_id === editingSessionId.value);

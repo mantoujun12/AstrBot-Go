@@ -21,6 +21,7 @@
 - Fix legacy WebUI bundle downloads failing after 30 seconds on slow connections.
 - Skip the scheduled auto-restart when the instance is manually stopped during the backoff delay.
 - Fix runtime component downloads failing after 30 seconds on slow connections or while paused.
+- Surface session rename failures instead of updating the title locally when the dashboard returns an error.
 
 ## 中文
 
@@ -45,3 +46,4 @@
 - 修复旧版 WebUI 压缩包在慢速网络下下载 30 秒后中断的问题。
 - 修复自动重启退避期间手动停止实例后，实例仍会被自动重启的问题。
 - 修复运行组件下载在慢速网络或暂停超过 30 秒后失败的问题。
+- 当仪表盘返回错误时提示重命名会话失败，不再在本地更新会话标题。
