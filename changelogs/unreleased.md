@@ -14,6 +14,7 @@
 ### Security
 
 - Validate chat search reference chip URLs before opening them to prevent unsafe links.
+- Reject dashboard and chat requests for stopped instances instead of connecting to their configured port.
 
 ## 中文
 
@@ -31,3 +32,4 @@
 ### 安全
 
 - 校验聊天搜索引用标签中的链接后再打开，防止不安全链接。
+- 拒绝已停止实例的仪表盘和聊天请求，不再连接其配置端口。
