@@ -10,6 +10,7 @@
 - Check that a folder path is inside the data directory before probing it, preventing outbound SMB requests from crafted UNC paths.
 - Create temporary configuration files with owner-only permissions on Unix before writing and remove failed temporary files.
 - Resolve taskkill through the absolute System32 path during force kill so planted binaries cannot be executed instead of the system tool.
+- Validate reference chip URLs before opening to block unsafe link schemes.
 
 ### Fixed
 
@@ -34,6 +35,7 @@
 - 打开文件夹前先校验路径位于数据目录内，避免构造的 UNC 路径在探测时触发对外 SMB 请求。
 - 在 Unix 上写入前即以仅所有者可访问的权限创建临时配置文件，并清理失败的临时文件。
 - 强制结束进程时通过 System32 绝对路径调用 taskkill，避免执行被植入的二进制文件替代系统工具。
+- 打开引用链接前校验链接地址，阻止不安全协议的链接执行。
 
 ### 修复
 
