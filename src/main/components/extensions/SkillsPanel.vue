@@ -111,6 +111,7 @@ const filteredPluginSkills = computed(() => {
 });
 
 let loadGeneration = 0;
+let editorRequestGeneration = 0;
 
 async function loadSkills(): Promise<void> {
   if (!props.instanceId) {
@@ -167,7 +168,8 @@ async function openViewer(
   pluginName: string | null,
   builtin: boolean,
 ): Promise<void> {
-  if (!props.instanceId) {
+  const instanceId = props.instanceId;
+  if (!instanceId) {
     return;
   }
   editorSkillName.value = skillName;
@@ -180,7 +182,12 @@ async function openViewer(
   editorOriginal.value = "";
   editorFileError.value = null;
   editorOpen.value = true;
-  await loadEditorEntries();
+  const entriesRequest = loadEditorEntries();
+  const generation = editorRequestGeneration;
+  await entriesRequest;
+  if (generation !== editorRequestGeneration || props.instanceId !== instanceId) {
+    return;
+  }
   const skillMd = editorEntries.value.find(
     (entry) => !entry.is_dir && (entry.name === "SKILL.md" || entry.name === "skill.md"),
   );
@@ -199,18 +206,37 @@ function fileRequest(path: string) {
 }
 
 async function loadEditorEntries(): Promise<void> {
-  if (!props.instanceId) {
+  const instanceId = props.instanceId;
+  if (!instanceId) {
     return;
   }
+  const generation = ++editorRequestGeneration;
+  const request = {
+    skill_name: editorSkillName.value,
+    plugin_name: editorPluginName.value,
+    builtin: editorBuiltin.value,
+    path: editorSubPath.value,
+  };
+  // Sharing one generation across both loaders means this supersedes any pending file read.
+  editorFileLoading.value = false;
   editorFilesLoading.value = true;
   editorFilesError.value = null;
   try {
-    editorEntries.value = await listInstanceSkillFiles(props.instanceId, fileRequest(editorSubPath.value));
+    const entries = await listInstanceSkillFiles(instanceId, request);
+    if (generation !== editorRequestGeneration || props.instanceId !== instanceId) {
+      return;
+    }
+    editorEntries.value = entries;
   } catch (error) {
+    if (generation !== editorRequestGeneration || props.instanceId !== instanceId) {
+      return;
+    }
     editorEntries.value = [];
     editorFilesError.value = toUserMessage(error);
   } finally {
-    editorFilesLoading.value = false;
+    if (generation === editorRequestGeneration && props.instanceId === instanceId) {
+      editorFilesLoading.value = false;
+    }
   }
 }
 
@@ -224,20 +250,38 @@ function openEditorEntry(entry: SkillDirEntry): void {
 }
 
 async function openEditorFile(entry: SkillDirEntry): Promise<void> {
-  if (!props.instanceId) {
+  const instanceId = props.instanceId;
+  if (!instanceId) {
     return;
   }
+  const generation = ++editorRequestGeneration;
+  const path = entry.path;
+  const request = {
+    skill_name: editorSkillName.value,
+    plugin_name: editorPluginName.value,
+    builtin: editorBuiltin.value,
+    path,
+  };
+  editorFilesLoading.value = false;
   editorFileLoading.value = true;
   editorFileError.value = null;
   try {
-    const content = await readInstanceSkillFile(props.instanceId, fileRequest(entry.path));
-    editorFilePath.value = entry.path;
+    const content = await readInstanceSkillFile(instanceId, request);
+    if (generation !== editorRequestGeneration || props.instanceId !== instanceId) {
+      return;
+    }
+    editorFilePath.value = path;
     editorOriginal.value = content;
     editorContent.value = content;
   } catch (error) {
+    if (generation !== editorRequestGeneration || props.instanceId !== instanceId) {
+      return;
+    }
     editorFileError.value = toUserMessage(error);
   } finally {
-    editorFileLoading.value = false;
+    if (generation === editorRequestGeneration && props.instanceId === instanceId) {
+      editorFileLoading.value = false;
+    }
   }
 }
 
