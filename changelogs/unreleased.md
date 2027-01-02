@@ -21,6 +21,9 @@
 - Fix an instance auto-restarting after an explicit stop that follows a crash.
 - Cancelling a download now stops immediately without fallback retries.
 - Prevent a crash when toggling instance discovery sources while config.json stores a null source map.
+- Fix renaming a conversation showing success when the dashboard rejected it.
+- Fix paused downloads repeatedly flashing a resuming state while paused.
+- Prevent stale skill file responses from overwriting the editor for another skill or file.
 
 ### Security
 
@@ -31,6 +34,7 @@
 - Validate knowledge base IDs before deleting knowledge base directories so crafted IDs cannot remove parent directories.
 - Only reuse the stored proxy password when the proxy URL, port, and username are unchanged, preventing credential leaks when testing or saving a different proxy.
 - Check folder containment lexically before resolving or opening folders so UNC paths cannot trigger outbound SMB connections.
+- Abort downloads that exceed the expected or maximum allowed size instead of filling the disk.
 
 ## 中文
 
@@ -55,6 +59,9 @@
 - 修复实例崩溃后即使手动停止仍会自动重启的问题。
 - 取消下载后立即停止，不再重试回退地址。
 - 修复 config.json 中实例发现来源映射为 null 时切换来源导致崩溃的问题。
+- 修复仪表盘拒绝重命名会话时仍显示成功的问题。
+- 修复下载暂停后进度反复闪现继续下载状态的问题。
+- 防止过期的技能文件响应覆盖其他技能或文件的编辑器内容。
 
 ### 安全
 
@@ -65,3 +72,4 @@
 - 删除知识库目录前校验知识库 ID，防止构造的 ID 删除上级目录。
 - 仅在代理地址、端口和用户名均未变更时复用已保存的代理密码，防止测试或保存其他代理时泄露凭据。
 - 在解析或打开文件夹前先用词法路径校验其是否位于数据目录内，防止 UNC 路径触发外部 SMB 连接。
+- 下载超过预期或允许上限的大小时立即中止，避免占满磁盘。
