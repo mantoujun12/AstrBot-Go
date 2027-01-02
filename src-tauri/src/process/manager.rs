@@ -150,6 +150,16 @@ impl ProcessState {
         false
     }
 
+    /// Whether a pending auto-restart for `id` must abort instead of running.
+    ///
+    /// A missing restart tracker means a manual stop or instance deletion
+    /// cleared it, so a scheduled restart must not revive the instance.
+    pub(super) fn should_abort_scheduled_restart(&self, id: &str) -> bool {
+        self.shutting_down
+            || self.slots.contains_key(id)
+            || self.restarts.get(id).map(|t| t.cancelled).unwrap_or(true)
+    }
+
     /// Drain all slots for application shutdown and collect killable processes.
     ///
     /// Sets `shutting_down = true`, drains every entry, and returns
@@ -499,13 +509,7 @@ impl ProcessManager {
             tokio::time::sleep(Duration::from_secs(delay_secs)).await;
             let abort = {
                 let state = lock_mutex_recover(&pm.state, "ProcessState");
-                state.shutting_down
-                    || state.slots.contains_key(&id_owned)
-                    || state
-                        .restarts
-                        .get(&id_owned)
-                        .map(|t| t.cancelled)
-                        .unwrap_or(false)
+                state.should_abort_scheduled_restart(&id_owned)
             };
             if abort {
                 log::info!("Skipping scheduled auto-restart for instance {}", id_owned);

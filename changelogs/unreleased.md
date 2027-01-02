@@ -18,6 +18,7 @@
 - Preserve multiline persona greeting entries when saving the persona form without changing them.
 - Discard stale instance data loads after the data management dialog is closed or reopened for another instance.
 - Clean up the legacy chat target listener when the chat view unmounts early and ignore stale target responses that would overwrite a newer switch event.
+- Skip the scheduled auto-restart when the instance is manually stopped during the backoff delay.
 
 ## 中文
 
@@ -39,3 +40,4 @@
 - 修复编辑人格时未修改开场白直接保存会将多行开场白拆分为多条的问题。
 - 关闭数据管理对话框或切换到其他实例后丢弃过期的数据加载，避免旧数据覆盖当前内容。
 - 聊天视图提前卸载时清理旧版聊天目标监听，并忽略会覆盖新切换事件的过期目标响应。
+- 修复自动重启退避期间手动停止实例后，实例仍会被自动重启的问题。
