@@ -21,6 +21,7 @@
 - Fix legacy WebUI bundle downloads failing after 30 seconds on slow connections.
 - Skip the scheduled auto-restart when the instance is manually stopped during the backoff delay.
 - Fix runtime component downloads failing after 30 seconds on slow connections or while paused.
+- Discard stale skill file responses so rapidly switching skills or files cannot overwrite the open editor with another file's content.
 
 ## 中文
 
@@ -45,3 +46,4 @@
 - 修复旧版 WebUI 压缩包在慢速网络下下载 30 秒后中断的问题。
 - 修复自动重启退避期间手动停止实例后，实例仍会被自动重启的问题。
 - 修复运行组件下载在慢速网络或暂停超过 30 秒后失败的问题。
+- 丢弃过期的技能文件读取响应，避免快速切换技能或文件时旧内容覆盖当前编辑器。
