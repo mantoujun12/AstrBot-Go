@@ -96,10 +96,15 @@ export function useSessions(chatboxMode: boolean = false) {
 
     async function deleteSession(sessionId: string) {
         try {
-            await chatApi.deleteSession(sessionId);
+            const response = await chatApi.deleteSession(sessionId);
+            if (response.data.status !== 'ok') {
+                throw new Error(response.data.message || 'Failed to delete session');
+            }
             await getSessions();
-            currSessionId.value = '';
-            selectedSessions.value = [];
+            if (currSessionId.value === sessionId) {
+                currSessionId.value = '';
+            }
+            selectedSessions.value = selectedSessions.value.filter(id => id !== sessionId);
         } catch (error: unknown) {
             console.error('删除会话失败', toUserMessage(error));
             toast.error(failureMessage(error, 'conversation.deleteFailed'));
