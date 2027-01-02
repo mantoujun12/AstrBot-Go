@@ -562,6 +562,21 @@ func TestNotificationAndComponentSwitchesDefaultToEnabled(t *testing.T) {
 	}
 }
 
+func TestNullInstanceSourceEnabledBecomesWritableMap(t *testing.T) {
+	resetBackend(t)
+	var config AppConfig
+	if err := json.Unmarshal([]byte(`{"instance_source_enabled":null}`), &config); err != nil {
+		t.Fatal(err)
+	}
+	if config.InstanceSourceEnabled == nil {
+		t.Fatal("instance_source_enabled must not stay nil after unmarshaling null")
+	}
+	config.InstanceSourceEnabled["directory_scan"] = false
+	if config.InstanceSourceEnabled["directory_scan"] {
+		t.Error("instance_source_enabled entry was not writable")
+	}
+}
+
 func TestNetworkSourceFieldsDefaultToEmpty(t *testing.T) {
 	resetBackend(t)
 	var config AppConfig
