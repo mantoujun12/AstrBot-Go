@@ -111,6 +111,11 @@ const filteredPluginSkills = computed(() => {
 });
 
 let loadGeneration = 0;
+let editorRequestGeneration = 0;
+
+function isCurrentEditorRequest(generation: number, instanceId: string): boolean {
+  return generation === editorRequestGeneration && props.instanceId === instanceId;
+}
 
 async function loadSkills(): Promise<void> {
   if (!props.instanceId) {
@@ -170,6 +175,8 @@ async function openViewer(
   if (!props.instanceId) {
     return;
   }
+  const instanceId = props.instanceId;
+  const generation = ++editorRequestGeneration;
   editorSkillName.value = skillName;
   editorPluginName.value = pluginName;
   editorBuiltin.value = builtin;
@@ -180,7 +187,10 @@ async function openViewer(
   editorOriginal.value = "";
   editorFileError.value = null;
   editorOpen.value = true;
-  await loadEditorEntries();
+  const loaded = await loadEditorEntries(generation);
+  if (!loaded || !isCurrentEditorRequest(generation, instanceId)) {
+    return;
+  }
   const skillMd = editorEntries.value.find(
     (entry) => !entry.is_dir && (entry.name === "SKILL.md" || entry.name === "skill.md"),
   );
@@ -198,19 +208,35 @@ function fileRequest(path: string) {
   };
 }
 
-async function loadEditorEntries(): Promise<void> {
+async function loadEditorEntries(
+  generation = ++editorRequestGeneration,
+): Promise<boolean> {
   if (!props.instanceId) {
-    return;
+    return false;
   }
+  const instanceId = props.instanceId;
+  const request = fileRequest(editorSubPath.value);
+  editorFileLoading.value = false;
   editorFilesLoading.value = true;
   editorFilesError.value = null;
   try {
-    editorEntries.value = await listInstanceSkillFiles(props.instanceId, fileRequest(editorSubPath.value));
+    const entries = await listInstanceSkillFiles(instanceId, request);
+    if (!isCurrentEditorRequest(generation, instanceId)) {
+      return false;
+    }
+    editorEntries.value = entries;
+    return true;
   } catch (error) {
+    if (!isCurrentEditorRequest(generation, instanceId)) {
+      return false;
+    }
     editorEntries.value = [];
     editorFilesError.value = toUserMessage(error);
+    return false;
   } finally {
-    editorFilesLoading.value = false;
+    if (isCurrentEditorRequest(generation, instanceId)) {
+      editorFilesLoading.value = false;
+    }
   }
 }
 
@@ -227,17 +253,30 @@ async function openEditorFile(entry: SkillDirEntry): Promise<void> {
   if (!props.instanceId) {
     return;
   }
+  const instanceId = props.instanceId;
+  const path = entry.path;
+  const request = fileRequest(path);
+  const generation = ++editorRequestGeneration;
+  editorFilesLoading.value = false;
   editorFileLoading.value = true;
   editorFileError.value = null;
   try {
-    const content = await readInstanceSkillFile(props.instanceId, fileRequest(entry.path));
-    editorFilePath.value = entry.path;
+    const content = await readInstanceSkillFile(instanceId, request);
+    if (!isCurrentEditorRequest(generation, instanceId)) {
+      return;
+    }
+    editorFilePath.value = path;
     editorOriginal.value = content;
     editorContent.value = content;
   } catch (error) {
+    if (!isCurrentEditorRequest(generation, instanceId)) {
+      return;
+    }
     editorFileError.value = toUserMessage(error);
   } finally {
-    editorFileLoading.value = false;
+    if (isCurrentEditorRequest(generation, instanceId)) {
+      editorFileLoading.value = false;
+    }
   }
 }
 
@@ -393,6 +432,15 @@ async function performUpload(): Promise<void> {
     uploading.value = false;
   }
 }
+
+watch(editorOpen, (open) => {
+  if (open) {
+    return;
+  }
+  editorRequestGeneration += 1;
+  editorFilesLoading.value = false;
+  editorFileLoading.value = false;
+});
 
 watch(
   () => props.instanceId,
