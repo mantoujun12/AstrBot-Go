@@ -21,6 +21,7 @@
 - Fix an instance auto-restarting after an explicit stop that follows a crash.
 - Cancelling a download now stops immediately without fallback retries.
 - Prevent a crash when toggling instance discovery sources while config.json stores a null source map.
+- Prevent stale skill file responses from overwriting the editor for another skill or file.
 
 ### Security
 
@@ -55,6 +56,7 @@
 - 修复实例崩溃后即使手动停止仍会自动重启的问题。
 - 取消下载后立即停止，不再重试回退地址。
 - 修复 config.json 中实例发现来源映射为 null 时切换来源导致崩溃的问题。
+- 防止过期的技能文件响应覆盖其他技能或文件的编辑器内容。
 
 ### 安全
 
