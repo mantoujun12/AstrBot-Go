@@ -756,8 +756,10 @@ func ChatUploadFile(manager *process.ProcessManager, instanceID, filename, conte
 	if err != nil {
 		return ChatUploadedFile{}, err
 	}
+	ctx, cancel := context.WithTimeout(context.Background(), listTimeout)
+	defer cancel()
 	resp, err := authorizedDo(session, endpoint, func(token string) (*http.Request, error) {
-		req, err := http.NewRequest(http.MethodPost, baseURL(endpoint.host, endpoint.port)+"/api/v1/files", bytes.NewReader(multipartBody))
+		req, err := http.NewRequestWithContext(ctx, http.MethodPost, baseURL(endpoint.host, endpoint.port)+"/api/v1/files", bytes.NewReader(multipartBody))
 		if err != nil {
 			return nil, err
 		}
