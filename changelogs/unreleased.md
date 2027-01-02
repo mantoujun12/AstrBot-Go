@@ -10,11 +10,22 @@
 - Fix a Windows crash when opening the tray panel after using the native menu.
 - Fix tray panel hangs, icon alignment, borders, and taskbar visibility.
 - Fix chat drafts and model/config preferences not being saved.
+- Fix a crash when the manifest record stores null instances.
+- Fix tool-call duration timers continuing to run after the tool has finished.
+- Fix chat target switch events leaking or stale target overwriting after leaving chat window.
+- Saving a persona without editing its greetings no longer splits multiline entries.
+- Prevent data from another instance overwriting a reopened Manage Data dialog.
+- Deleting a conversation no longer closes the currently open one.
+- Add a direct GitHub fallback when downloading the WebUI bundle through a proxy.
 
 ### Security
 
 - Validate chat search reference chip URLs before opening them to prevent unsafe links.
 - Reject dashboard and chat requests for stopped instances instead of connecting to their configured port.
+- Require HTTPS for AstrBot source archive downloads, rejecting plain HTTP URLs and redirects.
+- Redact credentials from proxy and mirror URLs in exported diagnostics bundles.
+- Validate knowledge base IDs before deleting knowledge base directories so crafted IDs cannot remove parent directories.
+- Only reuse the stored proxy password when the proxy URL, port, and username are unchanged, preventing credential leaks when testing or saving a different proxy.
 
 ## 中文
 
@@ -28,8 +39,19 @@
 - 修复 Windows 上从原生菜单打开托盘面板时的崩溃。
 - 修复托盘面板卡死、图标对齐、边框和任务栏显示问题。
 - 修复聊天草稿以及模型和配置档案选择未被保存的问题。
+- 修复清单记录中的 instances 为 null 时应用崩溃的问题。
+- 修复工具调用结束后计时器仍持续运行的问题。
+- 修复离开聊天窗口后聊天目标切换事件泄漏或过期目标覆盖当前目标的问题。
+- 修复未编辑开场白就保存人格时多行条目被拆分的问题。
+- 防止其他实例的数据覆盖重新打开的“管理数据”对话框。
+- 删除会话时不再关闭当前正在查看的会话。
+- 修复通过代理下载 WebUI 包时缺少 GitHub 直连回退的问题。
 
 ### 安全
 
 - 校验聊天搜索引用标签中的链接后再打开，防止不安全链接。
 - 拒绝已停止实例的仪表盘和聊天请求，不再连接其配置端口。
+- 下载 AstrBot 源代码压缩包时强制使用 HTTPS，拒绝明文 HTTP 地址与重定向。
+- 导出诊断包时清除代理与镜像 URL 中的凭据。
+- 删除知识库目录前校验知识库 ID，防止构造的 ID 删除上级目录。
+- 仅在代理地址、端口和用户名均未变更时复用已保存的代理密码，防止测试或保存其他代理时泄露凭据。

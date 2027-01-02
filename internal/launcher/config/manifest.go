@@ -134,7 +134,7 @@ func (m *AppManifest) UnmarshalJSON(data []byte) error {
 		// corrupted so it is replaced by the defaults.
 		return fmt.Errorf("manifest record is not a JSON object")
 	}
-	if _, ok := keys["instances"]; !ok {
+	if m.Instances == nil {
 		m.Instances = map[string]InstanceConfig{}
 	}
 	if _, ok := keys["installed_versions"]; !ok {

@@ -59,6 +59,21 @@ func TestManifestWrittenBeforeAutoRestartFieldsStillLoads(t *testing.T) {
 	}
 }
 
+func TestManifestWithNullInstancesGetsAnAssignableMap(t *testing.T) {
+	var manifest AppManifest
+	record := `{"instances":null,"installed_versions":[],"tracked_instances_snapshot":[]}`
+	if err := json.Unmarshal([]byte(record), &manifest); err != nil {
+		t.Fatalf("manifest with null instances must load: %v", err)
+	}
+	if manifest.Instances == nil {
+		t.Fatal("instances map must be initialized when the record has null")
+	}
+	manifest.Instances["x"] = InstanceConfig{Name: "main", Version: "v4.29.4"}
+	if _, ok := manifest.Instances["x"]; !ok {
+		t.Fatal("assigning to the initialized instances map failed")
+	}
+}
+
 func TestInstanceRecordRequiresNameAndVersion(t *testing.T) {
 	resetBackend(t)
 	for _, record := range []string{
