@@ -8,6 +8,7 @@
 - Fix a Windows crash when opening the tray panel after using the native menu.
 - Fix tray panel hangs, icon alignment, borders, and taskbar visibility.
 - Fix chat drafts and model/config preferences not being saved.
+- Deleting a conversation no longer closes the currently open one.
 
 ## 中文
 
@@ -19,3 +20,4 @@
 - 修复 Windows 上从原生菜单打开托盘面板时的崩溃。
 - 修复托盘面板卡死、图标对齐、边框和任务栏显示问题。
 - 修复聊天草稿以及模型和配置档案选择未被保存的问题。
+- 删除会话时不再关闭当前正在查看的会话。
