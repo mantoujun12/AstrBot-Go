@@ -161,7 +161,11 @@ function submitForm(): void {
   emit("upsert", {
     persona_id: personaId.value.trim(),
     system_prompt: systemPrompt.value,
-    begin_dialogs: parseLinesField(beginDialogs.value),
+    begin_dialogs:
+      editing.value !== null &&
+      beginDialogs.value === editing.value.begin_dialogs.join("\n")
+        ? editing.value.begin_dialogs
+        : parseLinesField(beginDialogs.value),
     tools: parseListField(toolsText.value),
     skills: parseListField(skillsText.value),
     custom_error_message: customErrorMessage.value.trim() || null,
