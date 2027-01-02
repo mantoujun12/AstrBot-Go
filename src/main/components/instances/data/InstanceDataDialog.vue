@@ -80,6 +80,7 @@ const knowledgeBases = ref<InstanceKnowledgeBase[]>([]);
 const kbsLoaded = ref(false);
 const kbsLoading = ref(false);
 let kbListGeneration = 0;
+let loadGeneration = 0;
 const mcpTried = ref(false);
 const mcpMissing = ref(false);
 const mcpLoading = ref(false);
@@ -163,11 +164,21 @@ const sections = computed(() => [
   },
 ]);
 
+function isCurrentLoad(generation: number, instanceId: string): boolean {
+  return (
+    generation === loadGeneration &&
+    props.modelValue &&
+    props.instance?.id === instanceId
+  );
+}
+
 async function load(): Promise<void> {
   const instance = props.instance;
   if (!instance) {
     return;
   }
+  const generation = ++loadGeneration;
+  const instanceId = instance.id;
   loading.value = true;
   loadError.value = null;
   // Folder failures alone must not blank the whole dialog.
@@ -180,10 +191,17 @@ async function load(): Promise<void> {
       listInstanceCronJobs(instance.id),
       listInstanceConfigFiles(instance.id),
     ]);
+    if (!isCurrentLoad(generation, instanceId)) {
+      return;
+    }
+    const nextFolders = await folderPromise;
+    if (!isCurrentLoad(generation, instanceId)) {
+      return;
+    }
     personas.value = nextPersonas;
     cronJobs.value = nextJobs;
     configFiles.value = nextFiles;
-    personaFolders.value = await folderPromise;
+    personaFolders.value = nextFolders;
     originalPersonas = nextPersonas;
     originalCronJobs = nextJobs;
     configContents.value = {};
@@ -196,6 +214,9 @@ async function load(): Promise<void> {
     mcpTried.value = false;
     mcpMissing.value = false;
   } catch (cause) {
+    if (!isCurrentLoad(generation, instanceId)) {
+      return;
+    }
     personas.value = [];
     personaFolders.value = [];
     cronJobs.value = [];
@@ -208,13 +229,15 @@ async function load(): Promise<void> {
       ? t("instanceData.v4Unsupported")
       : toUserMessage(cause);
   } finally {
-    loading.value = false;
-    // The active section may rely on lazily loaded content reset above.
-    if (section.value === "mcpServers") {
-      void ensureMcpContent();
-    }
-    if (section.value === "knowledgeBases") {
-      void ensureKnowledgeBases();
+    if (generation === loadGeneration) {
+      loading.value = false;
+      // The active section may rely on lazily loaded content reset above.
+      if (section.value === "mcpServers") {
+        void ensureMcpContent();
+      }
+      if (section.value === "knowledgeBases") {
+        void ensureKnowledgeBases();
+      }
     }
   }
 }
@@ -324,6 +347,8 @@ watch(
     if (open) {
       section.value = "personas";
       void load();
+    } else {
+      loadGeneration++;
     }
   },
 );
