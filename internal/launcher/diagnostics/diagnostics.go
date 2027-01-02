@@ -43,15 +43,25 @@ func redactProxyURL(raw string) string {
 	return trimmed
 }
 
+func redactConfigSnapshot(cfg config.AppConfig) config.AppConfig {
+	snapshot := cfg
+	snapshot.ProxyPassword = ""
+	snapshot.GitHubProxy = redactProxyURL(snapshot.GitHubProxy)
+	snapshot.ProxyURL = redactProxyURL(snapshot.ProxyURL)
+	snapshot.PyPIMirror = redactProxyURL(snapshot.PyPIMirror)
+	snapshot.NodejsMirror = redactProxyURL(snapshot.NodejsMirror)
+	snapshot.NpmRegistry = redactProxyURL(snapshot.NpmRegistry)
+	snapshot.PythonMirror = redactProxyURL(snapshot.PythonMirror)
+	snapshot.UvMirror = redactProxyURL(snapshot.UvMirror)
+	return snapshot
+}
+
 func redactedConfigJSON() ([]byte, error) {
 	cfg, err := config.LoadConfig()
 	if err != nil {
 		return nil, err
 	}
-	snapshot := cfg
-	snapshot.ProxyPassword = ""
-	snapshot.ProxyURL = redactProxyURL(snapshot.ProxyURL)
-	return json.MarshalIndent(snapshot, "", "  ")
+	return json.MarshalIndent(redactConfigSnapshot(cfg), "", "  ")
 }
 
 func redactedManifestJSON() ([]byte, error) {
