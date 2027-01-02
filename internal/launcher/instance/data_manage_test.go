@@ -199,3 +199,105 @@ INSERT INTO kb_documents VALUES ('kb-1');`
 		t.Fatalf("bases after delete = %+v, err = %v", bases, err)
 	}
 }
+
+func TestValidateKnowledgeBaseID(t *testing.T) {
+	accepted := []string{"kb-1", "3f1c2a4e-8b7d-4c2a-9f6e-0123456789ab", "知识库"}
+	for _, id := range accepted {
+		if !validateKnowledgeBaseID(id) {
+			t.Errorf("accepted id %q rejected", id)
+		}
+	}
+	rejected := []string{"", ".", "..", ".. ", ". ", "a.", "a ", "a/b", "a\\b", "a:b", "a\x00b", "a\nb"}
+	for _, id := range rejected {
+		if validateKnowledgeBaseID(id) {
+			t.Errorf("invalid id %q accepted", id)
+		}
+	}
+}
+
+func TestListKnowledgeBasesSkipsInvalidIDs(t *testing.T) {
+	dir := t.TempDir()
+	kbRoot := filepath.Join(dir, "knowledge_base")
+	if err := os.MkdirAll(filepath.Join(kbRoot, "kb-1"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(kbRoot, "kb-1", "doc.txt"), []byte("hello"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, "sibling.txt"), []byte("outside"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	db, err := sql.Open("sqlite", filepath.Join(kbRoot, "kb.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	schema := `CREATE TABLE knowledge_bases (kb_id TEXT PRIMARY KEY, kb_name TEXT, description TEXT, emoji TEXT, doc_count INTEGER, chunk_count INTEGER);
+INSERT INTO knowledge_bases VALUES ('kb-1', 'KB One', NULL, NULL, 1, 2);
+INSERT INTO knowledge_bases VALUES ('.. ', 'Escape Trailing Space', NULL, NULL, 0, 0);
+INSERT INTO knowledge_bases VALUES ('../..', 'Escape Separators', NULL, NULL, 0, 0);`
+	if _, err := db.Exec(schema); err != nil {
+		t.Fatal(err)
+	}
+	_ = db.Close()
+	bases, err := ListKnowledgeBases(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	sizes := make(map[string]uint64, len(bases))
+	for _, base := range bases {
+		sizes[base.KBID] = base.SizeBytes
+	}
+	if len(sizes) != 3 {
+		t.Fatalf("bases = %+v", bases)
+	}
+	if sizes["kb-1"] != 5 {
+		t.Fatalf("valid kb size = %d, bases = %+v", sizes["kb-1"], bases)
+	}
+	if sizes[".. "] != 0 || sizes["../.."] != 0 {
+		t.Fatalf("invalid kb ids were sized: %+v", bases)
+	}
+}
+
+func TestDeleteKnowledgeBaseRejectsInvalidIDs(t *testing.T) {
+	dir := t.TempDir()
+	kbRoot := filepath.Join(dir, "knowledge_base")
+	validDir := filepath.Join(kbRoot, "kb-1")
+	if err := os.MkdirAll(validDir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(validDir, "doc.txt"), []byte("hello"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, "sibling.txt"), []byte("keep"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	db, err := sql.Open("sqlite", filepath.Join(kbRoot, "kb.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	schema := `CREATE TABLE knowledge_bases (kb_id TEXT PRIMARY KEY, kb_name TEXT, description TEXT, emoji TEXT, doc_count INTEGER, chunk_count INTEGER);
+INSERT INTO knowledge_bases VALUES ('kb-1', 'KB One', NULL, 'E', 1, 2);`
+	if _, err := db.Exec(schema); err != nil {
+		t.Fatal(err)
+	}
+	_ = db.Close()
+	invalidIDs := []string{"", ".", "..", ".. ", ". ", "a.", "a ", "a/b", "a\\b", "a:b", "a\x00b", "a\nb"}
+	for _, id := range invalidIDs {
+		if err := DeleteKnowledgeBase(dir, id); err == nil {
+			t.Fatalf("invalid id %q accepted", id)
+		}
+	}
+	if _, err := os.Stat(filepath.Join(dir, "sibling.txt")); err != nil {
+		t.Fatalf("parent directory content deleted: %v", err)
+	}
+	if _, err := os.Stat(filepath.Join(kbRoot, "kb.db")); err != nil {
+		t.Fatalf("knowledge base root deleted: %v", err)
+	}
+	if _, err := os.Stat(filepath.Join(validDir, "doc.txt")); err != nil {
+		t.Fatalf("valid knowledge base deleted: %v", err)
+	}
+	bases, err := ListKnowledgeBases(dir)
+	if err != nil || len(bases) != 1 || bases[0].KBID != "kb-1" {
+		t.Fatalf("bases = %+v, err = %v", bases, err)
+	}
+}
