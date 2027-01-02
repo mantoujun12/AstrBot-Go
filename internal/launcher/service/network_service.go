@@ -64,7 +64,9 @@ func (s *NetworkService) TestHttpProxy(ctx context.Context, proxyURL, proxyPort,
 		if err != nil {
 			return net.ProbeResult{}, err
 		}
-		proxyPassword = stored.EffectiveProxyPassword()
+		candidate := proxy.NewFields(proxyURL, proxyPort, proxyUsername, "")
+		storedFields := proxy.NewFields(stored.ProxyURL, stored.ProxyPort, stored.ProxyUsername, "")
+		proxyPassword, _ = resolveProxyPassword(candidate, storedFields, stored.EffectiveProxyPassword(), false)
 	}
 	fields := proxy.NewFields(proxyURL, proxyPort, proxyUsername, proxyPassword)
 	settings, err := proxy.BuildSingleURLProxySettings(proxy.SourceAppConfig, fields, proxy.DefaultNoProxyValue)
