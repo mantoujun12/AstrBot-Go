@@ -30,11 +30,8 @@ var (
 var trayEnumCallback = syscall.NewCallback(handleEnumTrayWindow)
 
 func handleEnumTrayWindow(window w32.HWND, _ uintptr) uintptr {
-	trayEnumMu.Lock()
-	collect := trayEnumCollector
-	trayEnumMu.Unlock()
-	if collect != nil {
-		collect(window)
+	if trayEnumCollector != nil {
+		trayEnumCollector(window)
 	}
 	return 1
 }
@@ -137,11 +134,11 @@ func ownTrayWindows() []w32.HWND {
 	for window := w32.GetWindow(w32.HWND_MESSAGE, w32.GW_HWNDFIRST); window != 0; window = w32.GetWindow(window, w32.GW_HWNDNEXT) {
 		add(window)
 	}
+	// EnumWindows invokes the callback synchronously on this goroutine; holding
+	// the lock for the whole enumeration keeps concurrent callers isolated.
 	trayEnumMu.Lock()
 	trayEnumCollector = add
-	trayEnumMu.Unlock()
 	defer func() {
-		trayEnumMu.Lock()
 		trayEnumCollector = nil
 		trayEnumMu.Unlock()
 	}()
