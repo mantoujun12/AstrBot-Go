@@ -15,6 +15,7 @@ import (
 	"github.com/mantoujun12/AstrBot-Go/internal/launcher/events"
 	"github.com/mantoujun12/AstrBot-Go/internal/launcher/github"
 	"github.com/mantoujun12/AstrBot-Go/internal/launcher/instance"
+	launcherNet "github.com/mantoujun12/AstrBot-Go/internal/launcher/net"
 	"github.com/mantoujun12/AstrBot-Go/internal/launcher/network"
 	"github.com/mantoujun12/AstrBot-Go/internal/launcher/paths"
 	"github.com/mantoujun12/AstrBot-Go/internal/launcher/process"
@@ -82,7 +83,11 @@ func (s *VersionService) InstallVersion(release network.GitHubRelease) error {
 		if err != nil {
 			return err
 		}
-		client, err := network.BuildDownloadClientFromConfig(&cfg)
+		settings, err := network.ProxySettings(&cfg)
+		if err != nil {
+			return err
+		}
+		client, err := launcherNet.BuildHTTPSDownloadClientWithProxy(settings)
 		if err != nil {
 			return err
 		}
