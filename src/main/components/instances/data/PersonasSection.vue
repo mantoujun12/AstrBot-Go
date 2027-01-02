@@ -158,10 +158,15 @@ function submitForm(): void {
     return;
   }
   const sortOrder = Number(sortOrderText.value);
+  const beginDialogsValue =
+    editing.value !== null &&
+    beginDialogs.value === editing.value.begin_dialogs.join("\n")
+      ? editing.value.begin_dialogs
+      : parseLinesField(beginDialogs.value);
   emit("upsert", {
     persona_id: personaId.value.trim(),
     system_prompt: systemPrompt.value,
-    begin_dialogs: parseLinesField(beginDialogs.value),
+    begin_dialogs: beginDialogsValue,
     tools: parseListField(toolsText.value),
     skills: parseListField(skillsText.value),
     custom_error_message: customErrorMessage.value.trim() || null,
